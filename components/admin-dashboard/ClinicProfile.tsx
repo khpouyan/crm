@@ -24,7 +24,6 @@ import {
   type ClinicProfileProps,
   type ClinicSocials,
   type ClinicModulesState,
-  type CustomClinicPlanConfig,
 } from "./clinic-profile/types";
 import { ClinicProfileHeader } from "./clinic-profile/ClinicProfileHeader";
 import { ClinicInfoTab } from "./clinic-profile/ClinicInfoTab";
@@ -69,21 +68,21 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
   const [address, setAddress] = React.useState(initialData?.address || "");
   const [website, setWebsite] = React.useState(initialData?.website || "");
 
-  const [addDays, setAddDays] = React.useState("30");
+  const [selectedPlanId, setSelectedPlanId] = React.useState<string | null>(
+    initialData?.activePlanId ?? null
+  );
+  const [addDays, setAddDays] = React.useState("0");
   const [addSmsCount, setAddSmsCount] = React.useState("0");
+  const [maxStaffInput, setMaxStaffInput] = React.useState<string>(
+    typeof initialData?.maxStaffOverride === "number"
+      ? String(initialData.maxStaffOverride)
+      : ""
+  );
 
   const [modules, setModules] = React.useState<ClinicModulesState>({
     ...DEFAULT_CLINIC_MODULES,
     ...(initialData?.modules || {}),
   });
-
-  const [planDefaultModules, setPlanDefaultModules] = React.useState<
-    Record<string, Partial<ClinicModulesState>>
-  >(initialData?.planDefaultModules || {});
-
-  const [customPlans, setCustomPlans] = React.useState<CustomClinicPlanConfig[]>(
-    initialData?.customPlans || []
-  );
 
   const [socials, setSocials] = React.useState<ClinicSocials>({
     instagram: {
@@ -151,29 +150,35 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
     if (!initialData?.id || savingSection) return;
     setSavingSection("plans");
     try {
+      const parsedStaffOverride =
+        maxStaffInput.trim() === ""
+          ? null
+          : Math.max(0, Number(maxStaffInput) || 0);
+
       const res = await saveClinicPlanAction({
         clinicId: initialData.id,
-        activePlanId: initialData.activePlanId,
+        activePlanId: selectedPlanId,
         addDays: Number(addDays) || 0,
         addSmsCount: Number(addSmsCount) || 0,
-        customPlans,
-        planDefaultModules,
+        maxStaffOverride: parsedStaffOverride,
+        syncPlanModules: Boolean(selectedPlanId),
       });
 
       if (!res.success) {
         toastManager.add({
           type: "error",
-          title: "خطا در ذخیره پلن‌ها",
-          description: res.error || "ذخیره تغییرات پلن‌ها انجام نشد.",
+          title: "خطا در ذخیره پلن",
+          description: res.error || "ذخیره تغییرات پلن انجام نشد.",
         });
         return;
       }
 
       toastManager.add({
         type: "success",
-        title: "تغییرات پلن‌ها ذخیره شد",
-        description: "روزها، شارژ پیامکی و تنظیمات پلن‌ها ثبت شد.",
+        title: "تغییرات پلن ذخیره شد",
+        description: "پلن فعال، روزها، شارژ پیامکی و سقف پرسنل ثبت شد.",
       });
+      setAddDays("0");
       setAddSmsCount("0");
       router.refresh();
     } finally {
@@ -208,16 +213,6 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
     } finally {
       setSavingSection(null);
     }
-  }
-
-  function handleApplyDefaultModulesToClinic(nextMods: ClinicModulesState) {
-    setModules({ ...nextMods });
-    toastManager.add({
-      type: "success",
-      title: "ماژول‌های دیفالت اعمال شد",
-      description:
-        "برای ثبت نهایی در دیتابیس، دکمه ذخیره پلن‌ها یا ذخیره ماژول‌ها را بزنید.",
-    });
   }
 
   const tickets = initialData?.tickets ?? [];
@@ -305,18 +300,19 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
 
         <TabsContent value="plans">
           <ClinicPlansTab
-            activePlanName={initialData?.activePlanName || ""}
+            selectedPlanId={selectedPlanId}
+            setSelectedPlanId={setSelectedPlanId}
+            availablePlans={initialData?.availablePlans ?? []}
             daysRemaining={initialData?.daysRemaining ?? 0}
             smsBalance={initialData?.smsBalance ?? 0}
             addDays={addDays}
             setAddDays={setAddDays}
             addSmsCount={addSmsCount}
             setAddSmsCount={setAddSmsCount}
-            customPlans={customPlans}
-            setCustomPlans={setCustomPlans}
-            planDefaultModules={planDefaultModules}
-            setPlanDefaultModules={setPlanDefaultModules}
-            onApplyDefaultModulesToClinic={handleApplyDefaultModulesToClinic}
+            maxStaffInput={maxStaffInput}
+            setMaxStaffInput={setMaxStaffInput}
+            currentStaffCount={initialData?.currentStaffCount ?? 0}
+            effectiveMaxStaff={initialData?.effectiveMaxStaff ?? 5}
             isSaving={savingSection === "plans"}
             onSavePlan={handleSavePlans}
           />

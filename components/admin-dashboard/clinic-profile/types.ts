@@ -11,12 +11,15 @@ export type ClinicModuleKey =
 
 export type ClinicModulesState = Record<ClinicModuleKey, boolean>;
 
-export interface CustomClinicPlanConfig {
+export interface AvailableSystemPlan {
   id: string;
   name: string;
-  days: number;
+  description: string;
+  durationDays: number;
   price: number;
-  defaultModules: ClinicModulesState;
+  maxStaff: number;
+  moduleKeys: string[];
+  moduleTitles: string[];
 }
 
 export interface ClinicTicketSummary {
@@ -72,10 +75,12 @@ export interface ClinicProfileData {
   activePlanName?: string;
   daysRemaining?: number;
   smsBalance?: number;
+  maxStaffOverride?: number | null;
+  effectiveMaxStaff?: number;
+  currentStaffCount?: number;
+  availablePlans?: AvailableSystemPlan[];
   socials?: Partial<ClinicSocials>;
   modules?: Partial<ClinicModulesState>;
-  planDefaultModules?: Record<string, Partial<ClinicModulesState>>;
-  customPlans?: CustomClinicPlanConfig[];
   tickets?: ClinicTicketSummary[];
   smsLogs?: ClinicSmsSummary[];
   subscriptions?: ClinicSubscriptionSummary[];

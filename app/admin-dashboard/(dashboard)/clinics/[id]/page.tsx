@@ -1,11 +1,9 @@
 // app/admin-dashboard/(dashboard)/clinics/[id]/page.tsx
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { ensureDefaultPlatformModules } from "@/lib/clinic-permissions";
 import { ClinicProfile } from "@/components/admin-dashboard/ClinicProfile";
-import type {
-  ClinicModulesState,
-  CustomClinicPlanConfig,
-} from "@/components/admin-dashboard/clinic-profile/types";
+import type { ClinicModulesState } from "@/components/admin-dashboard/clinic-profile/types";
 
 export const dynamic = "force-dynamic";
 
@@ -17,32 +15,51 @@ export default async function SingleClinicPage({ params }: PageProps) {
   const { id } = await params;
   const decodedId = decodeURIComponent(id);
 
-  const clinic = await prisma.clinic.findUnique({
-    where: { id: decodedId },
-    include: {
-      activePlan: {
-        select: { id: true, name: true },
+  await ensureDefaultPlatformModules();
+
+  const [clinic, availablePlans] = await Promise.all([
+    prisma.clinic.findUnique({
+      where: { id: decodedId },
+      include: {
+        activePlan: {
+          select: { id: true, name: true, maxStaff: true },
+        },
+        _count: {
+          select: {
+            users: { where: { deletedAt: null } },
+          },
+        },
+        users: {
+          where: { isOwner: true, deletedAt: null },
+          include: { user: { select: { fullName: true, phone: true } } },
+          take: 1,
+        },
+        subscriptions: {
+          include: { plan: { select: { name: true } } },
+          orderBy: { startDate: "desc" },
+          take: 15,
+        },
+        supportTickets: {
+          orderBy: { updatedAt: "desc" },
+          take: 15,
+        },
+        smsLogs: {
+          orderBy: { sentAt: "desc" },
+          take: 20,
+        },
       },
-      users: {
-        where: { isOwner: true, deletedAt: null },
-        include: { user: { select: { fullName: true, phone: true } } },
-        take: 1,
+    }),
+    prisma.plan.findMany({
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+      include: {
+        modules: {
+          include: {
+            module: { select: { key: true, title: true } },
+          },
+        },
       },
-      subscriptions: {
-        include: { plan: { select: { name: true } } },
-        orderBy: { startDate: "desc" },
-        take: 15,
-      },
-      supportTickets: {
-        orderBy: { updatedAt: "desc" },
-        take: 15,
-      },
-      smsLogs: {
-        orderBy: { sentAt: "desc" },
-        take: 20,
-      },
-    },
-  });
+    }),
+  ]);
 
   if (!clinic) {
     notFound();
@@ -78,16 +95,10 @@ export default async function SingleClinicPage({ params }: PageProps) {
       ? (cfg.activeModules as Partial<ClinicModulesState>)
       : undefined;
 
-  const savedPlanDefaultModules =
-    cfg.planDefaultModules && typeof cfg.planDefaultModules === "object"
-      ? (cfg.planDefaultModules as Partial<
-          Record<string, Partial<ClinicModulesState>>
-        >)
-      : undefined;
-
-  const savedCustomPlans = Array.isArray(cfg.customPlans)
-    ? (cfg.customPlans as CustomClinicPlanConfig[])
-    : [];
+  const effectiveMaxStaff =
+    typeof clinic.maxStaffOverride === "number"
+      ? clinic.maxStaffOverride
+      : clinic.activePlan?.maxStaff ?? 5;
 
   return (
     <div className="flex flex-1 flex-col" dir="rtl">
@@ -106,11 +117,24 @@ export default async function SingleClinicPage({ params }: PageProps) {
           address: clinic.address || "",
           website: clinic.website || "",
           instagram: clinic.instagram || "",
+          activePlanId: clinic.activePlanId,
+          activePlanName: clinic.activePlan?.name || "",
           daysRemaining,
           smsBalance: clinic.smsBalance,
+          maxStaffOverride: clinic.maxStaffOverride,
+          effectiveMaxStaff,
+          currentStaffCount: clinic._count.users,
+          availablePlans: availablePlans.map((p) => ({
+            id: p.id,
+            name: p.name,
+            description: p.description || "",
+            durationDays: p.durationDays,
+            price: p.price,
+            maxStaff: p.maxStaff,
+            moduleKeys: p.modules.map((m) => m.module.key),
+            moduleTitles: p.modules.map((m) => m.module.title),
+          })),
           modules: savedModules,
-          planDefaultModules: savedPlanDefaultModules,
-          customPlans: savedCustomPlans,
           socials: {
             instagram: {
               handle:

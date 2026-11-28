@@ -61,6 +61,9 @@ export interface SidebarUserProp {
 
 export interface SidebarClinicProp {
   name: string
+  planName?: string
+  daysRemaining?: number
+  enabledModules?: string[]
 }
 
 interface NavSingleItem {
@@ -68,18 +71,21 @@ interface NavSingleItem {
   icon: React.ElementType
   href: string
   requiredAnyPermissions?: PermissionKey[]
+  requiredModule?: string
 }
 
 interface NavLeafItem {
   title: string
   href: string
   requiredAnyPermissions?: PermissionKey[]
+  requiredModule?: string
 }
 
 interface NavSubItem {
   title: string
   href?: string
   requiredAnyPermissions?: PermissionKey[]
+  requiredModule?: string
   items?: NavLeafItem[]
 }
 
@@ -87,6 +93,7 @@ interface NavGroupItem {
   title: string
   icon: React.ElementType
   requiredAnyPermissions?: PermissionKey[]
+  requiredModule?: string
   items: NavSubItem[]
 }
 
@@ -197,6 +204,7 @@ const COLLAPSIBLE_GROUPS: NavGroupItem[] = [
         title: "محاسبه کمیسیون",
         href: "/clinic-dashboard/accounting/commission",
         requiredAnyPermissions: ["finance.accounting"],
+        requiredModule: "commission",
       },
       {
         title: "تنظیمات حسابداری",
@@ -335,10 +343,26 @@ const SINGLE_BOTTOM_ITEMS: NavSingleItem[] = [
 const ACTIVE_ITEM_CLASS =
   "data-[active=true]:bg-primary/15 data-[active=true]:font-semibold data-[active=true]:text-primary dark:data-[active=true]:bg-primary/20 dark:data-[active=true]:text-sidebar-foreground"
 
+function hasModuleAccess(
+  clinic: SidebarClinicProp,
+  requiredModule?: string
+): boolean {
+  if (!requiredModule) return true
+  if (!clinic.enabledModules || clinic.enabledModules.length === 0) {
+    return false
+  }
+  return clinic.enabledModules.includes(requiredModule)
+}
+
 function canSee(
   user: SidebarUserProp,
-  requiredAnyPermissions?: PermissionKey[]
+  clinic: SidebarClinicProp,
+  requiredAnyPermissions?: PermissionKey[],
+  requiredModule?: string
 ): boolean {
+  if (!hasModuleAccess(clinic, requiredModule)) {
+    return false
+  }
   if (!requiredAnyPermissions || requiredAnyPermissions.length === 0) {
     return true
   }
@@ -376,24 +400,31 @@ export function ClinicSidebar({ clinic, user, ...props }: ClinicSidebarProps) {
   }, [isMobile, setOpenMobile])
 
   const visibleTopItems = SINGLE_TOP_ITEMS.filter((item) =>
-    canSee(user, item.requiredAnyPermissions)
+    canSee(user, clinic, item.requiredAnyPermissions, item.requiredModule)
   )
 
   const visibleGroups = React.useMemo(
     () =>
       COLLAPSIBLE_GROUPS.filter((group) =>
-        canSee(user, group.requiredAnyPermissions)
+        canSee(user, clinic, group.requiredAnyPermissions, group.requiredModule)
       )
         .map((group) => ({
           ...group,
           items: group.items
-            .filter((sub) => canSee(user, sub.requiredAnyPermissions))
+            .filter((sub) =>
+              canSee(user, clinic, sub.requiredAnyPermissions, sub.requiredModule)
+            )
             .map((sub) =>
               sub.items
                 ? {
                     ...sub,
                     items: sub.items.filter((leaf) =>
-                      canSee(user, leaf.requiredAnyPermissions)
+                      canSee(
+                        user,
+                        clinic,
+                        leaf.requiredAnyPermissions,
+                        leaf.requiredModule
+                      )
                     ),
                   }
                 : sub
@@ -401,11 +432,11 @@ export function ClinicSidebar({ clinic, user, ...props }: ClinicSidebarProps) {
             .filter((sub) => !sub.items || sub.items.length > 0),
         }))
         .filter((group) => group.items.length > 0),
-    [user]
+    [user, clinic]
   )
 
   const visibleBottomItems = SINGLE_BOTTOM_ITEMS.filter((item) =>
-    canSee(user, item.requiredAnyPermissions)
+    canSee(user, clinic, item.requiredAnyPermissions, item.requiredModule)
   )
 
   const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>(
@@ -465,7 +496,9 @@ export function ClinicSidebar({ clinic, user, ...props }: ClinicSidebarProps) {
             <div className="grid flex-1 text-start text-sm leading-tight">
               <span className="truncate font-semibold">{clinic.name}</span>
               <span className="truncate text-xs text-muted-foreground">
-                {user.jobTitle}
+                {clinic.planName
+                  ? `${clinic.planName} • ${(clinic.daysRemaining ?? 0).toLocaleString("fa-IR")} روز`
+                  : user.jobTitle}
               </span>
             </div>
           </SidebarMenuItem>
@@ -649,19 +682,19 @@ export function ClinicSidebar({ clinic, user, ...props }: ClinicSidebarProps) {
                 align="end"
                 sideOffset={4}
               >
-                {canSee(user, [
+                {canSee(user, clinic, [
                   "finance.accounting",
                   "management.settings",
                 ]) && (
                   <>
                     <DropdownMenuGroup>
-                      {canSee(user, ["finance.accounting"]) && (
+                      {canSee(user, clinic, ["finance.accounting"]) && (
                         <DropdownMenuItem>
                           <CreditCard className="size-4" />
                           صورت‌حساب و اشتراک
                         </DropdownMenuItem>
                       )}
-                      {canSee(user, ["management.settings"]) && (
+                      {canSee(user, clinic, ["management.settings"]) && (
                         <DropdownMenuItem
                           render={
                             <Link

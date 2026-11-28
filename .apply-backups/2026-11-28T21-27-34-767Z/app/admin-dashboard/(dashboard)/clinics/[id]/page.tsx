@@ -1,0 +1,164 @@
+// app/admin-dashboard/(dashboard)/clinics/[id]/page.tsx
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/prisma";
+import { ClinicProfile } from "@/components/admin-dashboard/ClinicProfile";
+import type {
+  ClinicModulesState,
+  CustomClinicPlanConfig,
+} from "@/components/admin-dashboard/clinic-profile/types";
+
+export const dynamic = "force-dynamic";
+
+interface PageProps {
+  params: Promise<{ id: string }>;
+}
+
+export default async function SingleClinicPage({ params }: PageProps) {
+  const { id } = await params;
+  const decodedId = decodeURIComponent(id);
+
+  const clinic = await prisma.clinic.findUnique({
+    where: { id: decodedId },
+    include: {
+      activePlan: {
+        select: { id: true, name: true },
+      },
+      users: {
+        where: { isOwner: true, deletedAt: null },
+        include: { user: { select: { fullName: true, phone: true } } },
+        take: 1,
+      },
+      subscriptions: {
+        include: { plan: { select: { name: true } } },
+        orderBy: { startDate: "desc" },
+        take: 15,
+      },
+      supportTickets: {
+        orderBy: { updatedAt: "desc" },
+        take: 15,
+      },
+      smsLogs: {
+        orderBy: { sentAt: "desc" },
+        take: 20,
+      },
+    },
+  });
+
+  if (!clinic) {
+    notFound();
+  }
+
+  const owner = clinic.users[0];
+  const nowMs = Date.now();
+  const daysRemaining = clinic.planExpiresAt
+    ? Math.max(
+        0,
+        Math.ceil(
+          (new Date(clinic.planExpiresAt).getTime() - nowMs) / 86400000
+        )
+      )
+    : 0;
+
+  const cfg =
+    clinic.fileCompletenessConfig &&
+    typeof clinic.fileCompletenessConfig === "object"
+      ? (clinic.fileCompletenessConfig as Record<string, unknown>)
+      : {};
+
+  const savedSocials =
+    cfg.adminSocialChannels && typeof cfg.adminSocialChannels === "object"
+      ? (cfg.adminSocialChannels as Record<
+          string,
+          { handle?: string; channel?: string; phone?: string }
+        >)
+      : {};
+
+  const savedModules =
+    cfg.activeModules && typeof cfg.activeModules === "object"
+      ? (cfg.activeModules as Partial<ClinicModulesState>)
+      : undefined;
+
+  const savedPlanDefaultModules =
+    cfg.planDefaultModules && typeof cfg.planDefaultModules === "object"
+      ? (cfg.planDefaultModules as Partial<
+          Record<string, Partial<ClinicModulesState>>
+        >)
+      : undefined;
+
+  const savedCustomPlans = Array.isArray(cfg.customPlans)
+    ? (cfg.customPlans as CustomClinicPlanConfig[])
+    : [];
+
+  return (
+    <div className="flex flex-1 flex-col" dir="rtl">
+      <ClinicProfile
+        initialData={{
+          id: clinic.id,
+          name: clinic.name,
+          managerName: owner?.user?.fullName || "مدیر مرکز",
+          registerPhone: owner?.user?.phone || "",
+          officePhone: clinic.landlinePhone || "",
+          secondaryPhone: clinic.secondaryPhone || "",
+          postalCode: clinic.postalCode || "",
+          medicalCouncilCode: clinic.medicalCouncilCode || "",
+          province: clinic.province || "تهران",
+          city: clinic.city || "تهران",
+          address: clinic.address || "",
+          website: clinic.website || "",
+          instagram: clinic.instagram || "",
+          daysRemaining,
+          smsBalance: clinic.smsBalance,
+          modules: savedModules,
+          planDefaultModules: savedPlanDefaultModules,
+          customPlans: savedCustomPlans,
+          socials: {
+            instagram: {
+              handle:
+                savedSocials.instagram?.handle || clinic.instagram || "",
+              phone: savedSocials.instagram?.phone || "",
+            },
+            telegram: {
+              channel: savedSocials.telegram?.channel || "",
+              phone: savedSocials.telegram?.phone || "",
+            },
+            bale: {
+              channel: savedSocials.bale?.channel || "",
+              phone: savedSocials.bale?.phone || "",
+            },
+            rubika: {
+              channel: savedSocials.rubika?.channel || "",
+              phone: savedSocials.rubika?.phone || "",
+            },
+            eitaa: {
+              channel: savedSocials.eitaa?.channel || "",
+              phone: savedSocials.eitaa?.phone || "",
+            },
+          },
+          tickets: clinic.supportTickets.map((t) => ({
+            id: t.id,
+            subject: t.subject,
+            department: t.department,
+            status: t.status,
+            priority: t.priority,
+            updatedAt: t.updatedAt.toISOString(),
+          })),
+          smsLogs: clinic.smsLogs.map((l) => ({
+            id: l.id,
+            title: l.title || "پیامک",
+            mobileNumber: l.mobileNumber,
+            partsCount: l.partsCount,
+            status: l.status,
+            sentAt: l.sentAt.toISOString(),
+          })),
+          subscriptions: clinic.subscriptions.map((s) => ({
+            id: s.id,
+            planTitle: s.plan?.name || clinic.activePlan?.name || "اشتراک",
+            paidAmount: s.paidAmount,
+            status: s.status,
+            endDate: s.endDate.toISOString(),
+          })),
+        }}
+      />
+    </div>
+  );
+}

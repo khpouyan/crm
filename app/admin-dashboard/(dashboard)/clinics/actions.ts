@@ -5,10 +5,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { cookies } from "next/headers";
 import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile";
-import type {
-  ClinicModulesState,
-  CustomClinicPlanConfig,
-} from "@/components/admin-dashboard/clinic-profile/types";
+import type { ClinicModulesState } from "@/components/admin-dashboard/clinic-profile/types";
 
 async function requireSuperAdmin() {
   const cookieStore = await cookies();
@@ -278,8 +275,8 @@ export async function saveClinicPlanAction(input: {
   activePlanId?: string | null;
   addDays?: number;
   addSmsCount?: number;
-  customPlans?: CustomClinicPlanConfig[];
-  planDefaultModules?: Record<string, Partial<ClinicModulesState>>;
+  maxStaffOverride?: number | null;
+  syncPlanModules?: boolean;
 }) {
   try {
     await requireSuperAdmin();
@@ -304,25 +301,70 @@ export async function saveClinicPlanAction(input: {
     const extraSms = Number(input.addSmsCount) || 0;
     const nextSmsBalance = Math.max(0, clinic.smsBalance + extraSms);
 
-    const prevConfig = await getClinicConfigObject(clinic.id);
-    const nextConfig = {
-      ...prevConfig,
-      customPlans: input.customPlans ?? prevConfig.customPlans ?? [],
-      planDefaultModules:
-        input.planDefaultModules ?? prevConfig.planDefaultModules ?? {},
-    };
+    const nextPlanId =
+      input.activePlanId !== undefined
+        ? input.activePlanId || null
+        : clinic.activePlanId;
 
-    await prisma.clinic.update({
-      where: { id: clinic.id },
-      data: {
-        activePlanId:
-          input.activePlanId !== undefined
-            ? input.activePlanId || null
-            : clinic.activePlanId,
-        planExpiresAt: nextExpiresAt,
-        smsBalance: nextSmsBalance,
-        fileCompletenessConfig: nextConfig as never,
-      },
+    const nextStaffOverride =
+      input.maxStaffOverride === undefined
+        ? clinic.maxStaffOverride
+        : input.maxStaffOverride === null
+        ? null
+        : Math.max(0, Number(input.maxStaffOverride));
+
+    await prisma.$transaction(async (tx) => {
+      await tx.clinic.update({
+        where: { id: clinic.id },
+        data: {
+          activePlanId: nextPlanId,
+          planExpiresAt: nextExpiresAt,
+          smsBalance: nextSmsBalance,
+          maxStaffOverride: nextStaffOverride,
+        },
+      });
+
+      if (input.syncPlanModules && nextPlanId) {
+        const selectedPlan = await tx.plan.findUnique({
+          where: { id: nextPlanId },
+          include: {
+            modules: {
+              include: { module: true },
+            },
+          },
+        });
+
+        if (selectedPlan) {
+          await tx.clinicModuleAccess.updateMany({
+            where: { clinicId: clinic.id, source: "PLAN" },
+            data: { isEnabled: false },
+          });
+
+          for (const pm of selectedPlan.modules) {
+            if (!pm.module.isActive) continue;
+            await tx.clinicModuleAccess.upsert({
+              where: {
+                clinicId_moduleId: {
+                  clinicId: clinic.id,
+                  moduleId: pm.moduleId,
+                },
+              },
+              update: {
+                isEnabled: true,
+                source: "PLAN",
+                expiresAt: nextExpiresAt,
+              },
+              create: {
+                clinicId: clinic.id,
+                moduleId: pm.moduleId,
+                isEnabled: true,
+                source: "PLAN",
+                expiresAt: nextExpiresAt,
+              },
+            });
+          }
+        }
+      }
     });
 
     revalidatePath("/admin-dashboard/clinics");

@@ -1,6 +1,8 @@
 // app/clinic-dashboard/(dashboard)/layout.tsx
 import { redirect } from "next/navigation";
+import { prisma } from "@/lib/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
+import { getClinicEnabledModuleKeys } from "@/lib/clinic-permissions";
 import {
   SidebarProvider,
   SidebarInset,
@@ -19,6 +21,27 @@ export default async function ClinicLayout({
     redirect("/clinic-dashboard/login");
   }
 
+  const [enabledModules, clinicPlanData] = await Promise.all([
+    getClinicEnabledModuleKeys(ctx.clinicId),
+    prisma.clinic.findUnique({
+      where: { id: ctx.clinicId },
+      select: {
+        planExpiresAt: true,
+        activePlan: { select: { name: true } },
+      },
+    }),
+  ]);
+
+  const daysRemaining = clinicPlanData?.planExpiresAt
+    ? Math.max(
+        0,
+        Math.ceil(
+          (new Date(clinicPlanData.planExpiresAt).getTime() - Date.now()) /
+            86400000
+        )
+      )
+    : 0;
+
   const sidebarUser = {
     name: ctx.fullName || "کاربر کلینیک",
     phone: ctx.phone,
@@ -30,11 +53,14 @@ export default async function ClinicLayout({
 
   const sidebarClinic = {
     name: ctx.clinic.name,
+    planName: clinicPlanData?.activePlan?.name || "بدون پلن فعال",
+    daysRemaining,
+    enabledModules,
   };
 
   return (
     <SidebarProvider>
-      {/* سایدبار سراسری کلینیک با اعمال سطح دسترسی */}
+      {/* سایدبار سراسری کلینیک با اعمال سطح دسترسی و ماژول‌های پلن */}
       <ClinicSidebar clinic={sidebarClinic} user={sidebarUser} />
       {/* ناحیه محتوای متغیر صفحات (تمام‌عرض در موبایل) */}
       <SidebarInset className="min-w-0 overflow-x-hidden">
