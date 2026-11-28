@@ -104,6 +104,9 @@ export interface ClinicProfileProps {
   };
 }
 
+const TAB_TRIGGER_CLASS =
+  "gap-2 text-xs rounded-lg px-4 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs";
+
 export function ClinicProfile({ initialData }: ClinicProfileProps) {
   const router = useRouter();
   const [isPending, startTransition] = React.useTransition();
@@ -298,30 +301,30 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
         </CardContent>
       </Card>
 
-      <Tabs defaultValue="info" className="w-full">
+      <Tabs defaultValue="info" dir="rtl" className="w-full">
         <div className="flex justify-center w-full mb-6">
-          <TabsList className="h-11 p-1 bg-muted/60 border border-border/60 rounded-xl max-w-full overflow-x-auto justify-center [&_[data-slot=tabs-indicator]]:hidden">
-            <TabsTrigger value="info" className="gap-2 text-xs rounded-lg px-4">
+          <TabsList className="p-1 bg-muted/70 border border-border/60 rounded-xl max-w-full overflow-x-auto justify-start sm:justify-center gap-1 [&_[data-slot=tabs-indicator]]:hidden">
+            <TabsTrigger value="info" className={TAB_TRIGGER_CLASS}>
               <Building2 className="h-4 w-4" />
               اطلاعات کلینیک
             </TabsTrigger>
-            <TabsTrigger value="plans" className="gap-2 text-xs rounded-lg px-4">
+            <TabsTrigger value="plans" className={TAB_TRIGGER_CLASS}>
               <Layers className="h-4 w-4" />
               پلن‌ها و شارژ پیامک
             </TabsTrigger>
-            <TabsTrigger value="tickets" className="gap-2 text-xs rounded-lg px-4">
+            <TabsTrigger value="tickets" className={TAB_TRIGGER_CLASS}>
               <MessageSquare className="h-4 w-4" />
               تیکت‌ها ({tickets.length.toLocaleString("fa-IR")})
             </TabsTrigger>
-            <TabsTrigger value="logs" className="gap-2 text-xs rounded-lg px-4">
+            <TabsTrigger value="logs" className={TAB_TRIGGER_CLASS}>
               <Phone className="h-4 w-4" />
               مکالمات و پیامک‌ها ({smsLogs.length.toLocaleString("fa-IR")})
             </TabsTrigger>
-            <TabsTrigger value="payments" className="gap-2 text-xs rounded-lg px-4">
+            <TabsTrigger value="payments" className={TAB_TRIGGER_CLASS}>
               <CreditCard className="h-4 w-4" />
               تاریخچه پرداخت
             </TabsTrigger>
-            <TabsTrigger value="discounts" className="gap-2 text-xs rounded-lg px-4">
+            <TabsTrigger value="discounts" className={TAB_TRIGGER_CLASS}>
               <Tag className="h-4 w-4" />
               کدهای تخفیف
             </TabsTrigger>
