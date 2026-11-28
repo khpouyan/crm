@@ -1,680 +1,374 @@
-<file path="app/admin-dashboard/(dashboard)/clinics/queries.ts"><![CDATA[
-// app/admin-dashboard/(dashboard)/clinics/queries.ts
-import { prisma } from "@/lib/prisma";
-import type { ClinicUser } from "@/components/admin-dashboard/ClinicsManagementList";
+<file path="app/clinic-dashboard/(dashboard)/staffs/actions.ts"><![CDATA[
+"use server"
 
-export async function getAdminClinicsList(): Promise<ClinicUser[]> {
-  const rows = await prisma.clinic.findMany({
-    orderBy: { createdAt: "desc" },
-    include: {
-      activePlan: {
-        select: { id: true, name: true },
+import { revalidatePath } from "next/cache"
+import bcrypt from "bcryptjs"
+import { prisma } from "@/lib/prisma"
+import { getCurrentClinicContext } from "@/lib/auth/session"
+import { ALL_PERMISSION_KEYS, PermissionKey } from "@/lib/permissions"
+import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile"
+import { getClinicStaffLimit } from "@/lib/clinic-permissions"
+
+// تابع کمکی برای بررسی مجوز مدیریت پرسنل و دریافت سقف پرسنل کلینیک
+async function requireStaffManagementContext() {
+  const ctx = await getCurrentClinicContext()
+
+  if (!ctx) {
+    throw new Error("نشست کاربری معتبر نیست یا دسترسی شما غیرفعال شده است.")
+  }
+
+  const { clinicUser, clinic } = ctx
+
+  if (
+    !clinicUser.isOwner &&
+    !clinicUser.permissions.includes("management.settings")
+  ) {
+    throw new Error("شما مجوز مدیریت پرسنل و تنظیمات را ندارید.")
+  }
+
+  const staffLimitInfo = await getClinicStaffLimit(clinic.id)
+
+  return {
+    ...ctx,
+    maxStaff: staffLimitInfo.maxStaff,
+  }
+}
+
+// 1. دریافت داده‌های اولیه صفحه مدیریت پرسنل
+export async function getStaffsPageData() {
+  const { clinicId, clinic, maxStaff } = await requireStaffManagementContext()
+
+  const [staffs, services] = await Promise.all([
+    prisma.clinicUser.findMany({
+      where: {
+        clinicId,
+        deletedAt: null, // پرسنل حذف‌شده نمایش داده نمی‌شوند ولی در دیتابیس می‌مانند
       },
-      users: {
-        where: { isOwner: true, deletedAt: null },
-        include: {
-          user: {
-            select: { fullName: true, phone: true },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            phone: true,
           },
         },
-        take: 1,
+        assignedServices: {
+          select: {
+            id: true,
+            title: true,
+          },
+        },
       },
-    },
-  });
+      orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }],
+    }),
+    prisma.service.findMany({
+      where: { clinicId },
+      select: {
+        id: true,
+        title: true,
+      },
+      orderBy: { title: "asc" },
+    }),
+  ])
 
-  const nowMs = Date.now();
-
-  return rows.map((clinic) => {
-    const owner = clinic.users[0];
-    const daysRemaining = clinic.planExpiresAt
-      ? Math.max(
-          0,
-          Math.ceil(
-            (new Date(clinic.planExpiresAt).getTime() - nowMs) /
-              (1000 * 60 * 60 * 24)
-          )
-        )
-      : 0;
-
-    return {
-      id: clinic.id,
-      fullName: owner?.user?.fullName || "مدیر مرکز",
-      centerName: clinic.name,
-      phoneNumber: owner?.user?.phone || clinic.landlinePhone || "—",
-      planName: clinic.activePlan?.name || "بدون پلن",
-      daysRemaining,
-      city: clinic.city || "نامشخص",
-    };
-  });
-}
-]]></file>
-
-<file path="components/admin-dashboard/ClinicsManagementList.tsx"><![CDATA[
-// components/admin-dashboard/ClinicsManagementList.tsx
-"use client";
-
-import { useRouter } from "next/navigation";
-import React, { useState, useMemo } from "react";
-import {
-  Search,
-  Phone,
-  Building2,
-  Layers,
-  ChevronRight,
-  ChevronLeft,
-  ChevronsRight,
-  ChevronsLeft,
-  Settings,
-  ShieldAlert,
-} from "lucide-react";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-  CardFooter,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-
-export interface ClinicUser {
-  id: string;
-  fullName: string;
-  centerName: string;
-  phoneNumber: string;
-  planName: string;
-  daysRemaining: number;
-  city: string;
+  return {
+    staffs,
+    services,
+    maxStaff,
+    clinicName: clinic.name,
+  }
 }
 
-export const sampleClinics: ClinicUser[] = [
-  {
-    id: "CLN-101",
-    fullName: "دکتر سارا احمدی",
-    centerName: "کلینیک تخصصی پوست آراسته",
-    phoneNumber: "09121112233",
-    planName: "کلینیک حرفه‌ای",
-    daysRemaining: 145,
-    city: "تهران",
-  },
-  {
-    id: "CLN-102",
-    fullName: "دکتر مهران علوی",
-    centerName: "مطب زیبایی دکتر علوی",
-    phoneNumber: "09122223344",
-    planName: "مطب استاندارد",
-    daysRemaining: 18,
-    city: "مشهد",
-  },
-  {
-    id: "CLN-103",
-    fullName: "دکتر پرستو راد",
-    centerName: "کلینیک لیزر و جوانسازی نگین",
-    phoneNumber: "09133334455",
-    planName: "کلینیک حرفه‌ای",
-    daysRemaining: 0,
-    city: "اصفهان",
-  },
-];
-
-export interface ClinicListProps {
-  initialClinics?: ClinicUser[];
-  onManageClinic?: (clinic: ClinicUser) => void;
+export interface UpsertStaffInput {
+  clinicUserId?: string
+  fullName: string
+  phone: string
+  password?: string
+  jobTitle: string
+  personnelCode?: string
+  specialty?: string
+  avatarUrl?: string
+  stampUrl?: string
+  canLogin: boolean
+  canBeTherapist: boolean
+  canBeAssistant: boolean
+  canBeReferrer: boolean
+  hasAllServicesAccess: boolean
+  assignedServiceIds: string[]
+  permissions: string[]
 }
 
-export function ClinicsManagementList({
-  initialClinics = sampleClinics,
-  onManageClinic,
-}: ClinicListProps) {
-  const router = useRouter();
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedPlan, setSelectedPlan] = useState<string>("all");
-  const [selectedStatus, setSelectedStatus] = useState<string>("all");
-  const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 8;
+// 2. ایجاد یا ویرایش پرسنل
+export async function upsertStaff(input: UpsertStaffInput) {
+  try {
+    const { clinicId, maxStaff } = await requireStaffManagementContext()
 
-  const planOptions = useMemo(() => {
-    const unique = Array.from(
-      new Set(initialClinics.map((c) => c.planName).filter(Boolean))
-    );
-    return unique;
-  }, [initialClinics]);
+    const cleanPhone = normalizeIranPhone(input.phone)
+    const cleanName = input.fullName.trim()
+    const cleanJobTitle = input.jobTitle.trim()
 
-  const filteredClinics = useMemo(() => {
-    return initialClinics.filter((item) => {
-      const query = searchQuery.trim().toLowerCase();
-      const matchesSearch =
-        query === "" ||
-        item.fullName.toLowerCase().includes(query) ||
-        item.centerName.toLowerCase().includes(query) ||
-        item.phoneNumber.includes(query) ||
-        item.city.toLowerCase().includes(query) ||
-        item.planName.toLowerCase().includes(query);
+    if (!cleanName || !cleanPhone || !cleanJobTitle) {
+      return {
+        success: false,
+        error: "نام، شماره تماس و سمت در کلینیک الزامی است.",
+      }
+    }
 
-      const matchesPlan =
-        selectedPlan === "all" || item.planName === selectedPlan;
+    if (!isValidIranPhone(cleanPhone)) {
+      return {
+        success: false,
+        error: "شماره موبایل وارد شده معتبر نیست (مثال صحیح: 09123456789).",
+      }
+    }
 
-      let matchesStatus = true;
-      if (selectedStatus === "expired") {
-        matchesStatus = item.daysRemaining <= 0;
-      } else if (selectedStatus === "active") {
-        matchesStatus = item.daysRemaining > 0;
-      } else if (selectedStatus === "warning") {
-        matchesStatus = item.daysRemaining > 0 && item.daysRemaining <= 10;
+    const validPermissions = input.permissions.filter((p) =>
+      ALL_PERMISSION_KEYS.includes(p as PermissionKey)
+    )
+
+    if (!input.clinicUserId && validPermissions.length === 0) {
+      return {
+        success: false,
+        error: "حداقل یک دسترسی عملیاتی برای پرسنل انتخاب کنید.",
+      }
+    }
+
+    let hashedPassword: string | undefined = undefined
+    if (input.password && input.password.trim().length > 0) {
+      if (input.password.trim().length < 6) {
+        return { success: false, error: "رمز عبور باید حداقل ۶ کاراکتر باشد." }
+      }
+      hashedPassword = await bcrypt.hash(input.password.trim(), 10)
+    }
+
+    await prisma.$transaction(async (tx) => {
+      let user = await tx.user.findUnique({
+        where: { phone: cleanPhone },
+      })
+
+      if (!user) {
+        user = await tx.user.create({
+          data: {
+            phone: cleanPhone,
+            fullName: cleanName,
+            ...(hashedPassword ? { password: hashedPassword } : {}),
+          },
+        })
+      } else {
+        await tx.user.update({
+          where: { id: user.id },
+          data: {
+            fullName: cleanName,
+            ...(hashedPassword ? { password: hashedPassword } : {}),
+          },
+        })
       }
 
-      return matchesSearch && matchesPlan && matchesStatus;
-    });
-  }, [initialClinics, searchQuery, selectedPlan, selectedStatus]);
+      if (input.clinicUserId) {
+        const existingStaff = await tx.clinicUser.findFirst({
+          where: { id: input.clinicUserId, clinicId, deletedAt: null },
+        })
 
-  const totalPages = Math.ceil(filteredClinics.length / itemsPerPage) || 1;
-  const currentItems = useMemo(() => {
-    const start = (currentPage - 1) * itemsPerPage;
-    return filteredClinics.slice(start, start + itemsPerPage);
-  }, [filteredClinics, currentPage, itemsPerPage]);
+        if (!existingStaff) {
+          throw new Error("پرسنل مورد نظر یافت نشد.")
+        }
 
-  const handlePageChange = (newPage: number) => {
-    if (newPage >= 1 && newPage <= totalPages) {
-      setCurrentPage(newPage);
+        if (existingStaff.userId !== user.id) {
+          const duplicate = await tx.clinicUser.findUnique({
+            where: {
+              userId_clinicId: { userId: user.id, clinicId },
+            },
+          })
+          if (duplicate && !duplicate.deletedAt) {
+            throw new Error(
+              "این شماره تماس قبلاً برای پرسنل دیگری ثبت شده است."
+            )
+          }
+        }
+
+        await tx.clinicUser.update({
+          where: { id: existingStaff.id },
+          data: {
+            userId: user.id,
+            jobTitle: cleanJobTitle,
+            personnelCode: input.personnelCode?.trim() || null,
+            specialty: input.specialty?.trim() || null,
+            avatarUrl: input.avatarUrl || existingStaff.avatarUrl,
+            stampUrl: input.stampUrl || existingStaff.stampUrl,
+            canLogin: existingStaff.isOwner ? true : input.canLogin,
+            canBeTherapist: input.canBeTherapist,
+            canBeAssistant: input.canBeAssistant,
+            canBeReferrer: input.canBeReferrer,
+            hasAllServicesAccess: input.hasAllServicesAccess,
+            permissions: existingStaff.isOwner
+              ? ALL_PERMISSION_KEYS
+              : validPermissions,
+            assignedServices: {
+              set: input.hasAllServicesAccess
+                ? []
+                : input.assignedServiceIds.map((id) => ({ id })),
+            },
+          },
+        })
+      } else {
+        const currentStaffCount = await tx.clinicUser.count({
+          where: { clinicId, deletedAt: null },
+        })
+
+        if (currentStaffCount >= maxStaff) {
+          throw new Error(
+            `سقف مجاز پرسنل در پلن فعلی شما (${maxStaff} نفر) تکمیل شده است.`
+          )
+        }
+
+        const existingRelation = await tx.clinicUser.findUnique({
+          where: {
+            userId_clinicId: { userId: user.id, clinicId },
+          },
+        })
+
+        if (existingRelation) {
+          if (!existingRelation.deletedAt) {
+            throw new Error(
+              "این شماره تماس هم‌اکنون در لیست پرسنل کلینیک وجود دارد."
+            )
+          }
+
+          // بازیابی رکورد حذف نرم‌شده قبلی
+          await tx.clinicUser.update({
+            where: { id: existingRelation.id },
+            data: {
+              deletedAt: null,
+              leftAt: null,
+              isActive: true,
+              jobTitle: cleanJobTitle,
+              personnelCode: input.personnelCode?.trim() || null,
+              specialty: input.specialty?.trim() || null,
+              avatarUrl: input.avatarUrl || null,
+              stampUrl: input.stampUrl || null,
+              canLogin: input.canLogin,
+              canBeTherapist: input.canBeTherapist,
+              canBeAssistant: input.canBeAssistant,
+              canBeReferrer: input.canBeReferrer,
+              hasAllServicesAccess: input.hasAllServicesAccess,
+              permissions: validPermissions,
+              assignedServices: {
+                set: input.hasAllServicesAccess
+                  ? []
+                  : input.assignedServiceIds.map((id) => ({ id })),
+              },
+            },
+          })
+        } else {
+          await tx.clinicUser.create({
+            data: {
+              userId: user.id,
+              clinicId,
+              jobTitle: cleanJobTitle,
+              personnelCode: input.personnelCode?.trim() || null,
+              specialty: input.specialty?.trim() || null,
+              avatarUrl: input.avatarUrl || null,
+              stampUrl: input.stampUrl || null,
+              canLogin: input.canLogin,
+              canBeTherapist: input.canBeTherapist,
+              canBeAssistant: input.canBeAssistant,
+              canBeReferrer: input.canBeReferrer,
+              hasAllServicesAccess: input.hasAllServicesAccess,
+              permissions: validPermissions,
+              assignedServices: {
+                connect: input.hasAllServicesAccess
+                  ? []
+                  : input.assignedServiceIds.map((id) => ({ id })),
+              },
+            },
+          })
+        }
+      }
+    })
+
+    revalidatePath("/clinic-dashboard/staffs")
+    return { success: true }
+  } catch (error: any) {
+    return {
+      success: false,
+      error: error?.message || "خطا در ذخیره اطلاعات پرسنل",
     }
-  };
+  }
+}
 
-  const handleRowManage = (clinic: ClinicUser) => {
-    if (onManageClinic) {
-      onManageClinic(clinic);
-    } else {
-      router.push(`/admin-dashboard/clinics/${clinic.id}`);
+// 3. دکمه فعال / غیرفعال کردن پرسنل
+export async function toggleStaffActive(clinicUserId: string) {
+  try {
+    const { clinicId } = await requireStaffManagementContext()
+
+    const staff = await prisma.clinicUser.findFirst({
+      where: { id: clinicUserId, clinicId, deletedAt: null },
+    })
+
+    if (!staff) {
+      return { success: false, error: "پرسنل یافت نشد." }
     }
-  };
 
-  return (
-    <Card className="border-border/60 shadow-sm" dir="rtl">
-      <CardHeader className="p-4 sm:p-6 pb-4 border-b border-border/40 space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div>
-            <CardTitle className="text-lg font-bold flex items-center gap-2 text-foreground">
-              <Building2 className="w-5 h-5 text-primary" />
-              مدیریت و لیست مراکز و کلینیک‌ها
-            </CardTitle>
-            <CardDescription className="text-xs text-muted-foreground mt-1">
-              مشاهده وضعیت اشتراک، مشخصات مدیران مراکز و تمدید لایسنس
-            </CardDescription>
-          </div>
-          <Badge variant="secondary" className="font-mono text-xs px-2.5">
-            {filteredClinics.length.toLocaleString("fa-IR")} مرکز
-          </Badge>
-        </div>
+    if (staff.isOwner) {
+      return {
+        success: false,
+        error: "امکان غیرفعال کردن مالک کلینیک وجود ندارد.",
+      }
+    }
 
-        <div className="flex flex-col sm:flex-row gap-3 pt-1">
-          <div className="relative flex-1">
-            <Search className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setCurrentPage(1);
-              }}
-              placeholder="جستجو با نام پزشک، نام کلینیک، شماره موبایل یا شهر..."
-              className="h-10 pr-10 pl-4 text-xs sm:text-sm bg-muted/40 rounded-xl"
-            />
-          </div>
+    const nextActiveState = !staff.isActive
 
-          <div className="flex items-center gap-1.5">
-            <select
-              value={selectedPlan}
-              onChange={(e) => {
-                setSelectedPlan(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="h-10 px-3 text-xs bg-muted/40 border border-border/70 rounded-xl"
-            >
-              <option value="all">همه پلن‌ها</option>
-              {planOptions.map((plan) => (
-                <option key={plan} value={plan}>
-                  {plan}
-                </option>
-              ))}
-            </select>
+    await prisma.clinicUser.update({
+      where: { id: staff.id },
+      data: {
+        isActive: nextActiveState,
+        leftAt: nextActiveState ? null : new Date(),
+      },
+    })
 
-            <select
-              value={selectedStatus}
-              onChange={(e) => {
-                setSelectedStatus(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="h-10 px-3 text-xs bg-muted/40 border border-border/70 rounded-xl"
-            >
-              <option value="all">همه وضعیت‌ها</option>
-              <option value="active">فعال</option>
-              <option value="warning">زیر ۱۰ روز</option>
-              <option value="expired">منقضی شده</option>
-            </select>
-          </div>
-        </div>
-      </CardHeader>
-
-      <CardContent className="p-0 overflow-x-auto">
-        <table className="w-full text-right text-xs sm:text-sm border-collapse">
-          <thead>
-            <tr className="border-b border-border/60 bg-muted/40 text-muted-foreground text-xs font-semibold">
-              <th className="py-3 px-4 w-14 text-center">شناسه</th>
-              <th className="py-3 px-4">نام و نام خانوادگی / مرکز</th>
-              <th className="py-3 px-4">شماره تماس</th>
-              <th className="py-3 px-4 text-center">پلن فعال</th>
-              <th className="py-3 px-4 text-center">وضعیت انقضا</th>
-              <th className="py-3 px-4 text-center w-28">عملیات</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border/40">
-            {currentItems.length > 0 ? (
-              currentItems.map((item) => {
-                const isExpired = item.daysRemaining <= 0;
-                return (
-                  <tr
-                    key={item.id}
-                    className="hover:bg-muted/30 transition-colors"
-                  >
-                    <td className="py-3.5 px-4 text-center font-mono text-xs text-muted-foreground">
-                      {item.id}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="font-semibold text-foreground">
-                        {item.fullName}{" "}
-                        <span className="text-muted-foreground text-xs font-normal">
-                          ({item.city})
-                        </span>
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {item.centerName}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-1.5 font-mono text-xs dir-ltr justify-end text-muted-foreground">
-                        <Phone className="w-3.5 h-3.5" />
-                        <span>{item.phoneNumber}</span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-center">
-                      <Badge className="bg-primary/10 text-primary border-0 gap-1.5 px-2.5 py-0.5 text-xs">
-                        <Layers className="w-3.5 h-3.5" />
-                        {item.planName}
-                      </Badge>
-                    </td>
-                    <td className="py-3.5 px-4 text-center">
-                      {isExpired ? (
-                        <Badge
-                          variant="destructive"
-                          className="bg-destructive/10 text-destructive border-0 gap-1 px-2.5 py-0.5 text-xs"
-                        >
-                          <ShieldAlert className="w-3 h-3 inline" />
-                          منقضی شده
-                        </Badge>
-                      ) : (
-                        <span className="font-semibold text-xs text-foreground">
-                          {item.daysRemaining.toLocaleString("fa-IR")} روز
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 text-center">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleRowManage(item)}
-                        className="h-8 px-3 text-xs gap-1.5 hover:bg-primary hover:text-primary-foreground rounded-lg"
-                      >
-                        <Settings className="w-3.5 h-3.5" />
-                        <span>مدیریت</span>
-                      </Button>
-                    </td>
-                  </tr>
-                );
-              })
-            ) : (
-              <tr>
-                <td
-                  colSpan={6}
-                  className="py-12 text-center text-muted-foreground"
-                >
-                  هیچ مرکزی با شرایط وارد شده پیدا نشد.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </CardContent>
-
-      <CardFooter className="p-4 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
-        <div>
-          صفحه {currentPage.toLocaleString("fa-IR")} از{" "}
-          {totalPages.toLocaleString("fa-IR")}
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-8 w-8"
-            onClick={() => handlePageChange(1)}
-            disabled={currentPage === 1}
-          >
-            <ChevronsRight className="w-4 h-4" />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-8 w-8"
-            onClick={() => handlePageChange(currentPage - 1)}
-            disabled={currentPage === 1}
-          >
-            <ChevronRight className="w-4 h-4" />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-8 w-8"
-            onClick={() => handlePageChange(currentPage + 1)}
-            disabled={currentPage === totalPages}
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-8 w-8"
-            onClick={() => handlePageChange(totalPages)}
-            disabled={currentPage === totalPages}
-          >
-            <ChevronsLeft className="w-4 h-4" />
-          </Button>
-        </div>
-      </CardFooter>
-    </Card>
-  );
-}
-]]></file>
-
-<file path="components/admin-dashboard/AdminSidebar.tsx"><![CDATA[
-// components/admin-dashboard/AdminSidebar.tsx
-"use client"
-
-import * as React from "react"
-import Link from "next/link"
-import { usePathname } from "next/navigation"
-import {
-  ChartColumn,
-  ChevronRight,
-  ChevronsUpDown,
-  CreditCard,
-  Layers,
-  LogOut,
-  MessageCircleCheck,
-  Settings2,
-  SquareTerminal,
-  User,
-} from "lucide-react"
-
-import {
-  Avatar,
-  AvatarFallback,
-  AvatarImage,
-} from "@/components/ui/avatar"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuGroup,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
-  SidebarRail,
-  useSidebar,
-} from "@/components/ui/sidebar"
-
-export const adminSidebarData = {
-  user: {
-    name: "پویان خیراندیش",
-    email: "kh.pouyan@gmail.com",
-    avatar: "/avatars/shadcn.jpg",
-  },
-  teams: [
-    { name: "پویان خیراندیش", logo: User, userRole: "مدیرکل" },
-  ],
-  dashboard: [
-    { name: "داشبورد", icon: ChartColumn, href: "/admin-dashboard" },
-    { name: "پلن‌ها و ماژول‌ها", icon: Layers, href: "/admin-dashboard/plans" },
-  ],
-  navMain: [
-    {
-      title: "مدیریت کاربران",
-      icon: SquareTerminal,
-      isActive: true,
-      items: [
-        { title: "کلینیک ها", href: "/admin-dashboard/clinics" },
-        { title: "افزودن مرکز جدید", href: "/admin-dashboard/clinics?new=1" },
-        { title: "کلاینت ها", href: "/admin-dashboard/clinics" },
-        { title: "افزودن مدیر جدید", href: "/admin-dashboard/clinics?new=1" },
-      ],
-    },
-    {
-      title: "پنل پیامکی",
-      icon: MessageCircleCheck,
-      items: [
-        { title: "داشبورد", href: "/admin-dashboard/smspanel" },
-        { title: "مدیریت قالب ها", href: "/admin-dashboard/smspanel" },
-        { title: "شارژ اعتبار", href: "/admin-dashboard/clinics" },
-        { title: "خطوط اختصاصی", href: "/admin-dashboard/smspanel" },
-      ],
-    },
-    {
-      title: "درگاه پرداخت",
-      icon: CreditCard,
-      items: [
-        { title: "تراکنش‌ها", href: "/admin-dashboard/clinics" },
-        { title: "تسویه‌حساب", href: "/admin-dashboard/clinics" },
-        { title: "گزارش مالی", href: "/admin-dashboard/clinics" },
-      ],
-    },
-    {
-      title: "تنظیمات",
-      icon: Settings2,
-      items: [
-        { title: "عمومی", href: "/admin-dashboard" },
-        { title: "تیم و دسترسی‌ها", href: "/admin-dashboard/clinics" },
-        { title: "صورت‌حساب", href: "/admin-dashboard/clinics" },
-      ],
-    },
-  ],
+    revalidatePath("/clinic-dashboard/staffs")
+    return { success: true, isActive: nextActiveState }
+  } catch (error: any) {
+    return {
+      success: false,
+      error: error?.message || "خطا در تغییر وضعیت پرسنل",
+    }
+  }
 }
 
-function TeamSwitcher({ teams = adminSidebarData.teams }: { teams?: typeof adminSidebarData.teams }) {
-  const [activeTeam] = React.useState(teams[0])
+// 4. حذف نرم پرسنل (حفظ رکورد در دیتابیس برای تاریخچه مالی و پرونده‌ها)
+export async function softDeleteStaff(clinicUserId: string) {
+  try {
+    const { clinicId } = await requireStaffManagementContext()
 
-  if (!activeTeam) return null
+    const staff = await prisma.clinicUser.findFirst({
+      where: { id: clinicUserId, clinicId, deletedAt: null },
+    })
 
-  return (
-    <SidebarMenu>
-      <SidebarMenuItem className="flex gap-2 p-1">
-        <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-          <activeTeam.logo className="size-4" />
-        </div>
-        <div className="grid flex-1 text-start text-sm leading-tight">
-          <span className="truncate font-semibold">{activeTeam.name}</span>
-          <span className="truncate text-xs text-muted-foreground">{activeTeam.userRole}</span>
-        </div>
-      </SidebarMenuItem>
-    </SidebarMenu>
-  )
-}
+    if (!staff) {
+      return { success: false, error: "پرسنل یافت نشد." }
+    }
 
-function NavDashboard({ dashboard = adminSidebarData.dashboard }: { dashboard?: typeof adminSidebarData.dashboard }) {
-  const pathname = usePathname()
-  const { isMobile, setOpenMobile } = useSidebar()
+    if (staff.isOwner) {
+      return { success: false, error: "امکان حذف مالک کلینیک وجود ندارد." }
+    }
 
-  return (
-    <SidebarMenu>
-      {dashboard.map((item) => (
-        <SidebarMenuItem className="px-3" key={item.name}>
-          <SidebarMenuButton
-            tooltip={item.name}
-            isActive={pathname === item.href}
-            render={
-              <Link
-                href={item.href || "#"}
-                onClick={() => isMobile && setOpenMobile(false)}
-              />
-            }
-          >
-            {item.icon ? <item.icon className="size-4" /> : null}
-            <span className="font-medium">{item.name}</span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      ))}
-    </SidebarMenu>
-  )
-}
+    await prisma.clinicUser.update({
+      where: { id: staff.id },
+      data: {
+        deletedAt: new Date(),
+        leftAt: new Date(),
+        isActive: false,
+        canLogin: false,
+      },
+    })
 
-function NavMain({ items = adminSidebarData.navMain }: { items?: typeof adminSidebarData.navMain }) {
-  const pathname = usePathname()
-  const { isMobile, setOpenMobile } = useSidebar()
-
-  return (
-    <SidebarGroup>
-      <SidebarMenu>
-        {items.map((item) => (
-          <Collapsible
-            key={item.title}
-            defaultOpen={item.isActive}
-            className="group/collapsible"
-          >
-            <SidebarMenuItem>
-              <CollapsibleTrigger
-                render={<SidebarMenuButton tooltip={item.title} />}
-              >
-                {item.icon ? <item.icon className="size-4" /> : null}
-                <span>{item.title}</span>
-                <ChevronRight className="ms-auto transition-transform duration-200 group-data-[open]/collapsible:rotate-90 rtl:-scale-x-100 rtl:group-data-[open]/collapsible:-rotate-90" />
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <SidebarMenuSub>
-                  {item.items.map((subItem) => {
-                    const cleanHref = subItem.href.split("?")[0]
-                    return (
-                      <SidebarMenuSubItem key={subItem.title}>
-                        <SidebarMenuSubButton
-                          isActive={pathname === cleanHref}
-                          render={
-                            <Link
-                              href={subItem.href}
-                              onClick={() => isMobile && setOpenMobile(false)}
-                            >
-                              {subItem.title}
-                            </Link>
-                          }
-                        />
-                      </SidebarMenuSubItem>
-                    )
-                  })}
-                </SidebarMenuSub>
-              </CollapsibleContent>
-            </SidebarMenuItem>
-          </Collapsible>
-        ))}
-      </SidebarMenu>
-    </SidebarGroup>
-  )
-}
-
-function NavUser({ user = adminSidebarData.user }: { user?: typeof adminSidebarData.user }) {
-  const { isMobile } = useSidebar()
-
-  return (
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <SidebarMenuButton
-                size="lg"
-                className="data-[popup-open]:bg-sidebar-accent data-[popup-open]:text-sidebar-accent-foreground"
-              />
-            }
-          >
-            <Avatar className="size-8 rounded-lg">
-              <AvatarImage src={user.avatar} alt={user.name} />
-              <AvatarFallback className="rounded-lg">PL</AvatarFallback>
-            </Avatar>
-            <div className="grid flex-1 text-start text-sm leading-tight">
-              <span className="truncate font-semibold">{user.name}</span>
-              <span className="truncate text-xs text-muted-foreground">{user.email}</span>
-            </div>
-            <ChevronsUpDown className="ms-auto size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            className="min-w-56 rounded-lg"
-            side={isMobile ? "bottom" : "left"}
-            align="end"
-            sideOffset={4}
-          >
-            <DropdownMenuGroup>
-              <DropdownMenuItem>
-                <CreditCard className="size-4" />
-                صورت‌حساب
-              </DropdownMenuItem>
-              <DropdownMenuItem>
-                <Settings2 className="size-4" />
-                تنظیمات
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive">
-              <LogOut className="size-4" />
-              خروج از حساب
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </SidebarMenuItem>
-    </SidebarMenu>
-  )
-}
-
-export interface AdminSidebarProps extends React.ComponentProps<typeof Sidebar> {
-  sidebarData?: typeof adminSidebarData
-}
-
-export function AdminSidebar({ sidebarData = adminSidebarData, ...props }: AdminSidebarProps) {
-  return (
-    <Sidebar side="right" dir="rtl" collapsible="icon" {...props}>
-      <SidebarHeader>
-        <TeamSwitcher teams={sidebarData.teams} />
-      </SidebarHeader>
-      <SidebarContent>
-        <NavDashboard dashboard={sidebarData.dashboard} />
-        <NavMain items={sidebarData.navMain} />
-      </SidebarContent>
-      <SidebarFooter>
-        <NavUser user={sidebarData.user} />
-      </SidebarFooter>
-      <SidebarRail />
-    </Sidebar>
-  )
+    revalidatePath("/clinic-dashboard/staffs")
+    return { success: true }
+  } catch (error: any) {
+    return {
+      success: false,
+      error: error?.message || "خطا در حذف پرسنل",
+    }
+  }
 }
 ]]></file>

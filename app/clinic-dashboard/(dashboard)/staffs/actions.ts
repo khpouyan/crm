@@ -5,8 +5,10 @@ import bcrypt from "bcryptjs"
 import { prisma } from "@/lib/prisma"
 import { getCurrentClinicContext } from "@/lib/auth/session"
 import { ALL_PERMISSION_KEYS, PermissionKey } from "@/lib/permissions"
-import {normalizeIranPhone , isValidIranPhone } from "@/lib/iranian-mobile";
-// تابع کمکی برای بررسی مجوز مدیریت پرسنل و دریافت سقف پلن
+import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile"
+import { getClinicStaffLimit } from "@/lib/clinic-permissions"
+
+// تابع کمکی برای بررسی مجوز مدیریت پرسنل و دریافت سقف پرسنل کلینیک
 async function requireStaffManagementContext() {
   const ctx = await getCurrentClinicContext()
 
@@ -23,22 +25,11 @@ async function requireStaffManagementContext() {
     throw new Error("شما مجوز مدیریت پرسنل و تنظیمات را ندارید.")
   }
 
-  const [activeSub, plan] = await Promise.all([
-    prisma.clinicSubscription.findFirst({
-      where: { clinicId: clinic.id, status: "ACTIVE" },
-      include: { plan: true },
-      orderBy: { startDate: "desc" },
-    }),
-    prisma.subscriptionPlan.findUnique({
-      where: { tier: clinic.currentPlan },
-    }),
-  ])
-
-  const maxStaff = activeSub?.plan.maxStaff ?? plan?.maxStaff ?? 5
+  const staffLimitInfo = await getClinicStaffLimit(clinic.id)
 
   return {
     ...ctx,
-    maxStaff,
+    maxStaff: staffLimitInfo.maxStaff,
   }
 }
 

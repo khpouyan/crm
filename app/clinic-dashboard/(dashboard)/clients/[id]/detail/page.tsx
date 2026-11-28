@@ -32,7 +32,7 @@ export default async function ClientDetailReportPage({
         select: { fullName: true, phone: true, nationalId: true },
       },
       clinic: {
-        select: { name: true, currentPlan: true },
+        select: { name: true },
       },
       providedServices: {
         where: buildProvidedServiceScopeFilter(ctx.clinicUser),
