@@ -1,48 +1,70 @@
+// components/admin-dashboard/ClinicsManagementList.tsx
 "use client";
 
-import { useRouter } from "next/navigation"
+import { useRouter } from "next/navigation";
 import React, { useState, useMemo } from "react";
 import {
   Search,
   Phone,
   Building2,
-  Stethoscope,
-  Sparkles,
+  Layers,
   ChevronRight,
   ChevronLeft,
   ChevronsRight,
   ChevronsLeft,
   Settings,
-  ShieldAlert
+  ShieldAlert,
 } from "lucide-react";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/card";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  CardFooter,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-
-export type PlanType = "clinic" | "office" | "free";
 
 export interface ClinicUser {
   id: string;
   fullName: string;
   centerName: string;
   phoneNumber: string;
-  plan: PlanType;
+  planName: string;
   daysRemaining: number;
   city: string;
 }
 
 export const sampleClinics: ClinicUser[] = [
-  { id: "CLN-101", fullName: "دکتر سارا احمدی", centerName: "کلینیک تخصصی پوست آراسته", phoneNumber: "09121112233", plan: "clinic", daysRemaining: 145, city: "تهران" },
-  { id: "CLN-102", fullName: "دکتر مهران علوی", centerName: "مطب زیبایی دکتر علوی", phoneNumber: "09122223344", plan: "office", daysRemaining: 18, city: "مشهد" },
-  { id: "CLN-103", fullName: "دکتر پرستو راد", centerName: "کلینیک لیزر و جوانسازی نگین", phoneNumber: "09133334455", plan: "clinic", daysRemaining: 0, city: "اصفهان" },
-  { id: "CLN-104", fullName: "دکتر کامران فیاض", centerName: "مطب جراحی زیبایی فیاض", phoneNumber: "09174445566", plan: "free", daysRemaining: 3, city: "شیراز" },
-  { id: "CLN-105", fullName: "دکتر نیلوفر امانی", centerName: "کلینیک جامع تخصصی هیراد", phoneNumber: "09145556677", plan: "clinic", daysRemaining: 84, city: "تبریز" },
-  { id: "CLN-106", fullName: "دکتر حمید کاظمی", centerName: "مطب پوست و مو کاظمی", phoneNumber: "09166667788", plan: "office", daysRemaining: 0, city: "اهواز" },
-  { id: "CLN-107", fullName: "دکتر زهرا پورمند", centerName: "کلینیک زیبایی پرشین لند", phoneNumber: "09217778899", plan: "clinic", daysRemaining: 210, city: "تهران" },
-  { id: "CLN-108", fullName: "دکتر آرش کیانی", centerName: "مطب تخصصی دکتر کیانی", phoneNumber: "09358889900", plan: "free", daysRemaining: 0, city: "کرج" },
-  { id: "CLN-109", fullName: "دکتر مژگان صبوری", centerName: "کلینیک تخصصی لیزر یاس", phoneNumber: "09119990011", plan: "clinic", daysRemaining: 62, city: "رشت" },
-  { id: "CLN-110", fullName: "دکتر وحید بهرامی", centerName: "مطب پوست و مو بهرامی", phoneNumber: "09181122334", plan: "office", daysRemaining: 125, city: "کرمانشاه" },
+  {
+    id: "CLN-101",
+    fullName: "دکتر سارا احمدی",
+    centerName: "کلینیک تخصصی پوست آراسته",
+    phoneNumber: "09121112233",
+    planName: "کلینیک حرفه‌ای",
+    daysRemaining: 145,
+    city: "تهران",
+  },
+  {
+    id: "CLN-102",
+    fullName: "دکتر مهران علوی",
+    centerName: "مطب زیبایی دکتر علوی",
+    phoneNumber: "09122223344",
+    planName: "مطب استاندارد",
+    daysRemaining: 18,
+    city: "مشهد",
+  },
+  {
+    id: "CLN-103",
+    fullName: "دکتر پرستو راد",
+    centerName: "کلینیک لیزر و جوانسازی نگین",
+    phoneNumber: "09133334455",
+    planName: "کلینیک حرفه‌ای",
+    daysRemaining: 0,
+    city: "اصفهان",
+  },
 ];
 
 export interface ClinicListProps {
@@ -61,6 +83,13 @@ export function ClinicsManagementList({
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 8;
 
+  const planOptions = useMemo(() => {
+    const unique = Array.from(
+      new Set(initialClinics.map((c) => c.planName).filter(Boolean))
+    );
+    return unique;
+  }, [initialClinics]);
+
   const filteredClinics = useMemo(() => {
     return initialClinics.filter((item) => {
       const query = searchQuery.trim().toLowerCase();
@@ -69,9 +98,11 @@ export function ClinicsManagementList({
         item.fullName.toLowerCase().includes(query) ||
         item.centerName.toLowerCase().includes(query) ||
         item.phoneNumber.includes(query) ||
-        item.city.toLowerCase().includes(query);
+        item.city.toLowerCase().includes(query) ||
+        item.planName.toLowerCase().includes(query);
 
-      const matchesPlan = selectedPlan === "all" || item.plan === selectedPlan;
+      const matchesPlan =
+        selectedPlan === "all" || item.planName === selectedPlan;
 
       let matchesStatus = true;
       if (selectedStatus === "expired") {
@@ -106,17 +137,6 @@ export function ClinicsManagementList({
     }
   };
 
-  const getPlanBadge = (plan: PlanType) => {
-    switch (plan) {
-      case "clinic":
-        return <Badge className="bg-emerald-500/10 text-emerald-600 border-0 gap-1.5 px-2.5 py-0.5 text-xs"><Building2 className="w-3.5 h-3.5" />پلن کلینیک</Badge>;
-      case "office":
-        return <Badge className="bg-blue-500/10 text-blue-600 border-0 gap-1.5 px-2.5 py-0.5 text-xs"><Stethoscope className="w-3.5 h-3.5" />پلن مطب</Badge>;
-      case "free":
-        return <Badge className="bg-slate-500/10 text-slate-600 border-0 gap-1.5 px-2.5 py-0.5 text-xs"><Sparkles className="w-3.5 h-3.5" />رایگان</Badge>;
-    }
-  };
-
   return (
     <Card className="border-border/60 shadow-sm" dir="rtl">
       <CardHeader className="p-4 sm:p-6 pb-4 border-b border-border/40 space-y-4">
@@ -141,7 +161,10 @@ export function ClinicsManagementList({
             <Input
               type="text"
               value={searchQuery}
-              onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
               placeholder="جستجو با نام پزشک، نام کلینیک، شماره موبایل یا شهر..."
               className="h-10 pr-10 pl-4 text-xs sm:text-sm bg-muted/40 rounded-xl"
             />
@@ -150,18 +173,26 @@ export function ClinicsManagementList({
           <div className="flex items-center gap-1.5">
             <select
               value={selectedPlan}
-              onChange={(e) => { setSelectedPlan(e.target.value); setCurrentPage(1); }}
+              onChange={(e) => {
+                setSelectedPlan(e.target.value);
+                setCurrentPage(1);
+              }}
               className="h-10 px-3 text-xs bg-muted/40 border border-border/70 rounded-xl"
             >
               <option value="all">همه پلن‌ها</option>
-              <option value="clinic">فقط کلینیک</option>
-              <option value="office">فقط مطب</option>
-              <option value="free">فقط رایگان</option>
+              {planOptions.map((plan) => (
+                <option key={plan} value={plan}>
+                  {plan}
+                </option>
+              ))}
             </select>
 
             <select
               value={selectedStatus}
-              onChange={(e) => { setSelectedStatus(e.target.value); setCurrentPage(1); }}
+              onChange={(e) => {
+                setSelectedStatus(e.target.value);
+                setCurrentPage(1);
+              }}
               className="h-10 px-3 text-xs bg-muted/40 border border-border/70 rounded-xl"
             >
               <option value="all">همه وضعیت‌ها</option>
@@ -180,7 +211,7 @@ export function ClinicsManagementList({
               <th className="py-3 px-4 w-14 text-center">شناسه</th>
               <th className="py-3 px-4">نام و نام خانوادگی / مرکز</th>
               <th className="py-3 px-4">شماره تماس</th>
-              <th className="py-3 px-4 text-center">نوع پلن</th>
+              <th className="py-3 px-4 text-center">پلن فعال</th>
               <th className="py-3 px-4 text-center">وضعیت انقضا</th>
               <th className="py-3 px-4 text-center w-28">عملیات</th>
             </tr>
@@ -190,11 +221,23 @@ export function ClinicsManagementList({
               currentItems.map((item) => {
                 const isExpired = item.daysRemaining <= 0;
                 return (
-                  <tr key={item.id} className="hover:bg-muted/30 transition-colors">
-                    <td className="py-3.5 px-4 text-center font-mono text-xs text-muted-foreground">{item.id}</td>
+                  <tr
+                    key={item.id}
+                    className="hover:bg-muted/30 transition-colors"
+                  >
+                    <td className="py-3.5 px-4 text-center font-mono text-xs text-muted-foreground">
+                      {item.id}
+                    </td>
                     <td className="py-3.5 px-4">
-                      <div className="font-semibold text-foreground">{item.fullName} <span className="text-muted-foreground text-xs font-normal">({item.city})</span></div>
-                      <div className="text-xs text-muted-foreground">{item.centerName}</div>
+                      <div className="font-semibold text-foreground">
+                        {item.fullName}{" "}
+                        <span className="text-muted-foreground text-xs font-normal">
+                          ({item.city})
+                        </span>
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {item.centerName}
+                      </div>
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-1.5 font-mono text-xs dir-ltr justify-end text-muted-foreground">
@@ -202,15 +245,25 @@ export function ClinicsManagementList({
                         <span>{item.phoneNumber}</span>
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 text-center">{getPlanBadge(item.plan)}</td>
+                    <td className="py-3.5 px-4 text-center">
+                      <Badge className="bg-primary/10 text-primary border-0 gap-1.5 px-2.5 py-0.5 text-xs">
+                        <Layers className="w-3.5 h-3.5" />
+                        {item.planName}
+                      </Badge>
+                    </td>
                     <td className="py-3.5 px-4 text-center">
                       {isExpired ? (
-                        <Badge variant="destructive" className="bg-destructive/10 text-destructive border-0 gap-1 px-2.5 py-0.5 text-xs">
+                        <Badge
+                          variant="destructive"
+                          className="bg-destructive/10 text-destructive border-0 gap-1 px-2.5 py-0.5 text-xs"
+                        >
                           <ShieldAlert className="w-3 h-3 inline" />
                           منقضی شده
                         </Badge>
                       ) : (
-                        <span className="font-semibold text-xs text-foreground">{item.daysRemaining.toLocaleString("fa-IR")} روز</span>
+                        <span className="font-semibold text-xs text-foreground">
+                          {item.daysRemaining.toLocaleString("fa-IR")} روز
+                        </span>
                       )}
                     </td>
                     <td className="py-3.5 px-4 text-center">
@@ -229,7 +282,12 @@ export function ClinicsManagementList({
               })
             ) : (
               <tr>
-                <td colSpan={6} className="py-12 text-center text-muted-foreground">هیچ مرکزی با شرایط وارد شده پیدا نشد.</td>
+                <td
+                  colSpan={6}
+                  className="py-12 text-center text-muted-foreground"
+                >
+                  هیچ مرکزی با شرایط وارد شده پیدا نشد.
+                </td>
               </tr>
             )}
           </tbody>
@@ -238,13 +296,46 @@ export function ClinicsManagementList({
 
       <CardFooter className="p-4 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
         <div>
-          صفحه {currentPage.toLocaleString("fa-IR")} از {totalPages.toLocaleString("fa-IR")}
+          صفحه {currentPage.toLocaleString("fa-IR")} از{" "}
+          {totalPages.toLocaleString("fa-IR")}
         </div>
         <div className="flex items-center gap-1.5">
-          <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => handlePageChange(1)} disabled={currentPage === 1}><ChevronsRight className="w-4 h-4" /></Button>
-          <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => handlePageChange(currentPage - 1)} disabled={currentPage === 1}><ChevronRight className="w-4 h-4" /></Button>
-          <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => handlePageChange(currentPage + 1)} disabled={currentPage === totalPages}><ChevronLeft className="w-4 h-4" /></Button>
-          <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => handlePageChange(totalPages)} disabled={currentPage === totalPages}><ChevronsLeft className="w-4 h-4" /></Button>
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-8 w-8"
+            onClick={() => handlePageChange(1)}
+            disabled={currentPage === 1}
+          >
+            <ChevronsRight className="w-4 h-4" />
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-8 w-8"
+            onClick={() => handlePageChange(currentPage - 1)}
+            disabled={currentPage === 1}
+          >
+            <ChevronRight className="w-4 h-4" />
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-8 w-8"
+            onClick={() => handlePageChange(currentPage + 1)}
+            disabled={currentPage === totalPages}
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-8 w-8"
+            onClick={() => handlePageChange(totalPages)}
+            disabled={currentPage === totalPages}
+          >
+            <ChevronsLeft className="w-4 h-4" />
+          </Button>
         </div>
       </CardFooter>
     </Card>

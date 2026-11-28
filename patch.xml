@@ -1,487 +1,72 @@
-<file path="app/admin-dashboard/(dashboard)/clinics/actions.ts"><![CDATA[
-// app/admin-dashboard/(dashboard)/clinics/actions.ts
-"use server";
-
-import { revalidatePath } from "next/cache";
+<file path="app/admin-dashboard/(dashboard)/clinics/queries.ts"><![CDATA[
+// app/admin-dashboard/(dashboard)/clinics/queries.ts
 import { prisma } from "@/lib/prisma";
-import { cookies } from "next/headers";
-import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile";
-import type {
-  ClinicModulesState,
-  CustomClinicPlanConfig,
-} from "@/components/admin-dashboard/clinic-profile/types";
+import type { ClinicUser } from "@/components/admin-dashboard/ClinicsManagementList";
 
-async function requireSuperAdmin() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("admin_session_token")?.value;
-  if (!token) {
-    throw new Error("نشست سوپرادمین معتبر نیست.");
-  }
-
-  const session = await prisma.session.findUnique({
-    where: { token },
+export async function getAdminClinicsList(): Promise<ClinicUser[]> {
+  const rows = await prisma.clinic.findMany({
+    orderBy: { createdAt: "desc" },
     include: {
-      user: {
+      activePlan: {
+        select: { id: true, name: true },
+      },
+      users: {
+        where: { isOwner: true, deletedAt: null },
         include: {
-          systemAdmins: true,
+          user: {
+            select: { fullName: true, phone: true },
+          },
         },
+        take: 1,
       },
     },
   });
 
-  if (
-    !session ||
-    session.expiresAt < new Date() ||
-    !session.user?.systemAdmins?.length
-  ) {
-    throw new Error("دسترسی سوپرادمین تایید نشد.");
-  }
+  const nowMs = Date.now();
 
-  return session.user;
-}
+  return rows.map((clinic) => {
+    const owner = clinic.users[0];
+    const daysRemaining = clinic.planExpiresAt
+      ? Math.max(
+          0,
+          Math.ceil(
+            (new Date(clinic.planExpiresAt).getTime() - nowMs) /
+              (1000 * 60 * 60 * 24)
+          )
+        )
+      : 0;
 
-async function generateNextClinicId(
-  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
-): Promise<string> {
-  const existing = await tx.clinic.findMany({
-    select: { id: true },
+    return {
+      id: clinic.id,
+      fullName: owner?.user?.fullName || "مدیر مرکز",
+      centerName: clinic.name,
+      phoneNumber: owner?.user?.phone || clinic.landlinePhone || "—",
+      planName: clinic.activePlan?.name || "بدون پلن",
+      daysRemaining,
+      city: clinic.city || "نامشخص",
+    };
   });
-
-  let maxNum = 100;
-  for (const row of existing) {
-    const match = row.id.match(/(\d+)$/);
-    if (match) {
-      const parsed = Number(match[1]);
-      if (!Number.isNaN(parsed) && parsed > maxNum) {
-        maxNum = parsed;
-      }
-    }
-  }
-
-  return `CLN-${maxNum + 1}`;
-}
-
-async function getClinicConfigObject(
-  clinicId: string
-): Promise<Record<string, unknown>> {
-  const clinic = await prisma.clinic.findUnique({
-    where: { id: clinicId },
-    select: { fileCompletenessConfig: true },
-  });
-  if (
-    clinic?.fileCompletenessConfig &&
-    typeof clinic.fileCompletenessConfig === "object"
-  ) {
-    return { ...(clinic.fileCompletenessConfig as Record<string, unknown>) };
-  }
-  return {};
-}
-
-export async function createClinicByAdminAction(input: {
-  name: string;
-  subdomain: string;
-  ownerName: string;
-  ownerPhone: string;
-  province?: string;
-  city?: string;
-  planId?: string | null;
-  durationDays?: number;
-  initialSmsBalance?: number;
-}) {
-  try {
-    await requireSuperAdmin();
-
-    const name = input.name?.trim();
-    const subdomain = input.subdomain
-      ?.trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, "");
-    const ownerName = input.ownerName?.trim();
-    const cleanPhone = normalizeIranPhone(input.ownerPhone || "");
-
-    if (!name || !subdomain) {
-      return { success: false, error: "نام مرکز و ساب‌دامین انگلیسی الزامی است." };
-    }
-    if (!ownerName || !cleanPhone || !isValidIranPhone(cleanPhone)) {
-      return {
-        success: false,
-        error: "نام مدیر و شماره موبایل معتبر الزامی است.",
-      };
-    }
-
-    const existingSubdomain = await prisma.clinic.findUnique({
-      where: { subdomain },
-      select: { id: true },
-    });
-    if (existingSubdomain) {
-      return {
-        success: false,
-        error: "این ساب‌دامین قبلاً ثبت شده است.",
-      };
-    }
-
-    const days = Math.max(1, Number(input.durationDays) || 30);
-    const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-    const smsBalance = Math.max(0, Number(input.initialSmsBalance) || 50);
-
-    const createdClinic = await prisma.$transaction(async (tx) => {
-      const nextClinicId = await generateNextClinicId(tx);
-
-      const user = await tx.user.upsert({
-        where: { phone: cleanPhone },
-        update: { fullName: ownerName },
-        create: { phone: cleanPhone, fullName: ownerName },
-      });
-
-      const clinic = await tx.clinic.create({
-        data: {
-          id: nextClinicId,
-          name,
-          subdomain,
-          province: input.province?.trim() || null,
-          city: input.city?.trim() || null,
-          activePlanId: input.planId || null,
-          planExpiresAt: expiresAt,
-          smsBalance,
-        },
-      });
-
-      await tx.clinicUser.create({
-        data: {
-          userId: user.id,
-          clinicId: clinic.id,
-          jobTitle: "مدیر کلینیک",
-          isOwner: true,
-          isActive: true,
-          canLogin: true,
-          hasAllServicesAccess: true,
-        },
-      });
-
-      return clinic;
-    });
-
-    revalidatePath("/admin-dashboard");
-    revalidatePath("/admin-dashboard/clinics");
-    return { success: true, clinicId: createdClinic.id };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "خطا در ثبت مرکز جدید.",
-    };
-  }
-}
-
-export async function saveClinicInfoAction(input: {
-  clinicId: string;
-  name: string;
-  managerName?: string;
-  landlinePhone?: string | null;
-  secondaryPhone?: string | null;
-  postalCode?: string | null;
-  medicalCouncilCode?: string | null;
-  province?: string | null;
-  city?: string | null;
-  address?: string | null;
-  website?: string | null;
-  socials?: Record<string, unknown> | object;
-}) {
-  try {
-    await requireSuperAdmin();
-
-    const clinic = await prisma.clinic.findUnique({
-      where: { id: input.clinicId },
-      include: {
-        users: {
-          where: { isOwner: true, deletedAt: null },
-          take: 1,
-        },
-      },
-    });
-    if (!clinic) {
-      return { success: false, error: "کلینیک مورد نظر یافت نشد." };
-    }
-
-    const prevConfig = await getClinicConfigObject(clinic.id);
-    const nextConfig = {
-      ...prevConfig,
-      adminSocialChannels: input.socials ?? prevConfig.adminSocialChannels ?? {},
-    };
-
-    const socialsObj =
-      input.socials && typeof input.socials === "object"
-        ? (input.socials as { instagram?: { handle?: string } })
-        : undefined;
-
-    await prisma.$transaction(async (tx) => {
-      await tx.clinic.update({
-        where: { id: clinic.id },
-        data: {
-          name: input.name?.trim() || clinic.name,
-          landlinePhone:
-            input.landlinePhone !== undefined
-              ? input.landlinePhone?.trim() || null
-              : clinic.landlinePhone,
-          secondaryPhone:
-            input.secondaryPhone !== undefined
-              ? input.secondaryPhone?.trim() || null
-              : clinic.secondaryPhone,
-          postalCode:
-            input.postalCode !== undefined
-              ? input.postalCode?.trim() || null
-              : clinic.postalCode,
-          medicalCouncilCode:
-            input.medicalCouncilCode !== undefined
-              ? input.medicalCouncilCode?.trim() || null
-              : clinic.medicalCouncilCode,
-          province:
-            input.province !== undefined ? input.province || null : clinic.province,
-          city: input.city !== undefined ? input.city || null : clinic.city,
-          address:
-            input.address !== undefined
-              ? input.address?.trim() || null
-              : clinic.address,
-          website:
-            input.website !== undefined
-              ? input.website?.trim() || null
-              : clinic.website,
-          instagram:
-            socialsObj?.instagram?.handle !== undefined
-              ? socialsObj.instagram.handle?.trim() || null
-              : clinic.instagram,
-          fileCompletenessConfig: nextConfig as never,
-        },
-      });
-
-      const ownerClinicUser = clinic.users[0];
-      if (ownerClinicUser && input.managerName?.trim()) {
-        await tx.user.update({
-          where: { id: ownerClinicUser.userId },
-          data: { fullName: input.managerName.trim() },
-        });
-      }
-    });
-
-    revalidatePath("/admin-dashboard/clinics");
-    revalidatePath(`/admin-dashboard/clinics/${clinic.id}`);
-    return { success: true };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error:
-        err instanceof Error ? err.message : "خطا در ذخیره اطلاعات کلینیک.",
-    };
-  }
-}
-
-export async function saveClinicPlanAction(input: {
-  clinicId: string;
-  activePlanId?: string | null;
-  addDays?: number;
-  addSmsCount?: number;
-  customPlans?: CustomClinicPlanConfig[];
-  planDefaultModules?: Record<string, Partial<ClinicModulesState>>;
-}) {
-  try {
-    await requireSuperAdmin();
-
-    const clinic = await prisma.clinic.findUnique({
-      where: { id: input.clinicId },
-    });
-    if (!clinic) {
-      return { success: false, error: "کلینیک مورد نظر یافت نشد." };
-    }
-
-    const extraDays = Number(input.addDays) || 0;
-    const baseDate =
-      clinic.planExpiresAt && clinic.planExpiresAt.getTime() > Date.now()
-        ? clinic.planExpiresAt
-        : new Date();
-    const nextExpiresAt =
-      extraDays !== 0
-        ? new Date(baseDate.getTime() + extraDays * 24 * 60 * 60 * 1000)
-        : clinic.planExpiresAt;
-
-    const extraSms = Number(input.addSmsCount) || 0;
-    const nextSmsBalance = Math.max(0, clinic.smsBalance + extraSms);
-
-    const prevConfig = await getClinicConfigObject(clinic.id);
-    const nextConfig = {
-      ...prevConfig,
-      customPlans: input.customPlans ?? prevConfig.customPlans ?? [],
-      planDefaultModules:
-        input.planDefaultModules ?? prevConfig.planDefaultModules ?? {},
-    };
-
-    await prisma.clinic.update({
-      where: { id: clinic.id },
-      data: {
-        activePlanId:
-          input.activePlanId !== undefined
-            ? input.activePlanId || null
-            : clinic.activePlanId,
-        planExpiresAt: nextExpiresAt,
-        smsBalance: nextSmsBalance,
-        fileCompletenessConfig: nextConfig as never,
-      },
-    });
-
-    revalidatePath("/admin-dashboard/clinics");
-    revalidatePath(`/admin-dashboard/clinics/${clinic.id}`);
-    return { success: true };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "خطا در ذخیره تنظیمات پلن.",
-    };
-  }
-}
-
-export async function saveClinicModulesAction(input: {
-  clinicId: string;
-  modules: ClinicModulesState;
-}) {
-  try {
-    await requireSuperAdmin();
-
-    const clinic = await prisma.clinic.findUnique({
-      where: { id: input.clinicId },
-    });
-    if (!clinic) {
-      return { success: false, error: "کلینیک مورد نظر یافت نشد." };
-    }
-
-    const prevConfig = await getClinicConfigObject(clinic.id);
-    const nextConfig = {
-      ...prevConfig,
-      activeModules: input.modules,
-    };
-
-    await prisma.clinic.update({
-      where: { id: clinic.id },
-      data: {
-        fileCompletenessConfig: nextConfig as never,
-      },
-    });
-
-    revalidatePath("/admin-dashboard/clinics");
-    revalidatePath(`/admin-dashboard/clinics/${clinic.id}`);
-    return { success: true };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "خطا در ذخیره ماژول‌ها.",
-    };
-  }
 }
 ]]></file>
 
-<file path="components/admin-dashboard/clinic-profile/types.ts"><![CDATA[
-// components/admin-dashboard/clinic-profile/types.ts
-export type ClinicModuleKey =
-  | "storage"
-  | "sms"
-  | "voiceAssistant"
-  | "socialAssistant"
-  | "dataExport"
-  | "commission"
-  | "callCenter"
-  | "smartFollowup";
-
-export type ClinicModulesState = Record<ClinicModuleKey, boolean>;
-
-export interface CustomClinicPlanConfig {
-  id: string;
-  name: string;
-  days: number;
-  price: number;
-  defaultModules: ClinicModulesState;
-}
-
-export interface ClinicTicketSummary {
-  id: string;
-  subject: string;
-  department: string;
-  status: string;
-  priority: string;
-  updatedAt: string;
-}
-
-export interface ClinicSmsSummary {
-  id: string;
-  title: string;
-  mobileNumber: string;
-  partsCount: number;
-  status: string;
-  sentAt: string;
-}
-
-export interface ClinicSubscriptionSummary {
-  id: string;
-  planTitle: string;
-  paidAmount: number;
-  status: string;
-  endDate: string;
-}
-
-export interface ClinicSocials {
-  instagram: { handle: string; phone: string };
-  telegram: { channel: string; phone: string };
-  bale: { channel: string; phone: string };
-  rubika: { channel: string; phone: string };
-  eitaa: { channel: string; phone: string };
-}
-
-export interface ClinicProfileData {
-  id: string;
-  name?: string;
-  managerName?: string;
-  registerPhone?: string;
-  officePhone?: string;
-  secondaryPhone?: string;
-  postalCode?: string;
-  medicalCouncilCode?: string;
-  province?: string;
-  city?: string;
-  address?: string;
-  website?: string;
-  instagram?: string;
-  logo?: string;
-  activePlanId?: string | null;
-  activePlanName?: string;
-  daysRemaining?: number;
-  smsBalance?: number;
-  socials?: Partial<ClinicSocials>;
-  modules?: Partial<ClinicModulesState>;
-  planDefaultModules?: Record<string, Partial<ClinicModulesState>>;
-  customPlans?: CustomClinicPlanConfig[];
-  tickets?: ClinicTicketSummary[];
-  smsLogs?: ClinicSmsSummary[];
-  subscriptions?: ClinicSubscriptionSummary[];
-}
-
-export interface ClinicProfileProps {
-  initialData?: ClinicProfileData;
-}
-
-export const DEFAULT_CLINIC_MODULES: ClinicModulesState = {
-  storage: true,
-  sms: true,
-  voiceAssistant: false,
-  socialAssistant: false,
-  dataExport: true,
-  commission: true,
-  callCenter: false,
-  smartFollowup: true,
-};
-]]></file>
-
-<file path="components/admin-dashboard/clinic-profile/ClinicPlansTab.tsx"><![CDATA[
-// components/admin-dashboard/clinic-profile/ClinicPlansTab.tsx
+<file path="components/admin-dashboard/ClinicsManagementList.tsx"><![CDATA[
+// components/admin-dashboard/ClinicsManagementList.tsx
 "use client";
 
-import * as React from "react";
-import { Sparkles, Plus, Save, Trash2, Check } from "lucide-react";
+import { useRouter } from "next/navigation";
+import React, { useState, useMemo } from "react";
+import {
+  Search,
+  Phone,
+  Building2,
+  Layers,
+  ChevronRight,
+  ChevronLeft,
+  ChevronsRight,
+  ChevronsLeft,
+  Settings,
+  ShieldAlert,
+} from "lucide-react";
 import {
   Card,
   CardHeader,
@@ -493,739 +78,603 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  DEFAULT_CLINIC_MODULES,
-  type ClinicModuleKey,
-  type ClinicModulesState,
-  type CustomClinicPlanConfig,
-} from "./types";
 
-const MODULE_LABELS: { key: ClinicModuleKey; label: string }[] = [
-  { key: "storage", label: "فضای ذخیره‌سازی ابری" },
-  { key: "sms", label: "ماژول پیامک و OTP" },
-  { key: "voiceAssistant", label: "دستیار صوتی AI" },
-  { key: "socialAssistant", label: "دستیار شبکه‌های اجتماعی" },
-  { key: "dataExport", label: "خروجی کامل داده‌ها" },
-  { key: "commission", label: "کمیسیون و پرکیس" },
-  { key: "callCenter", label: "کال‌سنتر و ویپ ابری" },
-  { key: "smartFollowup", label: "پیگیری هوشمند درمان" },
-];
-
-interface ClinicPlansTabProps {
-  activePlanName: string;
+export interface ClinicUser {
+  id: string;
+  fullName: string;
+  centerName: string;
+  phoneNumber: string;
+  planName: string;
   daysRemaining: number;
-  smsBalance: number;
-  addDays: string;
-  setAddDays: (v: string) => void;
-  addSmsCount: string;
-  setAddSmsCount: (v: string) => void;
-  customPlans: CustomClinicPlanConfig[];
-  setCustomPlans: React.Dispatch<React.SetStateAction<CustomClinicPlanConfig[]>>;
-  planDefaultModules: Record<string, Partial<ClinicModulesState>>;
-  setPlanDefaultModules: React.Dispatch<
-    React.SetStateAction<Record<string, Partial<ClinicModulesState>>>
-  >;
-  onApplyDefaultModulesToClinic: (mods: ClinicModulesState) => void;
-  isSaving: boolean;
-  onSavePlan: () => void;
+  city: string;
 }
 
-export function ClinicPlansTab({
-  activePlanName,
-  daysRemaining,
-  smsBalance,
-  addDays,
-  setAddDays,
-  addSmsCount,
-  setAddSmsCount,
-  customPlans,
-  setCustomPlans,
-  planDefaultModules,
-  setPlanDefaultModules,
-  onApplyDefaultModulesToClinic,
-  isSaving,
-  onSavePlan,
-}: ClinicPlansTabProps) {
-  const [selectedPresetKey, setSelectedPresetKey] = React.useState("standard");
+export const sampleClinics: ClinicUser[] = [
+  {
+    id: "CLN-101",
+    fullName: "دکتر سارا احمدی",
+    centerName: "کلینیک تخصصی پوست آراسته",
+    phoneNumber: "09121112233",
+    planName: "کلینیک حرفه‌ای",
+    daysRemaining: 145,
+    city: "تهران",
+  },
+  {
+    id: "CLN-102",
+    fullName: "دکتر مهران علوی",
+    centerName: "مطب زیبایی دکتر علوی",
+    phoneNumber: "09122223344",
+    planName: "مطب استاندارد",
+    daysRemaining: 18,
+    city: "مشهد",
+  },
+  {
+    id: "CLN-103",
+    fullName: "دکتر پرستو راد",
+    centerName: "کلینیک لیزر و جوانسازی نگین",
+    phoneNumber: "09133334455",
+    planName: "کلینیک حرفه‌ای",
+    daysRemaining: 0,
+    city: "اصفهان",
+  },
+];
 
-  const [newPlanName, setNewPlanName] = React.useState("");
-  const [newPlanDays, setNewPlanDays] = React.useState("30");
-  const [newPlanPrice, setNewPlanPrice] = React.useState("0");
-  const [newPlanModules, setNewPlanModules] = React.useState<ClinicModulesState>(
-    { ...DEFAULT_CLINIC_MODULES }
-  );
+export interface ClinicListProps {
+  initialClinics?: ClinicUser[];
+  onManageClinic?: (clinic: ClinicUser) => void;
+}
 
-  const activePresetModules: ClinicModulesState = {
-    ...DEFAULT_CLINIC_MODULES,
-    ...(planDefaultModules[selectedPresetKey] || {}),
+export function ClinicsManagementList({
+  initialClinics = sampleClinics,
+  onManageClinic,
+}: ClinicListProps) {
+  const router = useRouter();
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedPlan, setSelectedPlan] = useState<string>("all");
+  const [selectedStatus, setSelectedStatus] = useState<string>("all");
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 8;
+
+  const planOptions = useMemo(() => {
+    const unique = Array.from(
+      new Set(initialClinics.map((c) => c.planName).filter(Boolean))
+    );
+    return unique;
+  }, [initialClinics]);
+
+  const filteredClinics = useMemo(() => {
+    return initialClinics.filter((item) => {
+      const query = searchQuery.trim().toLowerCase();
+      const matchesSearch =
+        query === "" ||
+        item.fullName.toLowerCase().includes(query) ||
+        item.centerName.toLowerCase().includes(query) ||
+        item.phoneNumber.includes(query) ||
+        item.city.toLowerCase().includes(query) ||
+        item.planName.toLowerCase().includes(query);
+
+      const matchesPlan =
+        selectedPlan === "all" || item.planName === selectedPlan;
+
+      let matchesStatus = true;
+      if (selectedStatus === "expired") {
+        matchesStatus = item.daysRemaining <= 0;
+      } else if (selectedStatus === "active") {
+        matchesStatus = item.daysRemaining > 0;
+      } else if (selectedStatus === "warning") {
+        matchesStatus = item.daysRemaining > 0 && item.daysRemaining <= 10;
+      }
+
+      return matchesSearch && matchesPlan && matchesStatus;
+    });
+  }, [initialClinics, searchQuery, selectedPlan, selectedStatus]);
+
+  const totalPages = Math.ceil(filteredClinics.length / itemsPerPage) || 1;
+  const currentItems = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredClinics.slice(start, start + itemsPerPage);
+  }, [filteredClinics, currentPage, itemsPerPage]);
+
+  const handlePageChange = (newPage: number) => {
+    if (newPage >= 1 && newPage <= totalPages) {
+      setCurrentPage(newPage);
+    }
   };
 
-  function togglePresetModule(key: ClinicModuleKey) {
-    const nextValue = !activePresetModules[key];
-    setPlanDefaultModules((prev) => ({
-      ...prev,
-      [selectedPresetKey]: {
-        ...(prev[selectedPresetKey] || {}),
-        [key]: nextValue,
-      },
-    }));
-  }
-
-  function toggleNewPlanModule(key: ClinicModuleKey) {
-    setNewPlanModules((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }));
-  }
-
-  function handleAddPlan() {
-    const cleanName = newPlanName.trim();
-    if (!cleanName) return;
-
-    const days = Math.max(1, Number(newPlanDays) || 30);
-    const price = Math.max(0, Number(newPlanPrice) || 0);
-
-    const created: CustomClinicPlanConfig = {
-      id: `plan-${Date.now()}`,
-      name: cleanName,
-      days,
-      price,
-      defaultModules: { ...newPlanModules },
-    };
-
-    setCustomPlans((prev) => [created, ...prev]);
-    setNewPlanName("");
-    setNewPlanDays("30");
-    setNewPlanPrice("0");
-    setNewPlanModules({ ...DEFAULT_CLINIC_MODULES });
-  }
-
-  function handleRemovePlan(id: string) {
-    setCustomPlans((prev) => prev.filter((item) => item.id !== id));
-  }
-
-  function handleSelectCustomPlan(plan: CustomClinicPlanConfig) {
-    setAddDays(String(plan.days));
-    onApplyDefaultModulesToClinic(plan.defaultModules);
-  }
+  const handleRowManage = (clinic: ClinicUser) => {
+    if (onManageClinic) {
+      onManageClinic(clinic);
+    } else {
+      router.push(`/admin-dashboard/clinics/${clinic.id}`);
+    }
+  };
 
   return (
-    <div className="space-y-6">
-      <Card className="border-border/60 shadow-xs border-primary/20 bg-primary/5">
-        <CardHeader className="pb-3 flex flex-row items-center justify-between">
+    <Card className="border-border/60 shadow-sm" dir="rtl">
+      <CardHeader className="p-4 sm:p-6 pb-4 border-b border-border/40 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
-            <CardTitle className="text-base font-semibold flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-primary" />
-              اشتراک فعال، تمدید روز و شارژ پیامکی مرکز
+            <CardTitle className="text-lg font-bold flex items-center gap-2 text-foreground">
+              <Building2 className="w-5 h-5 text-primary" />
+              مدیریت و لیست مراکز و کلینیک‌ها
             </CardTitle>
-            <CardDescription className="text-xs">
-              افزودن روز اشتراک و افزایش موجودی پیامک این مرکز
+            <CardDescription className="text-xs text-muted-foreground mt-1">
+              مشاهده وضعیت اشتراک، مشخصات مدیران مراکز و تمدید لایسنس
             </CardDescription>
           </div>
-          <Badge className="bg-primary text-primary-foreground text-xs px-3 py-1">
-            {activePlanName || "بدون پلن فعال"}
+          <Badge variant="secondary" className="font-mono text-xs px-2.5">
+            {filteredClinics.length.toLocaleString("fa-IR")} مرکز
           </Badge>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-            <div className="p-3 rounded-lg bg-background border border-border/60">
-              <div className="text-xs text-muted-foreground">
-                روزهای فعال باقیمانده
-              </div>
-              <div className="text-2xl font-bold mt-1 text-foreground">
-                {daysRemaining.toLocaleString("fa-IR")} روز
-              </div>
-              <div className="mt-2 flex items-center gap-2">
-                <Input
-                  type="number"
-                  value={addDays}
-                  onChange={(e) => setAddDays(e.target.value)}
-                  className="h-8 text-xs"
-                  dir="ltr"
-                />
-                <span className="text-[11px] text-muted-foreground">
-                  افزودن روز
-                </span>
-              </div>
-            </div>
+        </div>
 
-            <div className="p-3 rounded-lg bg-background border border-border/60">
-              <div className="text-xs text-muted-foreground">
-                شارژ فعلی پیامک (تعداد پیامک)
-              </div>
-              <div className="text-2xl font-bold mt-1 text-foreground">
-                {smsBalance.toLocaleString("fa-IR")}
-              </div>
-              <div className="mt-2 flex items-center gap-2">
-                <Input
-                  type="number"
-                  value={addSmsCount}
-                  onChange={(e) => setAddSmsCount(e.target.value)}
-                  className="h-8 text-xs"
-                  dir="ltr"
-                />
-                <span className="text-[11px] text-muted-foreground">
-                  افزودن پیامک
-                </span>
-              </div>
-            </div>
+        <div className="flex flex-col sm:flex-row gap-3 pt-1">
+          <div className="relative flex-1">
+            <Search className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
+              placeholder="جستجو با نام پزشک، نام کلینیک، شماره موبایل یا شهر..."
+              className="h-10 pr-10 pl-4 text-xs sm:text-sm bg-muted/40 rounded-xl"
+            />
           </div>
-        </CardContent>
-      </Card>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card className="border-border/60 shadow-xs">
-          <CardHeader className="pb-3 border-b border-border/40">
-            <CardTitle className="text-base font-semibold">
-              ایجاد پلن جدید برای کلینیک‌ها
-            </CardTitle>
-            <CardDescription className="text-xs">
-              نام پلن، مدت اعتبار (روز)، قیمت و ماژول‌های دیفالت فعال را مشخص کنید
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4 pt-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium">نام پلن *</label>
-              <Input
-                value={newPlanName}
-                onChange={(e) => setNewPlanName(e.target.value)}
-                placeholder="مثلاً: کلینیک ویژه ۶ ماهه"
-                className="text-xs"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">مدت (روز)</label>
-                <Input
-                  type="number"
-                  min={1}
-                  dir="ltr"
-                  value={newPlanDays}
-                  onChange={(e) => setNewPlanDays(e.target.value)}
-                  className="text-xs"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">قیمت (تومان)</label>
-                <Input
-                  type="number"
-                  min={0}
-                  dir="ltr"
-                  value={newPlanPrice}
-                  onChange={(e) => setNewPlanPrice(e.target.value)}
-                  className="text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2 pt-1">
-              <label className="text-xs font-medium">
-                ماژول‌های دیفالت فعال در این پلن
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-border/60 p-3 bg-muted/20">
-                {MODULE_LABELS.map((mod) => (
-                  <label
-                    key={mod.key}
-                    className="flex items-center gap-2 text-xs cursor-pointer select-none"
-                  >
-                    <Checkbox
-                      checked={newPlanModules[mod.key]}
-                      onCheckedChange={() => toggleNewPlanModule(mod.key)}
-                    />
-                    <span>{mod.label}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          </CardContent>
-          <CardFooter className="border-t border-border/40 pt-4 flex justify-end">
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleAddPlan}
-              className="gap-1.5 text-xs"
+          <div className="flex items-center gap-1.5">
+            <select
+              value={selectedPlan}
+              onChange={(e) => {
+                setSelectedPlan(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="h-10 px-3 text-xs bg-muted/40 border border-border/70 rounded-xl"
             >
-              <Plus className="h-3.5 w-3.5" />
-              افزودن پلن به لیست
-            </Button>
-          </CardFooter>
-        </Card>
-
-        <Card className="border-border/60 shadow-xs">
-          <CardHeader className="pb-3 border-b border-border/40">
-            <CardTitle className="text-base font-semibold">
-              تعیین ماژول‌های دیفالت برای قالب‌های پیش‌فرض
-            </CardTitle>
-            <CardDescription className="text-xs">
-              قالب موردنظر را انتخاب کنید و ماژول‌های فعال دیفالت آن را بچینید
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4 pt-4">
-            <div className="flex gap-2">
-              {[
-                { key: "starter", title: "پایه" },
-                { key: "standard", title: "استاندارد" },
-                { key: "pro", title: "حرفه‌ای" },
-              ].map((item) => (
-                <Button
-                  key={item.key}
-                  type="button"
-                  size="sm"
-                  variant={selectedPresetKey === item.key ? "default" : "outline"}
-                  className="text-xs flex-1"
-                  onClick={() => setSelectedPresetKey(item.key)}
-                >
-                  {item.title}
-                </Button>
+              <option value="all">همه پلن‌ها</option>
+              {planOptions.map((plan) => (
+                <option key={plan} value={plan}>
+                  {plan}
+                </option>
               ))}
-            </div>
+            </select>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-lg border border-border/60 p-3 bg-muted/20">
-              {MODULE_LABELS.map((mod) => (
-                <label
-                  key={mod.key}
-                  className="flex items-center gap-2 text-xs cursor-pointer select-none"
+            <select
+              value={selectedStatus}
+              onChange={(e) => {
+                setSelectedStatus(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="h-10 px-3 text-xs bg-muted/40 border border-border/70 rounded-xl"
+            >
+              <option value="all">همه وضعیت‌ها</option>
+              <option value="active">فعال</option>
+              <option value="warning">زیر ۱۰ روز</option>
+              <option value="expired">منقضی شده</option>
+            </select>
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="p-0 overflow-x-auto">
+        <table className="w-full text-right text-xs sm:text-sm border-collapse">
+          <thead>
+            <tr className="border-b border-border/60 bg-muted/40 text-muted-foreground text-xs font-semibold">
+              <th className="py-3 px-4 w-14 text-center">شناسه</th>
+              <th className="py-3 px-4">نام و نام خانوادگی / مرکز</th>
+              <th className="py-3 px-4">شماره تماس</th>
+              <th className="py-3 px-4 text-center">پلن فعال</th>
+              <th className="py-3 px-4 text-center">وضعیت انقضا</th>
+              <th className="py-3 px-4 text-center w-28">عملیات</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border/40">
+            {currentItems.length > 0 ? (
+              currentItems.map((item) => {
+                const isExpired = item.daysRemaining <= 0;
+                return (
+                  <tr
+                    key={item.id}
+                    className="hover:bg-muted/30 transition-colors"
+                  >
+                    <td className="py-3.5 px-4 text-center font-mono text-xs text-muted-foreground">
+                      {item.id}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="font-semibold text-foreground">
+                        {item.fullName}{" "}
+                        <span className="text-muted-foreground text-xs font-normal">
+                          ({item.city})
+                        </span>
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {item.centerName}
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center gap-1.5 font-mono text-xs dir-ltr justify-end text-muted-foreground">
+                        <Phone className="w-3.5 h-3.5" />
+                        <span>{item.phoneNumber}</span>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-4 text-center">
+                      <Badge className="bg-primary/10 text-primary border-0 gap-1.5 px-2.5 py-0.5 text-xs">
+                        <Layers className="w-3.5 h-3.5" />
+                        {item.planName}
+                      </Badge>
+                    </td>
+                    <td className="py-3.5 px-4 text-center">
+                      {isExpired ? (
+                        <Badge
+                          variant="destructive"
+                          className="bg-destructive/10 text-destructive border-0 gap-1 px-2.5 py-0.5 text-xs"
+                        >
+                          <ShieldAlert className="w-3 h-3 inline" />
+                          منقضی شده
+                        </Badge>
+                      ) : (
+                        <span className="font-semibold text-xs text-foreground">
+                          {item.daysRemaining.toLocaleString("fa-IR")} روز
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3.5 px-4 text-center">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleRowManage(item)}
+                        className="h-8 px-3 text-xs gap-1.5 hover:bg-primary hover:text-primary-foreground rounded-lg"
+                      >
+                        <Settings className="w-3.5 h-3.5" />
+                        <span>مدیریت</span>
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })
+            ) : (
+              <tr>
+                <td
+                  colSpan={6}
+                  className="py-12 text-center text-muted-foreground"
                 >
-                  <Checkbox
-                    checked={activePresetModules[mod.key]}
-                    onCheckedChange={() => togglePresetModule(mod.key)}
-                  />
-                  <span>{mod.label}</span>
-                </label>
-              ))}
-            </div>
+                  هیچ مرکزی با شرایط وارد شده پیدا نشد.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </CardContent>
 
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="text-xs gap-1.5"
-                onClick={() => onApplyDefaultModulesToClinic(activePresetModules)}
-              >
-                <Check className="h-3.5 w-3.5" />
-                اعمال این ماژول‌ها روی کلینیک فعلی
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {customPlans.length > 0 && (
-        <Card className="border-border/60 shadow-xs">
-          <CardHeader className="pb-3 border-b border-border/40">
-            <CardTitle className="text-base font-semibold">
-              پلن‌های تعریف‌شده ({customPlans.length.toLocaleString("fa-IR")})
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-4">
-            {customPlans.map((plan) => {
-              const enabledCount = Object.values(plan.defaultModules).filter(
-                Boolean
-              ).length;
-              return (
-                <div
-                  key={plan.id}
-                  className="rounded-xl border border-border/60 bg-muted/20 p-4 flex flex-col justify-between gap-3"
-                >
-                  <div className="space-y-1.5">
-                    <div className="font-bold text-sm">{plan.name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      مدت: {plan.days.toLocaleString("fa-IR")} روز • قیمت:{" "}
-                      {plan.price.toLocaleString("fa-IR")} تومان
-                    </div>
-                    <div className="text-[11px] text-primary">
-                      {enabledCount.toLocaleString("fa-IR")} ماژول دیفالت فعال
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 border-t pt-2.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="text-xs h-7"
-                      onClick={() => handleSelectCustomPlan(plan)}
-                    >
-                      اعمال روی مرکز
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="text-xs h-7 text-destructive"
-                      onClick={() => handleRemovePlan(plan.id)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              );
-            })}
-          </CardContent>
-        </Card>
-      )}
-
-      <div className="flex justify-end">
-        <Button
-          type="button"
-          size="sm"
-          disabled={isSaving}
-          onClick={onSavePlan}
-          className="gap-1.5 text-xs"
-        >
-          <Save className="h-3.5 w-3.5" />
-          {isSaving ? "در حال ذخیره پلن‌ها..." : "ذخیره تغییرات پلن‌ها"}
-        </Button>
-      </div>
-    </div>
+      <CardFooter className="p-4 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
+        <div>
+          صفحه {currentPage.toLocaleString("fa-IR")} از{" "}
+          {totalPages.toLocaleString("fa-IR")}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-8 w-8"
+            onClick={() => handlePageChange(1)}
+            disabled={currentPage === 1}
+          >
+            <ChevronsRight className="w-4 h-4" />
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-8 w-8"
+            onClick={() => handlePageChange(currentPage - 1)}
+            disabled={currentPage === 1}
+          >
+            <ChevronRight className="w-4 h-4" />
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-8 w-8"
+            onClick={() => handlePageChange(currentPage + 1)}
+            disabled={currentPage === totalPages}
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-8 w-8"
+            onClick={() => handlePageChange(totalPages)}
+            disabled={currentPage === totalPages}
+          >
+            <ChevronsLeft className="w-4 h-4" />
+          </Button>
+        </div>
+      </CardFooter>
+    </Card>
   );
 }
 ]]></file>
 
-<file path="components/admin-dashboard/ClinicProfile.tsx"><![CDATA[
-// components/admin-dashboard/ClinicProfile.tsx
-"use client";
+<file path="components/admin-dashboard/AdminSidebar.tsx"><![CDATA[
+// components/admin-dashboard/AdminSidebar.tsx
+"use client"
 
-import * as React from "react";
-import { useRouter } from "next/navigation";
+import * as React from "react"
+import Link from "next/link"
+import { usePathname } from "next/navigation"
 import {
-  Building2,
-  Phone,
-  MessageSquare,
+  ChartColumn,
+  ChevronRight,
+  ChevronsUpDown,
   CreditCard,
-  Tag,
   Layers,
-  Puzzle,
-} from "lucide-react";
-import { toastManager } from "@/components/ui/toast";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+  LogOut,
+  MessageCircleCheck,
+  Settings2,
+  SquareTerminal,
+  User,
+} from "lucide-react"
+
 import {
-  saveClinicInfoAction,
-  saveClinicPlanAction,
-  saveClinicModulesAction,
-} from "@/app/admin-dashboard/(dashboard)/clinics/actions";
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+} from "@/components/ui/avatar"
 import {
-  DEFAULT_CLINIC_MODULES,
-  type ClinicProfileProps,
-  type ClinicSocials,
-  type ClinicModulesState,
-  type CustomClinicPlanConfig,
-} from "./clinic-profile/types";
-import { ClinicProfileHeader } from "./clinic-profile/ClinicProfileHeader";
-import { ClinicInfoTab } from "./clinic-profile/ClinicInfoTab";
-import { ClinicPlansTab } from "./clinic-profile/ClinicPlansTab";
-import { ClinicModulesTab } from "./clinic-profile/ClinicModulesTab";
-import { ClinicSecondaryTabs } from "./clinic-profile/ClinicSecondaryTabs";
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuGroup,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  SidebarRail,
+  useSidebar,
+} from "@/components/ui/sidebar"
 
-export type { ClinicProfileProps };
-
-const TAB_TRIGGER_CLASS =
-  "gap-2 text-xs rounded-lg px-4 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs";
-
-export function ClinicProfile({ initialData }: ClinicProfileProps) {
-  const router = useRouter();
-  const [savingSection, setSavingSection] = React.useState<
-    "info" | "plans" | "modules" | null
-  >(null);
-
-  const [province, setProvince] = React.useState(initialData?.province || "تهران");
-  const [city, setCity] = React.useState(initialData?.city || "تهران");
-  const [clinicName, setClinicName] = React.useState(
-    initialData?.name || `کلینیک تخصصی (${initialData?.id || "ثبت‌شده"})`
-  );
-  const [managerName, setManagerName] = React.useState(
-    initialData?.managerName || "مدیر مرکز"
-  );
-  const [registerPhone, setRegisterPhone] = React.useState(
-    initialData?.registerPhone || ""
-  );
-  const [officePhone, setOfficePhone] = React.useState(
-    initialData?.officePhone || ""
-  );
-  const [secondaryPhone, setSecondaryPhone] = React.useState(
-    initialData?.secondaryPhone || ""
-  );
-  const [postalCode, setPostalCode] = React.useState(
-    initialData?.postalCode || ""
-  );
-  const [medicalCouncilCode, setMedicalCouncilCode] = React.useState(
-    initialData?.medicalCouncilCode || ""
-  );
-  const [address, setAddress] = React.useState(initialData?.address || "");
-  const [website, setWebsite] = React.useState(initialData?.website || "");
-
-  const [addDays, setAddDays] = React.useState("30");
-  const [addSmsCount, setAddSmsCount] = React.useState("0");
-
-  const [modules, setModules] = React.useState<ClinicModulesState>({
-    ...DEFAULT_CLINIC_MODULES,
-    ...(initialData?.modules || {}),
-  });
-
-  const [planDefaultModules, setPlanDefaultModules] = React.useState<
-    Record<string, Partial<ClinicModulesState>>
-  >(initialData?.planDefaultModules || {});
-
-  const [customPlans, setCustomPlans] = React.useState<CustomClinicPlanConfig[]>(
-    initialData?.customPlans || []
-  );
-
-  const [socials, setSocials] = React.useState<ClinicSocials>({
-    instagram: {
-      handle: initialData?.socials?.instagram?.handle || "",
-      phone: initialData?.socials?.instagram?.phone || "",
+export const adminSidebarData = {
+  user: {
+    name: "پویان خیراندیش",
+    email: "kh.pouyan@gmail.com",
+    avatar: "/avatars/shadcn.jpg",
+  },
+  teams: [
+    { name: "پویان خیراندیش", logo: User, userRole: "مدیرکل" },
+  ],
+  dashboard: [
+    { name: "داشبورد", icon: ChartColumn, href: "/admin-dashboard" },
+    { name: "پلن‌ها و ماژول‌ها", icon: Layers, href: "/admin-dashboard/plans" },
+  ],
+  navMain: [
+    {
+      title: "مدیریت کاربران",
+      icon: SquareTerminal,
+      isActive: true,
+      items: [
+        { title: "کلینیک ها", href: "/admin-dashboard/clinics" },
+        { title: "افزودن مرکز جدید", href: "/admin-dashboard/clinics?new=1" },
+        { title: "کلاینت ها", href: "/admin-dashboard/clinics" },
+        { title: "افزودن مدیر جدید", href: "/admin-dashboard/clinics?new=1" },
+      ],
     },
-    telegram: {
-      channel: initialData?.socials?.telegram?.channel || "",
-      phone: initialData?.socials?.telegram?.phone || "",
+    {
+      title: "پنل پیامکی",
+      icon: MessageCircleCheck,
+      items: [
+        { title: "داشبورد", href: "/admin-dashboard/smspanel" },
+        { title: "مدیریت قالب ها", href: "/admin-dashboard/smspanel" },
+        { title: "شارژ اعتبار", href: "/admin-dashboard/clinics" },
+        { title: "خطوط اختصاصی", href: "/admin-dashboard/smspanel" },
+      ],
     },
-    bale: {
-      channel: initialData?.socials?.bale?.channel || "",
-      phone: initialData?.socials?.bale?.phone || "",
+    {
+      title: "درگاه پرداخت",
+      icon: CreditCard,
+      items: [
+        { title: "تراکنش‌ها", href: "/admin-dashboard/clinics" },
+        { title: "تسویه‌حساب", href: "/admin-dashboard/clinics" },
+        { title: "گزارش مالی", href: "/admin-dashboard/clinics" },
+      ],
     },
-    rubika: {
-      channel: initialData?.socials?.rubika?.channel || "",
-      phone: initialData?.socials?.rubika?.phone || "",
+    {
+      title: "تنظیمات",
+      icon: Settings2,
+      items: [
+        { title: "عمومی", href: "/admin-dashboard" },
+        { title: "تیم و دسترسی‌ها", href: "/admin-dashboard/clinics" },
+        { title: "صورت‌حساب", href: "/admin-dashboard/clinics" },
+      ],
     },
-    eitaa: {
-      channel: initialData?.socials?.eitaa?.channel || "",
-      phone: initialData?.socials?.eitaa?.phone || "",
-    },
-  });
+  ],
+}
 
-  async function handleSaveInfo() {
-    if (!initialData?.id || savingSection) return;
-    setSavingSection("info");
-    try {
-      const res = await saveClinicInfoAction({
-        clinicId: initialData.id,
-        name: clinicName,
-        managerName,
-        landlinePhone: officePhone,
-        secondaryPhone,
-        postalCode,
-        medicalCouncilCode,
-        province,
-        city,
-        address,
-        website,
-        socials,
-      });
+function TeamSwitcher({ teams = adminSidebarData.teams }: { teams?: typeof adminSidebarData.teams }) {
+  const [activeTeam] = React.useState(teams[0])
 
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در ذخیره اطلاعات",
-          description: res.error || "ذخیره اطلاعات کلینیک انجام نشد.",
-        });
-        return;
-      }
-
-      toastManager.add({
-        type: "success",
-        title: "اطلاعات کلینیک ذخیره شد",
-        description: "فقط تغییرات مربوط به اطلاعات کلینیک ثبت شد.",
-      });
-      router.refresh();
-    } finally {
-      setSavingSection(null);
-    }
-  }
-
-  async function handleSavePlans() {
-    if (!initialData?.id || savingSection) return;
-    setSavingSection("plans");
-    try {
-      const res = await saveClinicPlanAction({
-        clinicId: initialData.id,
-        activePlanId: initialData.activePlanId,
-        addDays: Number(addDays) || 0,
-        addSmsCount: Number(addSmsCount) || 0,
-        customPlans,
-        planDefaultModules,
-      });
-
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در ذخیره پلن‌ها",
-          description: res.error || "ذخیره تغییرات پلن‌ها انجام نشد.",
-        });
-        return;
-      }
-
-      toastManager.add({
-        type: "success",
-        title: "تغییرات پلن‌ها ذخیره شد",
-        description: "روزها، شارژ پیامکی و تنظیمات پلن‌ها ثبت شد.",
-      });
-      setAddSmsCount("0");
-      router.refresh();
-    } finally {
-      setSavingSection(null);
-    }
-  }
-
-  async function handleSaveModules() {
-    if (!initialData?.id || savingSection) return;
-    setSavingSection("modules");
-    try {
-      const res = await saveClinicModulesAction({
-        clinicId: initialData.id,
-        modules,
-      });
-
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در ذخیره ماژول‌ها",
-          description: res.error || "ذخیره وضعیت ماژول‌ها انجام نشد.",
-        });
-        return;
-      }
-
-      toastManager.add({
-        type: "success",
-        title: "وضعیت ماژول‌ها ذخیره شد",
-        description: "فقط تغییرات ماژول‌های مرکز ذخیره شد.",
-      });
-      router.refresh();
-    } finally {
-      setSavingSection(null);
-    }
-  }
-
-  function handleApplyDefaultModulesToClinic(nextMods: ClinicModulesState) {
-    setModules({ ...nextMods });
-    toastManager.add({
-      type: "success",
-      title: "ماژول‌های دیفالت اعمال شد",
-      description:
-        "برای ثبت نهایی در دیتابیس، دکمه ذخیره پلن‌ها یا ذخیره ماژول‌ها را بزنید.",
-    });
-  }
-
-  const tickets = initialData?.tickets ?? [];
-  const smsLogs = initialData?.smsLogs ?? [];
-  const subscriptions = initialData?.subscriptions ?? [];
+  if (!activeTeam) return null
 
   return (
-    <div className="flex flex-col gap-6 max-w-7xl mx-auto w-full" dir="rtl">
-      <ClinicProfileHeader
-        clinicName={clinicName}
-        managerName={managerName}
-        registerPhone={registerPhone}
-        province={province}
-        city={city}
-        smsBalance={initialData?.smsBalance ?? 0}
-        isPending={savingSection !== null}
-        onSave={handleSaveInfo}
-      />
-
-      <Tabs defaultValue="info" dir="rtl" className="w-full">
-        <div className="flex justify-center w-full mb-6">
-          <TabsList className="p-1 bg-muted/70 border border-border/60 rounded-xl max-w-full overflow-x-auto justify-start sm:justify-center gap-1 [&_[data-slot=tabs-indicator]]:hidden">
-            <TabsTrigger value="info" className={TAB_TRIGGER_CLASS}>
-              <Building2 className="h-4 w-4" />
-              اطلاعات کلینیک
-            </TabsTrigger>
-            <TabsTrigger value="plans" className={TAB_TRIGGER_CLASS}>
-              <Layers className="h-4 w-4" />
-              پلن‌ها
-            </TabsTrigger>
-            <TabsTrigger value="modules" className={TAB_TRIGGER_CLASS}>
-              <Puzzle className="h-4 w-4" />
-              ماژول‌ها
-            </TabsTrigger>
-            <TabsTrigger value="tickets" className={TAB_TRIGGER_CLASS}>
-              <MessageSquare className="h-4 w-4" />
-              تیکت‌ها ({tickets.length.toLocaleString("fa-IR")})
-            </TabsTrigger>
-            <TabsTrigger value="logs" className={TAB_TRIGGER_CLASS}>
-              <Phone className="h-4 w-4" />
-              مکالمات و پیامک‌ها ({smsLogs.length.toLocaleString("fa-IR")})
-            </TabsTrigger>
-            <TabsTrigger value="payments" className={TAB_TRIGGER_CLASS}>
-              <CreditCard className="h-4 w-4" />
-              تاریخچه پرداخت
-            </TabsTrigger>
-            <TabsTrigger value="discounts" className={TAB_TRIGGER_CLASS}>
-              <Tag className="h-4 w-4" />
-              کدهای تخفیف
-            </TabsTrigger>
-          </TabsList>
+    <SidebarMenu>
+      <SidebarMenuItem className="flex gap-2 p-1">
+        <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+          <activeTeam.logo className="size-4" />
         </div>
+        <div className="grid flex-1 text-start text-sm leading-tight">
+          <span className="truncate font-semibold">{activeTeam.name}</span>
+          <span className="truncate text-xs text-muted-foreground">{activeTeam.userRole}</span>
+        </div>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  )
+}
 
-        <TabsContent value="info">
-          <ClinicInfoTab
-            clinicId={initialData?.id}
-            clinicName={clinicName}
-            setClinicName={setClinicName}
-            managerName={managerName}
-            setManagerName={setManagerName}
-            registerPhone={registerPhone}
-            setRegisterPhone={setRegisterPhone}
-            officePhone={officePhone}
-            setOfficePhone={setOfficePhone}
-            secondaryPhone={secondaryPhone}
-            setSecondaryPhone={setSecondaryPhone}
-            medicalCouncilCode={medicalCouncilCode}
-            setMedicalCouncilCode={setMedicalCouncilCode}
-            province={province}
-            setProvince={setProvince}
-            city={city}
-            setCity={setCity}
-            postalCode={postalCode}
-            setPostalCode={setPostalCode}
-            address={address}
-            setAddress={setAddress}
-            website={website}
-            setWebsite={setWebsite}
-            socials={socials}
-            setSocials={setSocials}
-            isSaving={savingSection === "info"}
-            onSaveInfo={handleSaveInfo}
-          />
-        </TabsContent>
+function NavDashboard({ dashboard = adminSidebarData.dashboard }: { dashboard?: typeof adminSidebarData.dashboard }) {
+  const pathname = usePathname()
+  const { isMobile, setOpenMobile } = useSidebar()
 
-        <TabsContent value="plans">
-          <ClinicPlansTab
-            activePlanName={initialData?.activePlanName || ""}
-            daysRemaining={initialData?.daysRemaining ?? 0}
-            smsBalance={initialData?.smsBalance ?? 0}
-            addDays={addDays}
-            setAddDays={setAddDays}
-            addSmsCount={addSmsCount}
-            setAddSmsCount={setAddSmsCount}
-            customPlans={customPlans}
-            setCustomPlans={setCustomPlans}
-            planDefaultModules={planDefaultModules}
-            setPlanDefaultModules={setPlanDefaultModules}
-            onApplyDefaultModulesToClinic={handleApplyDefaultModulesToClinic}
-            isSaving={savingSection === "plans"}
-            onSavePlan={handleSavePlans}
-          />
-        </TabsContent>
+  return (
+    <SidebarMenu>
+      {dashboard.map((item) => (
+        <SidebarMenuItem className="px-3" key={item.name}>
+          <SidebarMenuButton
+            tooltip={item.name}
+            isActive={pathname === item.href}
+            render={
+              <Link
+                href={item.href || "#"}
+                onClick={() => isMobile && setOpenMobile(false)}
+              />
+            }
+          >
+            {item.icon ? <item.icon className="size-4" /> : null}
+            <span className="font-medium">{item.name}</span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      ))}
+    </SidebarMenu>
+  )
+}
 
-        <TabsContent value="modules">
-          <ClinicModulesTab
-            modules={modules}
-            setModules={setModules}
-            smsBalance={initialData?.smsBalance ?? 0}
-            isSaving={savingSection === "modules"}
-            onSaveModules={handleSaveModules}
-          />
-        </TabsContent>
+function NavMain({ items = adminSidebarData.navMain }: { items?: typeof adminSidebarData.navMain }) {
+  const pathname = usePathname()
+  const { isMobile, setOpenMobile } = useSidebar()
 
-        <ClinicSecondaryTabs
-          tickets={tickets}
-          smsLogs={smsLogs}
-          subscriptions={subscriptions}
-        />
-      </Tabs>
-    </div>
-  );
+  return (
+    <SidebarGroup>
+      <SidebarMenu>
+        {items.map((item) => (
+          <Collapsible
+            key={item.title}
+            defaultOpen={item.isActive}
+            className="group/collapsible"
+          >
+            <SidebarMenuItem>
+              <CollapsibleTrigger
+                render={<SidebarMenuButton tooltip={item.title} />}
+              >
+                {item.icon ? <item.icon className="size-4" /> : null}
+                <span>{item.title}</span>
+                <ChevronRight className="ms-auto transition-transform duration-200 group-data-[open]/collapsible:rotate-90 rtl:-scale-x-100 rtl:group-data-[open]/collapsible:-rotate-90" />
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <SidebarMenuSub>
+                  {item.items.map((subItem) => {
+                    const cleanHref = subItem.href.split("?")[0]
+                    return (
+                      <SidebarMenuSubItem key={subItem.title}>
+                        <SidebarMenuSubButton
+                          isActive={pathname === cleanHref}
+                          render={
+                            <Link
+                              href={subItem.href}
+                              onClick={() => isMobile && setOpenMobile(false)}
+                            >
+                              {subItem.title}
+                            </Link>
+                          }
+                        />
+                      </SidebarMenuSubItem>
+                    )
+                  })}
+                </SidebarMenuSub>
+              </CollapsibleContent>
+            </SidebarMenuItem>
+          </Collapsible>
+        ))}
+      </SidebarMenu>
+    </SidebarGroup>
+  )
+}
+
+function NavUser({ user = adminSidebarData.user }: { user?: typeof adminSidebarData.user }) {
+  const { isMobile } = useSidebar()
+
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <SidebarMenuButton
+                size="lg"
+                className="data-[popup-open]:bg-sidebar-accent data-[popup-open]:text-sidebar-accent-foreground"
+              />
+            }
+          >
+            <Avatar className="size-8 rounded-lg">
+              <AvatarImage src={user.avatar} alt={user.name} />
+              <AvatarFallback className="rounded-lg">PL</AvatarFallback>
+            </Avatar>
+            <div className="grid flex-1 text-start text-sm leading-tight">
+              <span className="truncate font-semibold">{user.name}</span>
+              <span className="truncate text-xs text-muted-foreground">{user.email}</span>
+            </div>
+            <ChevronsUpDown className="ms-auto size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            className="min-w-56 rounded-lg"
+            side={isMobile ? "bottom" : "left"}
+            align="end"
+            sideOffset={4}
+          >
+            <DropdownMenuGroup>
+              <DropdownMenuItem>
+                <CreditCard className="size-4" />
+                صورت‌حساب
+              </DropdownMenuItem>
+              <DropdownMenuItem>
+                <Settings2 className="size-4" />
+                تنظیمات
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive">
+              <LogOut className="size-4" />
+              خروج از حساب
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  )
+}
+
+export interface AdminSidebarProps extends React.ComponentProps<typeof Sidebar> {
+  sidebarData?: typeof adminSidebarData
+}
+
+export function AdminSidebar({ sidebarData = adminSidebarData, ...props }: AdminSidebarProps) {
+  return (
+    <Sidebar side="right" dir="rtl" collapsible="icon" {...props}>
+      <SidebarHeader>
+        <TeamSwitcher teams={sidebarData.teams} />
+      </SidebarHeader>
+      <SidebarContent>
+        <NavDashboard dashboard={sidebarData.dashboard} />
+        <NavMain items={sidebarData.navMain} />
+      </SidebarContent>
+      <SidebarFooter>
+        <NavUser user={sidebarData.user} />
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  )
 }
 ]]></file>

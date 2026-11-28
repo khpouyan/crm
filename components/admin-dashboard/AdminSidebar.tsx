@@ -9,6 +9,7 @@ import {
   ChevronRight,
   ChevronsUpDown,
   CreditCard,
+  Layers,
   LogOut,
   MessageCircleCheck,
   Settings2,
@@ -61,6 +62,7 @@ export const adminSidebarData = {
   ],
   dashboard: [
     { name: "داشبورد", icon: ChartColumn, href: "/admin-dashboard" },
+    { name: "پلن‌ها و ماژول‌ها", icon: Layers, href: "/admin-dashboard/plans" },
   ],
   navMain: [
     {

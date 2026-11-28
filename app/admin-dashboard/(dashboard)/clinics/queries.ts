@@ -1,17 +1,14 @@
 // app/admin-dashboard/(dashboard)/clinics/queries.ts
 import { prisma } from "@/lib/prisma";
-import type { ClinicUser, PlanType } from "@/components/admin-dashboard/ClinicsManagementList";
-
-function mapPlanTier(plan: string): PlanType {
-  if (plan === "CLINIC") return "clinic";
-  if (plan === "OFFICE") return "office";
-  return "free";
-}
+import type { ClinicUser } from "@/components/admin-dashboard/ClinicsManagementList";
 
 export async function getAdminClinicsList(): Promise<ClinicUser[]> {
   const rows = await prisma.clinic.findMany({
     orderBy: { createdAt: "desc" },
     include: {
+      activePlan: {
+        select: { id: true, name: true },
+      },
       users: {
         where: { isOwner: true, deletedAt: null },
         include: {
@@ -43,7 +40,7 @@ export async function getAdminClinicsList(): Promise<ClinicUser[]> {
       fullName: owner?.user?.fullName || "مدیر مرکز",
       centerName: clinic.name,
       phoneNumber: owner?.user?.phone || clinic.landlinePhone || "—",
-      plan: mapPlanTier(clinic.currentPlan),
+      planName: clinic.activePlan?.name || "بدون پلن",
       daysRemaining,
       city: clinic.city || "نامشخص",
     };
