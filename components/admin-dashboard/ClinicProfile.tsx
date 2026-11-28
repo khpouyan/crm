@@ -10,15 +10,27 @@ import {
   CreditCard,
   Tag,
   Layers,
+  Puzzle,
 } from "lucide-react";
 import type { PlanTier } from "@prisma/client";
 import { toastManager } from "@/components/ui/toast";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { updateClinicSubscriptionAndSmsAction } from "@/app/admin-dashboard/(dashboard)/clinics/actions";
-import type { ClinicProfileProps, ClinicSocials } from "./clinic-profile/types";
+import {
+  saveClinicInfoAction,
+  saveClinicPlanAction,
+  saveClinicModulesAction,
+} from "@/app/admin-dashboard/(dashboard)/clinics/actions";
+import {
+  DEFAULT_CLINIC_MODULES,
+  type ClinicProfileProps,
+  type ClinicSocials,
+  type ClinicModulesState,
+  type CustomClinicPlanConfig,
+} from "./clinic-profile/types";
 import { ClinicProfileHeader } from "./clinic-profile/ClinicProfileHeader";
 import { ClinicInfoTab } from "./clinic-profile/ClinicInfoTab";
 import { ClinicPlansTab } from "./clinic-profile/ClinicPlansTab";
+import { ClinicModulesTab } from "./clinic-profile/ClinicModulesTab";
 import { ClinicSecondaryTabs } from "./clinic-profile/ClinicSecondaryTabs";
 
 export type { ClinicProfileProps };
@@ -28,7 +40,9 @@ const TAB_TRIGGER_CLASS =
 
 export function ClinicProfile({ initialData }: ClinicProfileProps) {
   const router = useRouter();
-  const [isPending, startTransition] = React.useTransition();
+  const [savingSection, setSavingSection] = React.useState<
+    "info" | "plans" | "modules" | null
+  >(null);
 
   const [province, setProvince] = React.useState(initialData?.province || "تهران");
   const [city, setCity] = React.useState(initialData?.city || "تهران");
@@ -62,6 +76,19 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
   const [addDays, setAddDays] = React.useState("30");
   const [addSmsCount, setAddSmsCount] = React.useState("0");
 
+  const [modules, setModules] = React.useState<ClinicModulesState>({
+    ...DEFAULT_CLINIC_MODULES,
+    ...(initialData?.modules || {}),
+  });
+
+  const [planDefaultModules, setPlanDefaultModules] = React.useState<
+    Partial<Record<PlanTier, Partial<ClinicModulesState>>>
+  >(initialData?.planDefaultModules || {});
+
+  const [customPlans, setCustomPlans] = React.useState<CustomClinicPlanConfig[]>(
+    initialData?.customPlans || []
+  );
+
   const [socials, setSocials] = React.useState<ClinicSocials>({
     instagram: {
       handle: initialData?.socials?.instagram?.handle || "",
@@ -85,14 +112,14 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
     },
   });
 
-  function handleSaveAll() {
-    if (!initialData?.id) return;
-    startTransition(async () => {
-      const res = await updateClinicSubscriptionAndSmsAction({
+  async function handleSaveInfo() {
+    if (!initialData?.id || savingSection) return;
+    setSavingSection("info");
+    try {
+      const res = await saveClinicInfoAction({
         clinicId: initialData.id,
         name: clinicName,
         managerName,
-        registerPhone,
         landlinePhone: officePhone,
         secondaryPhone,
         postalCode,
@@ -101,17 +128,13 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
         city,
         address,
         website,
-        instagram: socials.instagram.handle,
         socials,
-        currentPlan,
-        addDays: Number(addDays) || 0,
-        addSmsCount: Number(addSmsCount) || 0,
       });
 
       if (!res.success) {
         toastManager.add({
           type: "error",
-          title: "خطا در ذخیره تغییرات",
+          title: "خطا در ذخیره اطلاعات",
           description: res.error || "ذخیره اطلاعات کلینیک انجام نشد.",
         });
         return;
@@ -119,11 +142,85 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
 
       toastManager.add({
         type: "success",
-        title: "تغییرات ذخیره شد",
-        description: "اطلاعات کلینیک، اشتراک و شارژ پیامکی به‌روزرسانی شد.",
+        title: "اطلاعات کلینیک ذخیره شد",
+        description: "فقط تغییرات مربوط به اطلاعات کلینیک ثبت شد.",
+      });
+      router.refresh();
+    } finally {
+      setSavingSection(null);
+    }
+  }
+
+  async function handleSavePlans() {
+    if (!initialData?.id || savingSection) return;
+    setSavingSection("plans");
+    try {
+      const res = await saveClinicPlanAction({
+        clinicId: initialData.id,
+        currentPlan,
+        addDays: Number(addDays) || 0,
+        addSmsCount: Number(addSmsCount) || 0,
+        customPlans,
+        planDefaultModules,
+      });
+
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در ذخیره پلن‌ها",
+          description: res.error || "ذخیره تغییرات پلن‌ها انجام نشد.",
+        });
+        return;
+      }
+
+      toastManager.add({
+        type: "success",
+        title: "تغییرات پلن‌ها ذخیره شد",
+        description: "پلن فعال، روزها، شارژ پیامکی و تنظیمات پلن‌ها ثبت شد.",
       });
       setAddSmsCount("0");
       router.refresh();
+    } finally {
+      setSavingSection(null);
+    }
+  }
+
+  async function handleSaveModules() {
+    if (!initialData?.id || savingSection) return;
+    setSavingSection("modules");
+    try {
+      const res = await saveClinicModulesAction({
+        clinicId: initialData.id,
+        modules,
+      });
+
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در ذخیره ماژول‌ها",
+          description: res.error || "ذخیره وضعیت ماژول‌ها انجام نشد.",
+        });
+        return;
+      }
+
+      toastManager.add({
+        type: "success",
+        title: "وضعیت ماژول‌ها ذخیره شد",
+        description: "فقط تغییرات ماژول‌های مرکز ذخیره شد.",
+      });
+      router.refresh();
+    } finally {
+      setSavingSection(null);
+    }
+  }
+
+  function handleApplyDefaultModulesToClinic(nextMods: ClinicModulesState) {
+    setModules({ ...nextMods });
+    toastManager.add({
+      type: "success",
+      title: "ماژول‌های دیفالت اعمال شد",
+      description:
+        "برای ثبت نهایی در دیتابیس، دکمه ذخیره پلن‌ها یا ذخیره ماژول‌ها را بزنید.",
     });
   }
 
@@ -140,8 +237,8 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
         province={province}
         city={city}
         smsBalance={initialData?.smsBalance ?? 0}
-        isPending={isPending}
-        onSave={handleSaveAll}
+        isPending={savingSection !== null}
+        onSave={handleSaveInfo}
       />
 
       <Tabs defaultValue="info" dir="rtl" className="w-full">
@@ -153,7 +250,11 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
             </TabsTrigger>
             <TabsTrigger value="plans" className={TAB_TRIGGER_CLASS}>
               <Layers className="h-4 w-4" />
-              پلن‌ها و شارژ پیامک
+              پلن‌ها
+            </TabsTrigger>
+            <TabsTrigger value="modules" className={TAB_TRIGGER_CLASS}>
+              <Puzzle className="h-4 w-4" />
+              ماژول‌ها
             </TabsTrigger>
             <TabsTrigger value="tickets" className={TAB_TRIGGER_CLASS}>
               <MessageSquare className="h-4 w-4" />
@@ -201,6 +302,8 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
             setWebsite={setWebsite}
             socials={socials}
             setSocials={setSocials}
+            isSaving={savingSection === "info"}
+            onSaveInfo={handleSaveInfo}
           />
         </TabsContent>
 
@@ -214,7 +317,23 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
             setAddDays={setAddDays}
             addSmsCount={addSmsCount}
             setAddSmsCount={setAddSmsCount}
-            onSave={handleSaveAll}
+            customPlans={customPlans}
+            setCustomPlans={setCustomPlans}
+            planDefaultModules={planDefaultModules}
+            setPlanDefaultModules={setPlanDefaultModules}
+            onApplyDefaultModulesToClinic={handleApplyDefaultModulesToClinic}
+            isSaving={savingSection === "plans"}
+            onSavePlan={handleSavePlans}
+          />
+        </TabsContent>
+
+        <TabsContent value="modules">
+          <ClinicModulesTab
+            modules={modules}
+            setModules={setModules}
+            smsBalance={initialData?.smsBalance ?? 0}
+            isSaving={savingSection === "modules"}
+            onSaveModules={handleSaveModules}
           />
         </TabsContent>
 

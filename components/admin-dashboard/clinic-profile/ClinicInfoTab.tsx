@@ -1,7 +1,7 @@
 // components/admin-dashboard/clinic-profile/ClinicInfoTab.tsx
 "use client";
 
-import { Building2, Share2 } from "lucide-react";
+import { Building2, Share2, Save } from "lucide-react";
 import {
   Card,
   CardHeader,
@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { CitySelector } from "@/components/ui/city-selector";
 import type { ClinicSocials } from "./types";
 
 interface ClinicInfoTabProps {
@@ -40,6 +41,8 @@ interface ClinicInfoTabProps {
   setWebsite: (v: string) => void;
   socials: ClinicSocials;
   setSocials: React.Dispatch<React.SetStateAction<ClinicSocials>>;
+  isSaving: boolean;
+  onSaveInfo: () => void;
 }
 
 export function ClinicInfoTab(props: ClinicInfoTabProps) {
@@ -69,6 +72,8 @@ export function ClinicInfoTab(props: ClinicInfoTabProps) {
     setWebsite,
     socials,
     setSocials,
+    isSaving,
+    onSaveInfo,
   } = props;
 
   return (
@@ -152,27 +157,16 @@ export function ClinicInfoTab(props: ClinicInfoTabProps) {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  استان
-                </label>
-                <Input
-                  value={province}
-                  onChange={(e) => setProvince(e.target.value)}
-                  placeholder="استان"
-                  className="h-9 text-xs bg-muted/30"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  شهر
-                </label>
-                <Input
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="شهر"
-                  className="h-9 text-xs bg-muted/30"
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 items-end">
+              <div className="sm:col-span-2">
+                <CitySelector
+                  province={province}
+                  city={city}
+                  onProvinceChange={(nextProvince) => {
+                    setProvince(nextProvince);
+                    setCity("");
+                  }}
+                  onCityChange={(nextCity) => setCity(nextCity)}
                 />
               </div>
               <div className="space-y-1.5">
@@ -370,6 +364,18 @@ export function ClinicInfoTab(props: ClinicInfoTabProps) {
             </div>
           </div>
         </CardContent>
+        <CardFooter className="border-t border-border/40 pt-4 flex justify-end">
+          <Button
+            type="button"
+            size="sm"
+            disabled={isSaving}
+            onClick={onSaveInfo}
+            className="gap-1.5 text-xs"
+          >
+            <Save className="h-3.5 w-3.5" />
+            {isSaving ? "در حال ذخیره اطلاعات..." : "ذخیره اطلاعات کلینیک"}
+          </Button>
+        </CardFooter>
       </Card>
     </div>
   );

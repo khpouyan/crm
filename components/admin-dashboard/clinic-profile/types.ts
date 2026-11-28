@@ -1,6 +1,27 @@
 // components/admin-dashboard/clinic-profile/types.ts
 import type { PlanTier } from "@prisma/client";
 
+export type ClinicModuleKey =
+  | "storage"
+  | "sms"
+  | "voiceAssistant"
+  | "socialAssistant"
+  | "dataExport"
+  | "commission"
+  | "callCenter"
+  | "smartFollowup";
+
+export type ClinicModulesState = Record<ClinicModuleKey, boolean>;
+
+export interface CustomClinicPlanConfig {
+  id: string;
+  name: string;
+  tier: PlanTier;
+  days: number;
+  price: number;
+  defaultModules: ClinicModulesState;
+}
+
 export interface ClinicTicketSummary {
   id: string;
   subject: string;
@@ -25,12 +46,6 @@ export interface ClinicSubscriptionSummary {
   paidAmount: number;
   status: string;
   endDate: string;
-}
-
-export interface SocialChannelItem {
-  handle?: string;
-  channel?: string;
-  phone: string;
 }
 
 export interface ClinicSocials {
@@ -60,6 +75,9 @@ export interface ClinicProfileData {
   daysRemaining?: number;
   smsBalance?: number;
   socials?: Partial<ClinicSocials>;
+  modules?: Partial<ClinicModulesState>;
+  planDefaultModules?: Partial<Record<PlanTier, Partial<ClinicModulesState>>>;
+  customPlans?: CustomClinicPlanConfig[];
   tickets?: ClinicTicketSummary[];
   smsLogs?: ClinicSmsSummary[];
   subscriptions?: ClinicSubscriptionSummary[];
@@ -68,3 +86,14 @@ export interface ClinicProfileData {
 export interface ClinicProfileProps {
   initialData?: ClinicProfileData;
 }
+
+export const DEFAULT_CLINIC_MODULES: ClinicModulesState = {
+  storage: true,
+  sms: true,
+  voiceAssistant: false,
+  socialAssistant: false,
+  dataExport: true,
+  commission: true,
+  callCenter: false,
+  smartFollowup: true,
+};

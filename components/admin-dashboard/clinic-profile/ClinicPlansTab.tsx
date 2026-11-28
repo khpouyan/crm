@@ -2,19 +2,7 @@
 "use client";
 
 import * as React from "react";
-import {
-  HardDrive,
-  MessageSquare,
-  Mic,
-  Bot,
-  Database,
-  Calculator,
-  Headphones,
-  BellRing,
-  Sliders,
-  Sparkles,
-  FileSpreadsheet,
-} from "lucide-react";
+import { Sparkles, Plus, Save, Trash2, Check } from "lucide-react";
 import type { PlanTier } from "@prisma/client";
 import {
   Card,
@@ -27,8 +15,30 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
-import { Progress } from "@/components/ui/progress";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DEFAULT_CLINIC_MODULES,
+  type ClinicModuleKey,
+  type ClinicModulesState,
+  type CustomClinicPlanConfig,
+} from "./types";
+
+const MODULE_LABELS: { key: ClinicModuleKey; label: string }[] = [
+  { key: "storage", label: "فضای ذخیره‌سازی ابری" },
+  { key: "sms", label: "ماژول پیامک و OTP" },
+  { key: "voiceAssistant", label: "دستیار صوتی AI" },
+  { key: "socialAssistant", label: "دستیار شبکه‌های اجتماعی" },
+  { key: "dataExport", label: "خروجی کامل داده‌ها" },
+  { key: "commission", label: "کمیسیون و پرکیس" },
+  { key: "callCenter", label: "کال‌سنتر و ویپ ابری" },
+  { key: "smartFollowup", label: "پیگیری هوشمند درمان" },
+];
+
+const DEFAULT_TIERS: { tier: PlanTier; title: string }[] = [
+  { tier: "FREE", title: "پلن رایگان" },
+  { tier: "OFFICE", title: "پلن مطب" },
+  { tier: "CLINIC", title: "پلن کلینیک" },
+];
 
 interface ClinicPlansTabProps {
   currentPlan: PlanTier;
@@ -39,7 +49,15 @@ interface ClinicPlansTabProps {
   setAddDays: (v: string) => void;
   addSmsCount: string;
   setAddSmsCount: (v: string) => void;
-  onSave: () => void;
+  customPlans: CustomClinicPlanConfig[];
+  setCustomPlans: React.Dispatch<React.SetStateAction<CustomClinicPlanConfig[]>>;
+  planDefaultModules: Partial<Record<PlanTier, Partial<ClinicModulesState>>>;
+  setPlanDefaultModules: React.Dispatch<
+    React.SetStateAction<Partial<Record<PlanTier, Partial<ClinicModulesState>>>>
+  >;
+  onApplyDefaultModulesToClinic: (mods: ClinicModulesState) => void;
+  isSaving: boolean;
+  onSavePlan: () => void;
 }
 
 export function ClinicPlansTab({
@@ -51,25 +69,80 @@ export function ClinicPlansTab({
   setAddDays,
   addSmsCount,
   setAddSmsCount,
-  onSave,
+  customPlans,
+  setCustomPlans,
+  planDefaultModules,
+  setPlanDefaultModules,
+  onApplyDefaultModulesToClinic,
+  isSaving,
+  onSavePlan,
 }: ClinicPlansTabProps) {
-  const [modules, setModules] = React.useState({
-    storage: { enabled: true, usage: "فضای ابری کلینیک" },
-    sms: { enabled: true, usage: `${smsBalance.toLocaleString("fa-IR")} پیامک مانده` },
-    voiceAssistant: { enabled: false, usage: "دستیار صوتی" },
-    socialAssistant: { enabled: false, usage: "شبکه‌های اجتماعی" },
-    dataExport: { enabled: true, usage: "خروجی اکسل و JSON" },
-    commission: { enabled: true, usage: "کمیسیون و پرکیس" },
-    callCenter: { enabled: false, usage: "کال‌سنتر" },
-    smartFollowup: { enabled: true, usage: "پیام‌های مراقبتی" },
-  });
+  const [selectedDefaultTier, setSelectedDefaultTier] =
+    React.useState<PlanTier>(currentPlan);
 
-  const toggleModule = (key: keyof typeof modules) => {
-    setModules((prev) => ({
-      ...prev,
-      [key]: { ...prev[key], enabled: !prev[key].enabled },
-    }));
+  const [newPlanName, setNewPlanName] = React.useState("");
+  const [newPlanTier, setNewPlanTier] = React.useState<PlanTier>("CLINIC");
+  const [newPlanDays, setNewPlanDays] = React.useState("30");
+  const [newPlanPrice, setNewPlanPrice] = React.useState("0");
+  const [newPlanModules, setNewPlanModules] = React.useState<ClinicModulesState>(
+    { ...DEFAULT_CLINIC_MODULES }
+  );
+
+  const activeTierModules: ClinicModulesState = {
+    ...DEFAULT_CLINIC_MODULES,
+    ...(planDefaultModules[selectedDefaultTier] || {}),
   };
+
+  function toggleDefaultTierModule(key: ClinicModuleKey) {
+    const nextValue = !activeTierModules[key];
+    setPlanDefaultModules((prev) => ({
+      ...prev,
+      [selectedDefaultTier]: {
+        ...(prev[selectedDefaultTier] || {}),
+        [key]: nextValue,
+      },
+    }));
+  }
+
+  function toggleNewPlanModule(key: ClinicModuleKey) {
+    setNewPlanModules((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }));
+  }
+
+  function handleAddPlan() {
+    const cleanName = newPlanName.trim();
+    if (!cleanName) return;
+
+    const days = Math.max(1, Number(newPlanDays) || 30);
+    const price = Math.max(0, Number(newPlanPrice) || 0);
+
+    const created: CustomClinicPlanConfig = {
+      id: `custom-${Date.now()}`,
+      name: cleanName,
+      tier: newPlanTier,
+      days,
+      price,
+      defaultModules: { ...newPlanModules },
+    };
+
+    setCustomPlans((prev) => [created, ...prev]);
+    setNewPlanName("");
+    setNewPlanDays("30");
+    setNewPlanPrice("0");
+    setNewPlanModules({ ...DEFAULT_CLINIC_MODULES });
+  }
+
+  function handleRemovePlan(id: string) {
+    setCustomPlans((prev) => prev.filter((item) => item.id !== id));
+  }
+
+  function handleSelectCustomPlan(plan: CustomClinicPlanConfig) {
+    setCurrentPlan(plan.tier);
+    setAddDays(String(plan.days));
+    onApplyDefaultModulesToClinic(plan.defaultModules);
+  }
 
   return (
     <div className="space-y-6">
@@ -78,10 +151,10 @@ export function ClinicPlansTab({
           <div>
             <CardTitle className="text-base font-semibold flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-primary" />
-              اشتراک، تمدید و شارژ بسته پیامکی مرکز
+              اشتراک فعال، تمدید روز و شارژ پیامکی مرکز
             </CardTitle>
             <CardDescription className="text-xs">
-              تعیین پلن فعال، افزودن روز اشتراک و شارژ تعداد پیامک کلینیک
+              تغییر پلن فعال کلینیک، افزودن روز اشتراک و افزایش موجودی پیامک
             </CardDescription>
           </div>
           <Badge className="bg-primary text-primary-foreground text-xs px-3 py-1">
@@ -133,7 +206,7 @@ export function ClinicPlansTab({
             </div>
 
             <div className="p-3 rounded-lg bg-background border border-border/60 flex flex-col justify-between">
-              <div className="text-xs text-muted-foreground">تغییر پلن</div>
+              <div className="text-xs text-muted-foreground">پلن فعال مرکز</div>
               <div className="flex gap-1.5 mt-2">
                 <Button
                   type="button"
@@ -168,222 +241,230 @@ export function ClinicPlansTab({
         </CardContent>
       </Card>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-purple-500/10 text-purple-600 flex items-center justify-center">
-                <HardDrive className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.storage.enabled}
-                onCheckedChange={() => toggleModule("storage")}
-              />
-            </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              فضای ذخیره‌سازی ابری
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card className="border-border/60 shadow-xs">
+          <CardHeader className="pb-3 border-b border-border/40">
+            <CardTitle className="text-base font-semibold">
+              ایجاد پلن جدید برای کلینیک‌ها
             </CardTitle>
+            <CardDescription className="text-xs">
+              نام پلن، مدت اعتبار (روز)، قیمت و ماژول‌های دیفالت فعال را مشخص کنید
+            </CardDescription>
           </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">{modules.storage.usage}</div>
-            <Progress value={65} className="h-1.5" />
-          </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <Sliders className="h-3 w-3" />
-              مدیریت سهمیه
-            </Button>
-          </CardFooter>
-        </Card>
+          <CardContent className="space-y-4 pt-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">نام پلن *</label>
+                <Input
+                  value={newPlanName}
+                  onChange={(e) => setNewPlanName(e.target.value)}
+                  placeholder="مثلاً: کلینیک ویژه ۶ ماهه"
+                  className="text-xs"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">سطح پایه پلن</label>
+                <div className="flex gap-1.5">
+                  {DEFAULT_TIERS.map((t) => (
+                    <Button
+                      key={t.tier}
+                      type="button"
+                      size="sm"
+                      variant={newPlanTier === t.tier ? "default" : "outline"}
+                      className="text-xs flex-1 h-9"
+                      onClick={() => setNewPlanTier(t.tier)}
+                    >
+                      {t.tier}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            </div>
 
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center">
-                <MessageSquare className="h-4 w-4" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">مدت (روز)</label>
+                <Input
+                  type="number"
+                  min={1}
+                  dir="ltr"
+                  value={newPlanDays}
+                  onChange={(e) => setNewPlanDays(e.target.value)}
+                  className="text-xs"
+                />
               </div>
-              <Switch
-                checked={modules.sms.enabled}
-                onCheckedChange={() => toggleModule("sms")}
-              />
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">قیمت (تومان)</label>
+                <Input
+                  type="number"
+                  min={0}
+                  dir="ltr"
+                  value={newPlanPrice}
+                  onChange={(e) => setNewPlanPrice(e.target.value)}
+                  className="text-xs"
+                />
+              </div>
             </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              ماژول پیامک و OTP
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">{modules.sms.usage}</div>
-            <Progress value={80} className="h-1.5" />
+
+            <div className="space-y-2 pt-1">
+              <label className="text-xs font-medium">
+                ماژول‌های دیفالت فعال در این پلن
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-border/60 p-3 bg-muted/20">
+                {MODULE_LABELS.map((mod) => (
+                  <label
+                    key={mod.key}
+                    className="flex items-center gap-2 text-xs cursor-pointer select-none"
+                  >
+                    <Checkbox
+                      checked={newPlanModules[mod.key]}
+                      onCheckedChange={() => toggleNewPlanModule(mod.key)}
+                    />
+                    <span>{mod.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
           </CardContent>
-          <CardFooter className="p-3 pt-0">
+          <CardFooter className="border-t border-border/40 pt-4 flex justify-end">
             <Button
               type="button"
-              variant="outline"
               size="sm"
-              onClick={onSave}
-              className="w-full text-xs h-7 gap-1"
+              onClick={handleAddPlan}
+              className="gap-1.5 text-xs"
             >
-              <Sliders className="h-3 w-3" />
-              ثبت شارژ پیامک
+              <Plus className="h-3.5 w-3.5" />
+              افزودن پلن به لیست
             </Button>
           </CardFooter>
         </Card>
 
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
-                <Mic className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.voiceAssistant.enabled}
-                onCheckedChange={() => toggleModule("voiceAssistant")}
-              />
-            </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              دستیار صوتی AI
+        <Card className="border-border/60 shadow-xs">
+          <CardHeader className="pb-3 border-b border-border/40">
+            <CardTitle className="text-base font-semibold">
+              تعیین ماژول‌های دیفالت برای پلن‌های پیش‌فرض
             </CardTitle>
+            <CardDescription className="text-xs">
+              پلن پیش‌فرض را انتخاب کنید و ماژول‌های فعال دیفالت آن را بچینید
+            </CardDescription>
           </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">{modules.voiceAssistant.usage}</div>
-          </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <Sliders className="h-3 w-3" />
-              تنظیمات صدا
-            </Button>
-          </CardFooter>
-        </Card>
+          <CardContent className="space-y-4 pt-4">
+            <div className="flex gap-2">
+              {DEFAULT_TIERS.map((item) => (
+                <Button
+                  key={item.tier}
+                  type="button"
+                  size="sm"
+                  variant={selectedDefaultTier === item.tier ? "default" : "outline"}
+                  className="text-xs flex-1"
+                  onClick={() => setSelectedDefaultTier(item.tier)}
+                >
+                  {item.title}
+                </Button>
+              ))}
+            </div>
 
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-pink-500/10 text-pink-600 flex items-center justify-center">
-                <Bot className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.socialAssistant.enabled}
-                onCheckedChange={() => toggleModule("socialAssistant")}
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-lg border border-border/60 p-3 bg-muted/20">
+              {MODULE_LABELS.map((mod) => (
+                <label
+                  key={mod.key}
+                  className="flex items-center gap-2 text-xs cursor-pointer select-none"
+                >
+                  <Checkbox
+                    checked={activeTierModules[mod.key]}
+                    onCheckedChange={() => toggleDefaultTierModule(mod.key)}
+                  />
+                  <span>{mod.label}</span>
+                </label>
+              ))}
             </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              دستیار شبکه‌های اجتماعی
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">{modules.socialAssistant.usage}</div>
-          </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <Sliders className="h-3 w-3" />
-              سناریوی ربات
-            </Button>
-          </CardFooter>
-        </Card>
 
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-amber-500/10 text-amber-600 flex items-center justify-center">
-                <Database className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.dataExport.enabled}
-                onCheckedChange={() => toggleModule("dataExport")}
-              />
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-xs gap-1.5"
+                onClick={() => onApplyDefaultModulesToClinic(activeTierModules)}
+              >
+                <Check className="h-3.5 w-3.5" />
+                اعمال این ماژول‌ها روی کلینیک فعلی
+              </Button>
             </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              خروجی کامل داده‌ها
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">{modules.dataExport.usage}</div>
           </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <FileSpreadsheet className="h-3 w-3" />
-              تنظیم خروجی
-            </Button>
-          </CardFooter>
         </Card>
+      </div>
 
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-teal-500/10 text-teal-600 flex items-center justify-center">
-                <Calculator className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.commission.enabled}
-                onCheckedChange={() => toggleModule("commission")}
-              />
-            </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              کمیسیون و پرکیس
+      {customPlans.length > 0 && (
+        <Card className="border-border/60 shadow-xs">
+          <CardHeader className="pb-3 border-b border-border/40">
+            <CardTitle className="text-base font-semibold">
+              پلن‌های تعریف‌شده ({customPlans.length.toLocaleString("fa-IR")})
             </CardTitle>
           </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">{modules.commission.usage}</div>
+          <CardContent className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-4">
+            {customPlans.map((plan) => {
+              const enabledCount = Object.values(plan.defaultModules).filter(
+                Boolean
+              ).length;
+              return (
+                <div
+                  key={plan.id}
+                  className="rounded-xl border border-border/60 bg-muted/20 p-4 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-sm">{plan.name}</span>
+                      <Badge variant="outline" className="text-[11px]">
+                        {plan.tier}
+                      </Badge>
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      مدت: {plan.days.toLocaleString("fa-IR")} روز • قیمت:{" "}
+                      {plan.price.toLocaleString("fa-IR")} تومان
+                    </div>
+                    <div className="text-[11px] text-primary">
+                      {enabledCount.toLocaleString("fa-IR")} ماژول دیفالت فعال
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t pt-2.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="text-xs h-7"
+                      onClick={() => handleSelectCustomPlan(plan)}
+                    >
+                      اعمال روی مرکز
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="text-xs h-7 text-destructive"
+                      onClick={() => handleRemovePlan(plan.id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
           </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <Sliders className="h-3 w-3" />
-              فرمول درصدها
-            </Button>
-          </CardFooter>
         </Card>
+      )}
 
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-indigo-500/10 text-indigo-600 flex items-center justify-center">
-                <Headphones className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.callCenter.enabled}
-                onCheckedChange={() => toggleModule("callCenter")}
-              />
-            </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              کال‌سنتر و ویپ ابری
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">{modules.callCenter.usage}</div>
-          </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <Sliders className="h-3 w-3" />
-              تنظیمات سانترال
-            </Button>
-          </CardFooter>
-        </Card>
-
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-orange-500/10 text-orange-600 flex items-center justify-center">
-                <BellRing className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.smartFollowup.enabled}
-                onCheckedChange={() => toggleModule("smartFollowup")}
-              />
-            </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              پیگیری هوشمند درمان
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">{modules.smartFollowup.usage}</div>
-          </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <Sliders className="h-3 w-3" />
-              تقویم سناریو
-            </Button>
-          </CardFooter>
-        </Card>
+      <div className="flex justify-end">
+        <Button
+          type="button"
+          size="sm"
+          disabled={isSaving}
+          onClick={onSavePlan}
+          className="gap-1.5 text-xs"
+        >
+          <Save className="h-3.5 w-3.5" />
+          {isSaving ? "در حال ذخیره پلن‌ها..." : "ذخیره تغییرات پلن‌ها"}
+        </Button>
       </div>
     </div>
   );

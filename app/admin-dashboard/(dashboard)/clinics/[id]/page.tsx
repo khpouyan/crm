@@ -2,6 +2,10 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { ClinicProfile } from "@/components/admin-dashboard/ClinicProfile";
+import type {
+  ClinicModulesState,
+  CustomClinicPlanConfig,
+} from "@/components/admin-dashboard/clinic-profile/types";
 
 export const dynamic = "force-dynamic";
 
@@ -66,6 +70,22 @@ export default async function SingleClinicPage({ params }: PageProps) {
         >)
       : {};
 
+  const savedModules =
+    cfg.activeModules && typeof cfg.activeModules === "object"
+      ? (cfg.activeModules as Partial<ClinicModulesState>)
+      : undefined;
+
+  const savedPlanDefaultModules =
+    cfg.planDefaultModules && typeof cfg.planDefaultModules === "object"
+      ? (cfg.planDefaultModules as Partial<
+          Record<string, Partial<ClinicModulesState>>
+        >)
+      : undefined;
+
+  const savedCustomPlans = Array.isArray(cfg.customPlans)
+    ? (cfg.customPlans as CustomClinicPlanConfig[])
+    : [];
+
   return (
     <div className="flex flex-1 flex-col" dir="rtl">
       <ClinicProfile
@@ -86,6 +106,9 @@ export default async function SingleClinicPage({ params }: PageProps) {
           currentPlan: clinic.currentPlan,
           daysRemaining,
           smsBalance: clinic.smsBalance,
+          modules: savedModules,
+          planDefaultModules: savedPlanDefaultModules,
+          customPlans: savedCustomPlans,
           socials: {
             instagram: {
               handle:

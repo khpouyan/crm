@@ -6,6 +6,10 @@ import { prisma } from "@/lib/prisma";
 import { cookies } from "next/headers";
 import type { PlanTier } from "@prisma/client";
 import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile";
+import type {
+  ClinicModulesState,
+  CustomClinicPlanConfig,
+} from "@/components/admin-dashboard/clinic-profile/types";
 
 async function requireSuperAdmin() {
   const cookieStore = await cookies();
@@ -55,6 +59,20 @@ async function generateNextClinicId(
   }
 
   return `CLN-${maxNum + 1}`;
+}
+
+async function getClinicConfigObject(clinicId: string): Promise<Record<string, unknown>> {
+  const clinic = await prisma.clinic.findUnique({
+    where: { id: clinicId },
+    select: { fileCompletenessConfig: true },
+  });
+  if (
+    clinic?.fileCompletenessConfig &&
+    typeof clinic.fileCompletenessConfig === "object"
+  ) {
+    return { ...(clinic.fileCompletenessConfig as Record<string, unknown>) };
+  }
+  return {};
 }
 
 export async function createClinicByAdminAction(input: {
@@ -152,11 +170,10 @@ export async function createClinicByAdminAction(input: {
   }
 }
 
-export interface UpdateClinicProfileInput {
+export async function saveClinicInfoAction(input: {
   clinicId: string;
   name: string;
   managerName?: string;
-  registerPhone?: string;
   landlinePhone?: string | null;
   secondaryPhone?: string | null;
   postalCode?: string | null;
@@ -165,16 +182,8 @@ export interface UpdateClinicProfileInput {
   city?: string | null;
   address?: string | null;
   website?: string | null;
-  instagram?: string | null;
   socials?: Record<string, unknown> | object;
-  currentPlan: PlanTier;
-  addDays?: number;
-  addSmsCount?: number;
-}
-
-export async function updateClinicSubscriptionAndSmsAction(
-  input: UpdateClinicProfileInput
-) {
+}) {
   try {
     await requireSuperAdmin();
 
@@ -191,29 +200,16 @@ export async function updateClinicSubscriptionAndSmsAction(
       return { success: false, error: "کلینیک مورد نظر یافت نشد." };
     }
 
-    const extraDays = Number(input.addDays) || 0;
-    const baseDate =
-      clinic.planExpiresAt && clinic.planExpiresAt.getTime() > Date.now()
-        ? clinic.planExpiresAt
-        : new Date();
-    const nextExpiresAt =
-      extraDays !== 0
-        ? new Date(baseDate.getTime() + extraDays * 24 * 60 * 60 * 1000)
-        : clinic.planExpiresAt;
-
-    const extraSms = Number(input.addSmsCount) || 0;
-    const nextSmsBalance = Math.max(0, clinic.smsBalance + extraSms);
-
-    const prevConfig =
-      clinic.fileCompletenessConfig &&
-      typeof clinic.fileCompletenessConfig === "object"
-        ? (clinic.fileCompletenessConfig as Record<string, unknown>)
-        : {};
-
+    const prevConfig = await getClinicConfigObject(clinic.id);
     const nextConfig = {
       ...prevConfig,
       adminSocialChannels: input.socials ?? prevConfig.adminSocialChannels ?? {},
     };
+
+    const socialsObj =
+      input.socials && typeof input.socials === "object"
+        ? (input.socials as { instagram?: { handle?: string } })
+        : undefined;
 
     await prisma.$transaction(async (tx) => {
       await tx.clinic.update({
@@ -237,20 +233,18 @@ export async function updateClinicSubscriptionAndSmsAction(
               ? input.medicalCouncilCode?.trim() || null
               : clinic.medicalCouncilCode,
           province:
-            input.province !== undefined ? input.province : clinic.province,
-          city: input.city !== undefined ? input.city : clinic.city,
-          address: input.address !== undefined ? input.address : clinic.address,
+            input.province !== undefined ? input.province || null : clinic.province,
+          city: input.city !== undefined ? input.city || null : clinic.city,
+          address:
+            input.address !== undefined ? input.address?.trim() || null : clinic.address,
           website:
             input.website !== undefined
               ? input.website?.trim() || null
               : clinic.website,
           instagram:
-            input.instagram !== undefined
-              ? input.instagram?.trim() || null
+            socialsObj?.instagram?.handle !== undefined
+              ? socialsObj.instagram.handle?.trim() || null
               : clinic.instagram,
-          currentPlan: input.currentPlan,
-          planExpiresAt: nextExpiresAt,
-          smsBalance: nextSmsBalance,
           fileCompletenessConfig: nextConfig as never,
         },
       });
@@ -264,7 +258,6 @@ export async function updateClinicSubscriptionAndSmsAction(
       }
     });
 
-    revalidatePath("/admin-dashboard");
     revalidatePath("/admin-dashboard/clinics");
     revalidatePath(`/admin-dashboard/clinics/${clinic.id}`);
     return { success: true };
@@ -272,7 +265,105 @@ export async function updateClinicSubscriptionAndSmsAction(
     return {
       success: false,
       error:
-        err instanceof Error ? err.message : "خطا در ذخیره تغییرات کلینیک.",
+        err instanceof Error ? err.message : "خطا در ذخیره اطلاعات کلینیک.",
+    };
+  }
+}
+
+export async function saveClinicPlanAction(input: {
+  clinicId: string;
+  currentPlan: PlanTier;
+  addDays?: number;
+  addSmsCount?: number;
+  customPlans?: CustomClinicPlanConfig[];
+  planDefaultModules?: Partial<Record<PlanTier, Partial<ClinicModulesState>>>;
+}) {
+  try {
+    await requireSuperAdmin();
+
+    const clinic = await prisma.clinic.findUnique({
+      where: { id: input.clinicId },
+    });
+    if (!clinic) {
+      return { success: false, error: "کلینیک مورد نظر یافت نشد." };
+    }
+
+    const extraDays = Number(input.addDays) || 0;
+    const baseDate =
+      clinic.planExpiresAt && clinic.planExpiresAt.getTime() > Date.now()
+        ? clinic.planExpiresAt
+        : new Date();
+    const nextExpiresAt =
+      extraDays !== 0
+        ? new Date(baseDate.getTime() + extraDays * 24 * 60 * 60 * 1000)
+        : clinic.planExpiresAt;
+
+    const extraSms = Number(input.addSmsCount) || 0;
+    const nextSmsBalance = Math.max(0, clinic.smsBalance + extraSms);
+
+    const prevConfig = await getClinicConfigObject(clinic.id);
+    const nextConfig = {
+      ...prevConfig,
+      customPlans: input.customPlans ?? prevConfig.customPlans ?? [],
+      planDefaultModules:
+        input.planDefaultModules ?? prevConfig.planDefaultModules ?? {},
+    };
+
+    await prisma.clinic.update({
+      where: { id: clinic.id },
+      data: {
+        currentPlan: input.currentPlan,
+        planExpiresAt: nextExpiresAt,
+        smsBalance: nextSmsBalance,
+        fileCompletenessConfig: nextConfig as never,
+      },
+    });
+
+    revalidatePath("/admin-dashboard/clinics");
+    revalidatePath(`/admin-dashboard/clinics/${clinic.id}`);
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "خطا در ذخیره تنظیمات پلن.",
+    };
+  }
+}
+
+export async function saveClinicModulesAction(input: {
+  clinicId: string;
+  modules: ClinicModulesState;
+}) {
+  try {
+    await requireSuperAdmin();
+
+    const clinic = await prisma.clinic.findUnique({
+      where: { id: input.clinicId },
+    });
+    if (!clinic) {
+      return { success: false, error: "کلینیک مورد نظر یافت نشد." };
+    }
+
+    const prevConfig = await getClinicConfigObject(clinic.id);
+    const nextConfig = {
+      ...prevConfig,
+      activeModules: input.modules,
+    };
+
+    await prisma.clinic.update({
+      where: { id: clinic.id },
+      data: {
+        fileCompletenessConfig: nextConfig as never,
+      },
+    });
+
+    revalidatePath("/admin-dashboard/clinics");
+    revalidatePath(`/admin-dashboard/clinics/${clinic.id}`);
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "خطا در ذخیره ماژول‌ها.",
     };
   }
 }
