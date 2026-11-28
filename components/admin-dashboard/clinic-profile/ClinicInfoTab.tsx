@@ -1,6 +1,7 @@
 // components/admin-dashboard/clinic-profile/ClinicInfoTab.tsx
 "use client";
 
+import * as React from "react";
 import { Building2, Share2, Save } from "lucide-react";
 import {
   Card,
@@ -12,7 +13,11 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { CitySelector } from "@/components/ui/city-selector";
+import {
+  CitySelector,
+  type CitySelectorValue,
+} from "@/components/ui/city-selector";
+import { persianProvinces } from "@/lib/persian-provinces";
 import type { ClinicSocials } from "./types";
 
 interface ClinicInfoTabProps {
@@ -45,6 +50,34 @@ interface ClinicInfoTabProps {
   onSaveInfo: () => void;
 }
 
+function resolveLocationValue(
+  provinceName: string,
+  cityName: string
+): CitySelectorValue {
+  const cleanProvince = provinceName.trim();
+  const cleanCity = cityName.trim();
+
+  if (!cleanProvince) {
+    return { province: null, city: null };
+  }
+
+  const matchedProvince =
+    persianProvinces.find(
+      (p) => p.name === cleanProvince || String(p.id) === cleanProvince
+    ) ?? null;
+
+  if (!matchedProvince || !cleanCity) {
+    return { province: matchedProvince, city: null };
+  }
+
+  const matchedCity =
+    matchedProvince.cities.find(
+      (c) => c.name === cleanCity || String(c.id) === cleanCity
+    ) ?? null;
+
+  return { province: matchedProvince, city: matchedCity };
+}
+
 export function ClinicInfoTab(props: ClinicInfoTabProps) {
   const {
     clinicId,
@@ -75,6 +108,16 @@ export function ClinicInfoTab(props: ClinicInfoTabProps) {
     isSaving,
     onSaveInfo,
   } = props;
+
+  const locationValue = React.useMemo(
+    () => resolveLocationValue(province, city),
+    [province, city]
+  );
+
+  function handleLocationChange(next: CitySelectorValue) {
+    setProvince(next.province?.name || "");
+    setCity(next.city?.name || "");
+  }
 
   return (
     <div className="space-y-6">
@@ -160,13 +203,8 @@ export function ClinicInfoTab(props: ClinicInfoTabProps) {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 items-end">
               <div className="sm:col-span-2">
                 <CitySelector
-                  province={province}
-                  city={city}
-                  onProvinceChange={(nextProvince) => {
-                    setProvince(nextProvince);
-                    setCity("");
-                  }}
-                  onCityChange={(nextCity) => setCity(nextCity)}
+                  value={locationValue}
+                  onValueChange={handleLocationChange}
                 />
               </div>
               <div className="space-y-1.5">

@@ -42,8 +42,8 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
     "info" | "plans" | "modules" | null
   >(null);
 
-  const [province, setProvince] = React.useState(initialData?.province || "تهران");
-  const [city, setCity] = React.useState(initialData?.city || "تهران");
+  const [province, setProvince] = React.useState(initialData?.province || "");
+  const [city, setCity] = React.useState(initialData?.city || "");
   const [clinicName, setClinicName] = React.useState(
     initialData?.name || `کلینیک تخصصی (${initialData?.id || "ثبت‌شده"})`
   );
@@ -67,6 +67,11 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
   );
   const [address, setAddress] = React.useState(initialData?.address || "");
   const [website, setWebsite] = React.useState(initialData?.website || "");
+
+  React.useEffect(() => {
+    setProvince(initialData?.province || "");
+    setCity(initialData?.city || "");
+  }, [initialData?.id, initialData?.province, initialData?.city]);
 
   const [selectedPlanId, setSelectedPlanId] = React.useState<string | null>(
     initialData?.activePlanId ?? null
@@ -121,8 +126,8 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
         secondaryPhone,
         postalCode,
         medicalCouncilCode,
-        province,
-        city,
+        province: province || null,
+        city: city || null,
         address,
         website,
         socials,
