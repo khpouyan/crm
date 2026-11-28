@@ -166,7 +166,7 @@ export interface UpdateClinicProfileInput {
   address?: string | null;
   website?: string | null;
   instagram?: string | null;
-  socials?: Record<string, { handle?: string; channel?: string; phone?: string }>;
+  socials?: Record<string, unknown> | object;
   currentPlan: PlanTier;
   addDays?: number;
   addSmsCount?: number;
