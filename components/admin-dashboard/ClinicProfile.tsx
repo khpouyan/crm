@@ -71,8 +71,10 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
   const [selectedPlanId, setSelectedPlanId] = React.useState<string | null>(
     initialData?.activePlanId ?? null
   );
-  const [addDays, setAddDays] = React.useState("0");
-  const [addSmsCount, setAddSmsCount] = React.useState("0");
+  const [startDate, setStartDate] = React.useState<Date | null>(() => new Date());
+  const [endDate, setEndDate] = React.useState<Date | null>(() =>
+    initialData?.planExpiresAt ? new Date(initialData.planExpiresAt) : null
+  );
   const [maxStaffInput, setMaxStaffInput] = React.useState<string>(
     typeof initialData?.maxStaffOverride === "number"
       ? String(initialData.maxStaffOverride)
@@ -158,8 +160,7 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
       const res = await saveClinicPlanAction({
         clinicId: initialData.id,
         activePlanId: selectedPlanId,
-        addDays: Number(addDays) || 0,
-        addSmsCount: Number(addSmsCount) || 0,
+        planExpiresAt: endDate ? endDate.toISOString() : null,
         maxStaffOverride: parsedStaffOverride,
         syncPlanModules: Boolean(selectedPlanId),
       });
@@ -176,10 +177,8 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
       toastManager.add({
         type: "success",
         title: "تغییرات پلن ذخیره شد",
-        description: "پلن فعال، روزها، شارژ پیامکی و سقف پرسنل ثبت شد.",
+        description: "پلن فعال، بازه تاریخ انقضا و سقف کاربران فعال ثبت شد.",
       });
-      setAddDays("0");
-      setAddSmsCount("0");
       router.refresh();
     } finally {
       setSavingSection(null);
@@ -303,15 +302,13 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
             selectedPlanId={selectedPlanId}
             setSelectedPlanId={setSelectedPlanId}
             availablePlans={initialData?.availablePlans ?? []}
-            daysRemaining={initialData?.daysRemaining ?? 0}
-            smsBalance={initialData?.smsBalance ?? 0}
-            addDays={addDays}
-            setAddDays={setAddDays}
-            addSmsCount={addSmsCount}
-            setAddSmsCount={setAddSmsCount}
+            startDate={startDate}
+            setStartDate={setStartDate}
+            endDate={endDate}
+            setEndDate={setEndDate}
             maxStaffInput={maxStaffInput}
             setMaxStaffInput={setMaxStaffInput}
-            currentStaffCount={initialData?.currentStaffCount ?? 0}
+            activeStaffCount={initialData?.activeStaffCount ?? 0}
             effectiveMaxStaff={initialData?.effectiveMaxStaff ?? 5}
             isSaving={savingSection === "plans"}
             onSavePlan={handleSavePlans}

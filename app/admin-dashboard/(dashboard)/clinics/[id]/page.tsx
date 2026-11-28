@@ -26,7 +26,7 @@ export default async function SingleClinicPage({ params }: PageProps) {
         },
         _count: {
           select: {
-            users: { where: { deletedAt: null } },
+            users: { where: { deletedAt: null, isActive: true } },
           },
         },
         users: {
@@ -119,11 +119,14 @@ export default async function SingleClinicPage({ params }: PageProps) {
           instagram: clinic.instagram || "",
           activePlanId: clinic.activePlanId,
           activePlanName: clinic.activePlan?.name || "",
+          planExpiresAt: clinic.planExpiresAt
+            ? clinic.planExpiresAt.toISOString()
+            : null,
           daysRemaining,
           smsBalance: clinic.smsBalance,
           maxStaffOverride: clinic.maxStaffOverride,
           effectiveMaxStaff,
-          currentStaffCount: clinic._count.users,
+          activeStaffCount: clinic._count.users,
           availablePlans: availablePlans.map((p) => ({
             id: p.id,
             name: p.name,

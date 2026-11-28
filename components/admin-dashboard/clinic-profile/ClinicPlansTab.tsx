@@ -2,7 +2,7 @@
 "use client";
 
 import * as React from "react";
-import { Sparkles, Save, Check, Users, Layers } from "lucide-react";
+import { Sparkles, Save, Check, Users, Layers, CalendarRange } from "lucide-react";
 import {
   Card,
   CardHeader,
@@ -14,53 +14,62 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { DatePicker } from "@/components/ui/date-picker";
 import type { AvailableSystemPlan } from "./types";
 
 interface ClinicPlansTabProps {
   selectedPlanId: string | null;
   setSelectedPlanId: (id: string | null) => void;
   availablePlans?: AvailableSystemPlan[];
-  daysRemaining?: number;
-  smsBalance?: number;
-  addDays: string;
-  setAddDays: (v: string) => void;
-  addSmsCount: string;
-  setAddSmsCount: (v: string) => void;
+  startDate: Date | null;
+  setStartDate: (d: Date | null) => void;
+  endDate: Date | null;
+  setEndDate: (d: Date | null) => void;
   maxStaffInput: string;
   setMaxStaffInput: (v: string) => void;
-  currentStaffCount?: number;
+  activeStaffCount?: number;
   effectiveMaxStaff?: number;
   isSaving: boolean;
   onSavePlan: () => void;
 }
 
+const DEFAULT_START_MONTH = new Date(2020, 2, 1);
+const DEFAULT_END_MONTH = new Date(2035, 2, 19);
+
 export function ClinicPlansTab({
   selectedPlanId,
   setSelectedPlanId,
   availablePlans = [],
-  daysRemaining = 0,
-  smsBalance = 0,
-  addDays,
-  setAddDays,
-  addSmsCount,
-  setAddSmsCount,
+  startDate,
+  setStartDate,
+  endDate,
+  setEndDate,
   maxStaffInput,
   setMaxStaffInput,
-  currentStaffCount = 0,
+  activeStaffCount = 0,
   effectiveMaxStaff = 5,
   isSaving,
   onSavePlan,
 }: ClinicPlansTabProps) {
   const safePlans = Array.isArray(availablePlans) ? availablePlans : [];
   const activePlan = safePlans.find((p) => p.id === selectedPlanId) || null;
-  const safeDaysRemaining = Number(daysRemaining) || 0;
-  const safeSmsBalance = Number(smsBalance) || 0;
-  const safeCurrentStaff = Number(currentStaffCount) || 0;
+  const safeActiveStaff = Number(activeStaffCount) || 0;
   const safeEffectiveMaxStaff = Number(effectiveMaxStaff) || 5;
+
+  const computedDaysRemaining = React.useMemo(() => {
+    if (!endDate) return 0;
+    const diffMs = endDate.getTime() - Date.now();
+    return Math.max(0, Math.ceil(diffMs / 86400000));
+  }, [endDate]);
 
   function handleSelectPlan(plan: AvailableSystemPlan) {
     setSelectedPlanId(plan.id);
-    setAddDays(String(plan.durationDays));
+    const baseStart = startDate || new Date();
+    const nextEnd = new Date(
+      baseStart.getTime() + Math.max(1, Number(plan.durationDays) || 30) * 86400000
+    );
+    setStartDate(baseStart);
+    setEndDate(nextEnd);
     if (!maxStaffInput) {
       setMaxStaffInput(String(plan.maxStaff));
     }
@@ -73,10 +82,10 @@ export function ClinicPlansTab({
           <div>
             <CardTitle className="text-base font-semibold flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-primary" />
-              اشتراک فعال، تمدید روز و شارژ پیامکی مرکز
+              اشتراک فعال، بازه زمانی و سقف کاربران کلینیک
             </CardTitle>
             <CardDescription className="text-xs">
-              افزودن روز اشتراک، شارژ پیامک و تنظیم سقف پرسنل مجاز این مرکز
+              بازه شروع تا پایان اعتبار پلن را تعیین کنید و سقف کاربران فعال مرکز را مدیریت نمایید
             </CardDescription>
           </div>
           <Badge className="bg-primary text-primary-foreground text-xs px-3 py-1">
@@ -84,59 +93,69 @@ export function ClinicPlansTab({
           </Badge>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
-            <div className="p-3 rounded-lg bg-background border border-border/60">
-              <div className="text-xs text-muted-foreground">
-                روزهای فعال باقیمانده
-              </div>
-              <div className="text-2xl font-bold mt-1 text-foreground">
-                {safeDaysRemaining.toLocaleString("fa-IR")} روز
-              </div>
-              <div className="mt-2 flex items-center gap-2">
-                <Input
-                  type="number"
-                  value={addDays}
-                  onChange={(e) => setAddDays(e.target.value)}
-                  className="h-8 text-xs"
-                  dir="ltr"
-                />
-                <span className="text-[11px] text-muted-foreground">
-                  افزودن روز
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-1">
+            <div className="lg:col-span-2 p-3.5 rounded-lg bg-background border border-border/60 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold flex items-center gap-1.5 text-foreground">
+                  <CalendarRange className="h-4 w-4 text-primary" />
+                  بازه اعتبار اشتراک (از تاریخ تا تاریخ)
                 </span>
+                <span className="text-xs font-bold text-primary">
+                  {computedDaysRemaining.toLocaleString("fa-IR")} روز اعتبار
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs text-muted-foreground">
+                    از تاریخ (شروع)
+                  </label>
+                  <DatePicker
+                    calendarType="shamsi"
+                    value={startDate}
+                    onValueChange={setStartDate}
+                    placeholder="انتخاب تاریخ شروع"
+                    className="w-full"
+                    calendarProps={{
+                      captionLayout: "dropdown",
+                      startMonth: DEFAULT_START_MONTH,
+                      endMonth: DEFAULT_END_MONTH,
+                    }}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs text-muted-foreground">
+                    تا تاریخ (پایان اعتبار)
+                  </label>
+                  <DatePicker
+                    calendarType="shamsi"
+                    value={endDate}
+                    onValueChange={setEndDate}
+                    placeholder="انتخاب تاریخ پایان"
+                    className="w-full"
+                    calendarProps={{
+                      captionLayout: "dropdown",
+                      startMonth: DEFAULT_START_MONTH,
+                      endMonth: DEFAULT_END_MONTH,
+                    }}
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="p-3 rounded-lg bg-background border border-border/60">
-              <div className="text-xs text-muted-foreground">
-                شارژ فعلی پیامک (تعداد پیامک)
+            <div className="p-3.5 rounded-lg bg-background border border-border/60 flex flex-col justify-between">
+              <div>
+                <div className="text-xs text-muted-foreground flex items-center justify-between">
+                  <span>تعداد کاربران فعال کلینیک</span>
+                  <Users className="h-3.5 w-3.5 text-primary" />
+                </div>
+                <div className="text-2xl font-bold mt-1 text-foreground">
+                  {safeActiveStaff.toLocaleString("fa-IR")} /{" "}
+                  {safeEffectiveMaxStaff.toLocaleString("fa-IR")} نفر
+                </div>
               </div>
-              <div className="text-2xl font-bold mt-1 text-foreground">
-                {safeSmsBalance.toLocaleString("fa-IR")}
-              </div>
-              <div className="mt-2 flex items-center gap-2">
-                <Input
-                  type="number"
-                  value={addSmsCount}
-                  onChange={(e) => setAddSmsCount(e.target.value)}
-                  className="h-8 text-xs"
-                  dir="ltr"
-                />
-                <span className="text-[11px] text-muted-foreground">
-                  افزودن پیامک
-                </span>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-lg bg-background border border-border/60">
-              <div className="text-xs text-muted-foreground flex items-center justify-between">
-                <span>تعداد پرسنل مجاز کلینیک</span>
-                <Users className="h-3.5 w-3.5 text-primary" />
-              </div>
-              <div className="text-2xl font-bold mt-1 text-foreground">
-                {safeCurrentStaff.toLocaleString("fa-IR")} /{" "}
-                {safeEffectiveMaxStaff.toLocaleString("fa-IR")} نفر
-              </div>
-              <div className="mt-2 flex items-center gap-2">
+              <div className="mt-3 flex items-center gap-2">
                 <Input
                   type="number"
                   min={0}
@@ -146,7 +165,7 @@ export function ClinicPlansTab({
                   className="h-8 text-xs"
                   dir="ltr"
                 />
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-[11px] text-muted-foreground shrink-0">
                   سقف اختصاصی
                 </span>
               </div>

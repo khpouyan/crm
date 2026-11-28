@@ -73,11 +73,12 @@ export interface ClinicProfileData {
   logo?: string;
   activePlanId?: string | null;
   activePlanName?: string;
+  planExpiresAt?: string | null;
   daysRemaining?: number;
   smsBalance?: number;
   maxStaffOverride?: number | null;
   effectiveMaxStaff?: number;
-  currentStaffCount?: number;
+  activeStaffCount?: number;
   availablePlans?: AvailableSystemPlan[];
   socials?: Partial<ClinicSocials>;
   modules?: Partial<ClinicModulesState>;

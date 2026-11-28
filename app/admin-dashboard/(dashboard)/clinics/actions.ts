@@ -273,8 +273,7 @@ export async function saveClinicInfoAction(input: {
 export async function saveClinicPlanAction(input: {
   clinicId: string;
   activePlanId?: string | null;
-  addDays?: number;
-  addSmsCount?: number;
+  planExpiresAt?: string | null;
   maxStaffOverride?: number | null;
   syncPlanModules?: boolean;
 }) {
@@ -288,23 +287,22 @@ export async function saveClinicPlanAction(input: {
       return { success: false, error: "کلینیک مورد نظر یافت نشد." };
     }
 
-    const extraDays = Number(input.addDays) || 0;
-    const baseDate =
-      clinic.planExpiresAt && clinic.planExpiresAt.getTime() > Date.now()
-        ? clinic.planExpiresAt
-        : new Date();
-    const nextExpiresAt =
-      extraDays !== 0
-        ? new Date(baseDate.getTime() + extraDays * 24 * 60 * 60 * 1000)
-        : clinic.planExpiresAt;
-
-    const extraSms = Number(input.addSmsCount) || 0;
-    const nextSmsBalance = Math.max(0, clinic.smsBalance + extraSms);
-
     const nextPlanId =
       input.activePlanId !== undefined
         ? input.activePlanId || null
         : clinic.activePlanId;
+
+    let nextExpiresAt: Date | null = clinic.planExpiresAt;
+    if (input.planExpiresAt !== undefined) {
+      if (!input.planExpiresAt) {
+        nextExpiresAt = null;
+      } else {
+        const parsedDate = new Date(input.planExpiresAt);
+        if (!Number.isNaN(parsedDate.getTime())) {
+          nextExpiresAt = parsedDate;
+        }
+      }
+    }
 
     const nextStaffOverride =
       input.maxStaffOverride === undefined
@@ -319,7 +317,6 @@ export async function saveClinicPlanAction(input: {
         data: {
           activePlanId: nextPlanId,
           planExpiresAt: nextExpiresAt,
-          smsBalance: nextSmsBalance,
           maxStaffOverride: nextStaffOverride,
         },
       });
