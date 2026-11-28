@@ -1,24 +1,18 @@
+// components/admin-dashboard/AdminSidebar.tsx
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
+import { usePathname } from "next/navigation"
 import {
-  AudioWaveform,
   ChartColumn,
   ChevronRight,
   ChevronsUpDown,
   CreditCard,
-  Folder,
-  Forward,
-  Frame,
   LogOut,
-  Map,
   MessageCircleCheck,
-  MoreHorizontal,
-  PieChart,
-  Plus,
   Settings2,
   SquareTerminal,
-  Trash2,
   User,
 } from "lucide-react"
 
@@ -45,11 +39,8 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
-  SidebarGroupAction,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -78,44 +69,39 @@ export const adminSidebarData = {
       isActive: true,
       items: [
         { title: "کلینیک ها", href: "/admin-dashboard/clinics" },
-        { title: "افزودن مرکز جدید", href: "#" },
-        { title: "کلاینت ها", href: "#" },
-        { title: "افزودن مدیر جدید", href: "#" },
+        { title: "افزودن مرکز جدید", href: "/admin-dashboard/clinics?new=1" },
+        { title: "کلاینت ها", href: "/admin-dashboard/clinics" },
+        { title: "افزودن مدیر جدید", href: "/admin-dashboard/clinics?new=1" },
       ],
     },
     {
       title: "پنل پیامکی",
       icon: MessageCircleCheck,
       items: [
-        { title: "داشبورد", href: "#" },
-        { title: "مدیریت قالب ها", href: "#" },
-        { title: "شارژ اعتبار", href: "#" },
-        { title: "خطوط اختصاصی", href: "#" },
+        { title: "داشبورد", href: "/admin-dashboard/smspanel" },
+        { title: "مدیریت قالب ها", href: "/admin-dashboard/smspanel" },
+        { title: "شارژ اعتبار", href: "/admin-dashboard/clinics" },
+        { title: "خطوط اختصاصی", href: "/admin-dashboard/smspanel" },
       ],
     },
     {
       title: "درگاه پرداخت",
       icon: CreditCard,
       items: [
-        { title: "تراکنش‌ها", href: "#" },
-        { title: "تسویه‌حساب", href: "#" },
-        { title: "گزارش مالی", href: "#" },
+        { title: "تراکنش‌ها", href: "/admin-dashboard/clinics" },
+        { title: "تسویه‌حساب", href: "/admin-dashboard/clinics" },
+        { title: "گزارش مالی", href: "/admin-dashboard/clinics" },
       ],
     },
     {
       title: "تنظیمات",
       icon: Settings2,
       items: [
-        { title: "عمومی", href: "#" },
-        { title: "تیم و دسترسی‌ها", href: "#" },
-        { title: "صورت‌حساب", href: "#" },
+        { title: "عمومی", href: "/admin-dashboard" },
+        { title: "تیم و دسترسی‌ها", href: "/admin-dashboard/clinics" },
+        { title: "صورت‌حساب", href: "/admin-dashboard/clinics" },
       ],
     },
-  ],
-  projects: [
-    { name: "مهندسی طراحی", icon: Frame },
-    { name: "فروش و بازاریابی", icon: PieChart },
-    { name: "سفر", icon: Map },
   ],
 }
 
@@ -140,11 +126,23 @@ function TeamSwitcher({ teams = adminSidebarData.teams }: { teams?: typeof admin
 }
 
 function NavDashboard({ dashboard = adminSidebarData.dashboard }: { dashboard?: typeof adminSidebarData.dashboard }) {
+  const pathname = usePathname()
+  const { isMobile, setOpenMobile } = useSidebar()
+
   return (
     <SidebarMenu>
       {dashboard.map((item) => (
         <SidebarMenuItem className="px-3" key={item.name}>
-          <SidebarMenuButton tooltip={item.name} render={<a href={item.href || "#"} />}>
+          <SidebarMenuButton
+            tooltip={item.name}
+            isActive={pathname === item.href}
+            render={
+              <Link
+                href={item.href || "#"}
+                onClick={() => isMobile && setOpenMobile(false)}
+              />
+            }
+          >
             {item.icon ? <item.icon className="size-4" /> : null}
             <span className="font-medium">{item.name}</span>
           </SidebarMenuButton>
@@ -155,6 +153,9 @@ function NavDashboard({ dashboard = adminSidebarData.dashboard }: { dashboard?: 
 }
 
 function NavMain({ items = adminSidebarData.navMain }: { items?: typeof adminSidebarData.navMain }) {
+  const pathname = usePathname()
+  const { isMobile, setOpenMobile } = useSidebar()
+
   return (
     <SidebarGroup>
       <SidebarMenu>
@@ -175,12 +176,19 @@ function NavMain({ items = adminSidebarData.navMain }: { items?: typeof adminSid
               <CollapsibleContent>
                 <SidebarMenuSub>
                   {item.items.map((subItem) => {
-                    const title = typeof subItem === "string" ? subItem : subItem.title
-                    const href = typeof subItem === "string" ? "#" : subItem.href
+                    const cleanHref = subItem.href.split("?")[0]
                     return (
-                      <SidebarMenuSubItem key={title}>
+                      <SidebarMenuSubItem key={subItem.title}>
                         <SidebarMenuSubButton
-                          render={<a href={href}>{title}</a>}
+                          isActive={pathname === cleanHref}
+                          render={
+                            <Link
+                              href={subItem.href}
+                              onClick={() => isMobile && setOpenMobile(false)}
+                            >
+                              {subItem.title}
+                            </Link>
+                          }
                         />
                       </SidebarMenuSubItem>
                     )
@@ -194,60 +202,6 @@ function NavMain({ items = adminSidebarData.navMain }: { items?: typeof adminSid
     </SidebarGroup>
   )
 }
-
-// function NavProjects({ projects = adminSidebarData.projects }: { projects?: typeof adminSidebarData.projects }) {
-//   const { isMobile } = useSidebar()
-
-//   return (
-//     <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-//       <SidebarGroupLabel>پروژه‌ها</SidebarGroupLabel>
-//       <SidebarGroupAction>
-//         <Plus className="size-4" /> <span className="sr-only">افزودن پروژه</span>
-//       </SidebarGroupAction>
-//       <SidebarMenu>
-//         {projects.map((item) => (
-//           <SidebarMenuItem key={item.name}>
-//             <SidebarMenuButton render={<a href="#" />}>
-//               <item.icon className="size-4" />
-//               <span>{item.name}</span>
-//             </SidebarMenuButton>
-//             <DropdownMenu>
-//               <DropdownMenuTrigger render={<SidebarMenuAction showOnHover />}>
-//                 <MoreHorizontal className="size-4" />
-//                 <span className="sr-only">بیشتر</span>
-//               </DropdownMenuTrigger>
-//               <DropdownMenuContent
-//                 className="w-48 rounded-lg"
-//                 side={isMobile ? "bottom" : "left"}
-//                 align={isMobile ? "end" : "start"}
-//               >
-//                 <DropdownMenuItem>
-//                   <Folder className="size-4 text-muted-foreground" />
-//                   <span>مشاهده پروژه</span>
-//                 </DropdownMenuItem>
-//                 <DropdownMenuItem>
-//                   <Forward className="size-4 text-muted-foreground" />
-//                   <span>اشتراک‌گذاری پروژه</span>
-//                 </DropdownMenuItem>
-//                 <DropdownMenuSeparator />
-//                 <DropdownMenuItem variant="destructive">
-//                   <Trash2 className="size-4" />
-//                   <span>حذف پروژه</span>
-//                 </DropdownMenuItem>
-//               </DropdownMenuContent>
-//             </DropdownMenu>
-//           </SidebarMenuItem>
-//         ))}
-//         <SidebarMenuItem>
-//           <SidebarMenuButton className="text-sidebar-foreground/70">
-//             <MoreHorizontal className="size-4 text-sidebar-foreground/70" />
-//             <span>بیشتر</span>
-//           </SidebarMenuButton>
-//         </SidebarMenuItem>
-//       </SidebarMenu>
-//     </SidebarGroup>
-//   )
-// }
 
 function NavUser({ user = adminSidebarData.user }: { user?: typeof adminSidebarData.user }) {
   const { isMobile } = useSidebar()
@@ -315,7 +269,6 @@ export function AdminSidebar({ sidebarData = adminSidebarData, ...props }: Admin
       <SidebarContent>
         <NavDashboard dashboard={sidebarData.dashboard} />
         <NavMain items={sidebarData.navMain} />
-        {/* <NavProjects projects={sidebarData.projects} /> */}
       </SidebarContent>
       <SidebarFooter>
         <NavUser user={sidebarData.user} />

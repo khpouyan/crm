@@ -1,13 +1,25 @@
-import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar"
-import { AdminSidebar } from "@/components/admin-dashboard/AdminSidebar"
-import { ModeToggle } from "@/components/mode-toggle"
+// app/admin-dashboard/(dashboard)/layout.tsx
+import { redirect } from "next/navigation";
+import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
+import { AdminSidebar } from "@/components/admin-dashboard/AdminSidebar";
+import { ModeToggle } from "@/components/mode-toggle";
+import { getCurrentSuperAdmin } from "@/lib/auth/admin-session";
 
-export default function AdminLayout({ children }: { children: React.ReactNode }) {
+export const dynamic = "force-dynamic";
+
+export default async function AdminLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const admin = await getCurrentSuperAdmin();
+  if (!admin) {
+    redirect("/admin-dashboard/login");
+  }
+
   return (
     <SidebarProvider>
-      {/* سایدبار سراسری ادمین */}
       <AdminSidebar />
-      {/* ناحیه محتوای متغیر صفحات */}
       <SidebarInset>
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
           <SidebarTrigger />
@@ -21,5 +33,5 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </div>
       </SidebarInset>
     </SidebarProvider>
-  )
+  );
 }

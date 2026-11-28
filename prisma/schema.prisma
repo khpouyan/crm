@@ -131,7 +131,7 @@ model SystemAdmin {
 // 2. ساختار کلینیک، اشتراک و پرسنل (Multi-tenant)
 // ==========================================
 model Clinic {
-  id        String @id @default(uuid())
+  id        String @id
   name      String
   subdomain String @unique
 
