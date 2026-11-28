@@ -76,7 +76,9 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
   const [selectedPlanId, setSelectedPlanId] = React.useState<string | null>(
     initialData?.activePlanId ?? null
   );
-  const [startDate, setStartDate] = React.useState<Date | null>(() => new Date());
+  const [startDate, setStartDate] = React.useState<Date | null>(() =>
+    initialData?.planStartedAt ? new Date(initialData.planStartedAt) : null
+  );
   const [endDate, setEndDate] = React.useState<Date | null>(() =>
     initialData?.planExpiresAt ? new Date(initialData.planExpiresAt) : null
   );
@@ -85,6 +87,27 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
       ? String(initialData.maxStaffOverride)
       : ""
   );
+
+  React.useEffect(() => {
+    setSelectedPlanId(initialData?.activePlanId ?? null);
+    setStartDate(
+      initialData?.planStartedAt ? new Date(initialData.planStartedAt) : null
+    );
+    setEndDate(
+      initialData?.planExpiresAt ? new Date(initialData.planExpiresAt) : null
+    );
+    setMaxStaffInput(
+      typeof initialData?.maxStaffOverride === "number"
+        ? String(initialData.maxStaffOverride)
+        : ""
+    );
+  }, [
+    initialData?.id,
+    initialData?.activePlanId,
+    initialData?.planStartedAt,
+    initialData?.planExpiresAt,
+    initialData?.maxStaffOverride,
+  ]);
 
   const [modules, setModules] = React.useState<ClinicModulesState>({
     ...DEFAULT_CLINIC_MODULES,

@@ -22,7 +22,7 @@ export default async function SingleClinicPage({ params }: PageProps) {
       where: { id: decodedId },
       include: {
         activePlan: {
-          select: { id: true, name: true, maxStaff: true },
+          select: { id: true, name: true, maxStaff: true, durationDays: true },
         },
         _count: {
           select: {
@@ -76,6 +76,16 @@ export default async function SingleClinicPage({ params }: PageProps) {
       )
     : 0;
 
+  const latestSub = clinic.subscriptions[0];
+  const derivedStartDate = latestSub?.startDate
+    ? latestSub.startDate
+    : clinic.planExpiresAt && clinic.activePlan?.durationDays
+    ? new Date(
+        new Date(clinic.planExpiresAt).getTime() -
+          clinic.activePlan.durationDays * 86400000
+      )
+    : clinic.createdAt;
+
   const cfg =
     clinic.fileCompletenessConfig &&
     typeof clinic.fileCompletenessConfig === "object"
@@ -112,13 +122,16 @@ export default async function SingleClinicPage({ params }: PageProps) {
           secondaryPhone: clinic.secondaryPhone || "",
           postalCode: clinic.postalCode || "",
           medicalCouncilCode: clinic.medicalCouncilCode || "",
-          province: clinic.province || "تهران",
-          city: clinic.city || "تهران",
+          province: clinic.province || "",
+          city: clinic.city || "",
           address: clinic.address || "",
           website: clinic.website || "",
           instagram: clinic.instagram || "",
           activePlanId: clinic.activePlanId,
           activePlanName: clinic.activePlan?.name || "",
+          planStartedAt: derivedStartDate
+            ? derivedStartDate.toISOString()
+            : null,
           planExpiresAt: clinic.planExpiresAt
             ? clinic.planExpiresAt.toISOString()
             : null,

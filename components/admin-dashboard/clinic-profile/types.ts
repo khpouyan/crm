@@ -73,6 +73,7 @@ export interface ClinicProfileData {
   logo?: string;
   activePlanId?: string | null;
   activePlanName?: string;
+  planStartedAt?: string | null;
   planExpiresAt?: string | null;
   daysRemaining?: number;
   smsBalance?: number;

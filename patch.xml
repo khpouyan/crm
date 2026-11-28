@@ -1,421 +1,312 @@
-<file path="components/admin-dashboard/clinic-profile/ClinicInfoTab.tsx"><![CDATA[
-// components/admin-dashboard/clinic-profile/ClinicInfoTab.tsx
-"use client";
+<file path="components/admin-dashboard/clinic-profile/types.ts"><![CDATA[
+// components/admin-dashboard/clinic-profile/types.ts
+export type ClinicModuleKey =
+  | "storage"
+  | "sms"
+  | "voiceAssistant"
+  | "socialAssistant"
+  | "dataExport"
+  | "commission"
+  | "callCenter"
+  | "smartFollowup";
 
-import * as React from "react";
-import { Building2, Share2, Save } from "lucide-react";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-  CardFooter,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import {
-  CitySelector,
-  type CitySelectorValue,
-} from "@/components/ui/city-selector";
-import { persianProvinces } from "@/lib/persian-provinces";
-import type { ClinicSocials } from "./types";
+export type ClinicModulesState = Record<ClinicModuleKey, boolean>;
 
-interface ClinicInfoTabProps {
-  clinicId?: string;
-  clinicName: string;
-  setClinicName: (v: string) => void;
-  managerName: string;
-  setManagerName: (v: string) => void;
-  registerPhone: string;
-  setRegisterPhone: (v: string) => void;
-  officePhone: string;
-  setOfficePhone: (v: string) => void;
-  secondaryPhone: string;
-  setSecondaryPhone: (v: string) => void;
-  medicalCouncilCode: string;
-  setMedicalCouncilCode: (v: string) => void;
-  province: string;
-  setProvince: (v: string) => void;
-  city: string;
-  setCity: (v: string) => void;
-  postalCode: string;
-  setPostalCode: (v: string) => void;
-  address: string;
-  setAddress: (v: string) => void;
-  website: string;
-  setWebsite: (v: string) => void;
-  socials: ClinicSocials;
-  setSocials: React.Dispatch<React.SetStateAction<ClinicSocials>>;
-  isSaving: boolean;
-  onSaveInfo: () => void;
+export interface AvailableSystemPlan {
+  id: string;
+  name: string;
+  description: string;
+  durationDays: number;
+  price: number;
+  maxStaff: number;
+  moduleKeys: string[];
+  moduleTitles: string[];
 }
 
-function resolveLocationValue(
-  provinceName: string,
-  cityName: string
-): CitySelectorValue {
-  const cleanProvince = provinceName.trim();
-  const cleanCity = cityName.trim();
-
-  if (!cleanProvince) {
-    return { province: null, city: null };
-  }
-
-  const matchedProvince =
-    persianProvinces.find(
-      (p) => p.name === cleanProvince || String(p.id) === cleanProvince
-    ) ?? null;
-
-  if (!matchedProvince || !cleanCity) {
-    return { province: matchedProvince, city: null };
-  }
-
-  const matchedCity =
-    matchedProvince.cities.find(
-      (c) => c.name === cleanCity || String(c.id) === cleanCity
-    ) ?? null;
-
-  return { province: matchedProvince, city: matchedCity };
+export interface ClinicTicketSummary {
+  id: string;
+  subject: string;
+  department: string;
+  status: string;
+  priority: string;
+  updatedAt: string;
 }
 
-export function ClinicInfoTab(props: ClinicInfoTabProps) {
-  const {
-    clinicId,
-    clinicName,
-    setClinicName,
-    managerName,
-    setManagerName,
-    registerPhone,
-    setRegisterPhone,
-    officePhone,
-    setOfficePhone,
-    secondaryPhone,
-    setSecondaryPhone,
-    medicalCouncilCode,
-    setMedicalCouncilCode,
-    province,
-    setProvince,
-    city,
-    setCity,
-    postalCode,
-    setPostalCode,
-    address,
-    setAddress,
-    website,
-    setWebsite,
-    socials,
-    setSocials,
-    isSaving,
-    onSaveInfo,
-  } = props;
+export interface ClinicSmsSummary {
+  id: string;
+  title: string;
+  mobileNumber: string;
+  partsCount: number;
+  status: string;
+  sentAt: string;
+}
 
-  const locationValue = React.useMemo(
-    () => resolveLocationValue(province, city),
-    [province, city]
-  );
+export interface ClinicSubscriptionSummary {
+  id: string;
+  planTitle: string;
+  paidAmount: number;
+  status: string;
+  endDate: string;
+}
 
-  function handleLocationChange(next: CitySelectorValue) {
-    setProvince(next.province?.name || "");
-    setCity(next.city?.name || "");
+export interface ClinicSocials {
+  instagram: { handle: string; phone: string };
+  telegram: { channel: string; phone: string };
+  bale: { channel: string; phone: string };
+  rubika: { channel: string; phone: string };
+  eitaa: { channel: string; phone: string };
+}
+
+export interface ClinicProfileData {
+  id: string;
+  name?: string;
+  managerName?: string;
+  registerPhone?: string;
+  officePhone?: string;
+  secondaryPhone?: string;
+  postalCode?: string;
+  medicalCouncilCode?: string;
+  province?: string;
+  city?: string;
+  address?: string;
+  website?: string;
+  instagram?: string;
+  logo?: string;
+  activePlanId?: string | null;
+  activePlanName?: string;
+  planStartedAt?: string | null;
+  planExpiresAt?: string | null;
+  daysRemaining?: number;
+  smsBalance?: number;
+  maxStaffOverride?: number | null;
+  effectiveMaxStaff?: number;
+  activeStaffCount?: number;
+  availablePlans?: AvailableSystemPlan[];
+  socials?: Partial<ClinicSocials>;
+  modules?: Partial<ClinicModulesState>;
+  tickets?: ClinicTicketSummary[];
+  smsLogs?: ClinicSmsSummary[];
+  subscriptions?: ClinicSubscriptionSummary[];
+}
+
+export interface ClinicProfileProps {
+  initialData?: ClinicProfileData;
+}
+
+export const DEFAULT_CLINIC_MODULES: ClinicModulesState = {
+  storage: true,
+  sms: true,
+  voiceAssistant: false,
+  socialAssistant: false,
+  dataExport: true,
+  commission: true,
+  callCenter: false,
+  smartFollowup: true,
+};
+]]></file>
+
+<file path="app/admin-dashboard/(dashboard)/clinics/[id]/page.tsx"><![CDATA[
+// app/admin-dashboard/(dashboard)/clinics/[id]/page.tsx
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/prisma";
+import { ensureDefaultPlatformModules } from "@/lib/clinic-permissions";
+import { ClinicProfile } from "@/components/admin-dashboard/ClinicProfile";
+import type { ClinicModulesState } from "@/components/admin-dashboard/clinic-profile/types";
+
+export const dynamic = "force-dynamic";
+
+interface PageProps {
+  params: Promise<{ id: string }>;
+}
+
+export default async function SingleClinicPage({ params }: PageProps) {
+  const { id } = await params;
+  const decodedId = decodeURIComponent(id);
+
+  await ensureDefaultPlatformModules();
+
+  const [clinic, availablePlans] = await Promise.all([
+    prisma.clinic.findUnique({
+      where: { id: decodedId },
+      include: {
+        activePlan: {
+          select: { id: true, name: true, maxStaff: true, durationDays: true },
+        },
+        _count: {
+          select: {
+            users: { where: { deletedAt: null, isActive: true } },
+          },
+        },
+        users: {
+          where: { isOwner: true, deletedAt: null },
+          include: { user: { select: { fullName: true, phone: true } } },
+          take: 1,
+        },
+        subscriptions: {
+          include: { plan: { select: { name: true } } },
+          orderBy: { startDate: "desc" },
+          take: 15,
+        },
+        supportTickets: {
+          orderBy: { updatedAt: "desc" },
+          take: 15,
+        },
+        smsLogs: {
+          orderBy: { sentAt: "desc" },
+          take: 20,
+        },
+      },
+    }),
+    prisma.plan.findMany({
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+      include: {
+        modules: {
+          include: {
+            module: { select: { key: true, title: true } },
+          },
+        },
+      },
+    }),
+  ]);
+
+  if (!clinic) {
+    notFound();
   }
+
+  const owner = clinic.users[0];
+  const nowMs = Date.now();
+  const daysRemaining = clinic.planExpiresAt
+    ? Math.max(
+        0,
+        Math.ceil(
+          (new Date(clinic.planExpiresAt).getTime() - nowMs) / 86400000
+        )
+      )
+    : 0;
+
+  const latestSub = clinic.subscriptions[0];
+  const derivedStartDate = latestSub?.startDate
+    ? latestSub.startDate
+    : clinic.planExpiresAt && clinic.activePlan?.durationDays
+    ? new Date(
+        new Date(clinic.planExpiresAt).getTime() -
+          clinic.activePlan.durationDays * 86400000
+      )
+    : clinic.createdAt;
+
+  const cfg =
+    clinic.fileCompletenessConfig &&
+    typeof clinic.fileCompletenessConfig === "object"
+      ? (clinic.fileCompletenessConfig as Record<string, unknown>)
+      : {};
+
+  const savedSocials =
+    cfg.adminSocialChannels && typeof cfg.adminSocialChannels === "object"
+      ? (cfg.adminSocialChannels as Record<
+          string,
+          { handle?: string; channel?: string; phone?: string }
+        >)
+      : {};
+
+  const savedModules =
+    cfg.activeModules && typeof cfg.activeModules === "object"
+      ? (cfg.activeModules as Partial<ClinicModulesState>)
+      : undefined;
+
+  const effectiveMaxStaff =
+    typeof clinic.maxStaffOverride === "number"
+      ? clinic.maxStaffOverride
+      : clinic.activePlan?.maxStaff ?? 5;
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="lg:col-span-2 border-border/60 shadow-xs">
-          <CardHeader className="pb-3 border-b border-border/40">
-            <CardTitle className="text-base font-semibold flex items-center gap-2">
-              <Building2 className="h-4 w-4 text-primary" />
-              مشخصات پایه و موقعیت مکانی
-            </CardTitle>
-            <CardDescription className="text-xs">
-              اطلاعات رسمی، تماس و لوکیشن مرکز درمانی
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4 pt-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  نام کلینیک / مرکز درمانی
-                </label>
-                <Input
-                  value={clinicName}
-                  onChange={(e) => setClinicName(e.target.value)}
-                  className="text-xs bg-muted/30"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  نام و نام خانوادگی مدیر
-                </label>
-                <Input
-                  value={managerName}
-                  onChange={(e) => setManagerName(e.target.value)}
-                  className="text-xs bg-muted/30"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  شماره تماس ثبت‌نام (مدیر)
-                </label>
-                <Input
-                  value={registerPhone}
-                  onChange={(e) => setRegisterPhone(e.target.value)}
-                  dir="ltr"
-                  className="text-xs font-mono bg-muted/30"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  شماره تماس ثابت مطب / کلینیک
-                </label>
-                <Input
-                  value={officePhone}
-                  onChange={(e) => setOfficePhone(e.target.value)}
-                  dir="ltr"
-                  className="text-xs font-mono bg-muted/30"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  شماره تماس دوم
-                </label>
-                <Input
-                  value={secondaryPhone}
-                  onChange={(e) => setSecondaryPhone(e.target.value)}
-                  dir="ltr"
-                  className="text-xs font-mono bg-muted/30"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  کد نظام پزشکی / پروانه
-                </label>
-                <Input
-                  value={medicalCouncilCode}
-                  onChange={(e) => setMedicalCouncilCode(e.target.value)}
-                  dir="ltr"
-                  className="text-xs font-mono bg-muted/30"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 items-end">
-              <div className="sm:col-span-2">
-                <CitySelector
-                  value={locationValue}
-                  onValueChange={handleLocationChange}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  کد پستی
-                </label>
-                <Input
-                  value={postalCode}
-                  onChange={(e) => setPostalCode(e.target.value)}
-                  dir="ltr"
-                  placeholder="کد پستی"
-                  className="h-9 text-xs font-mono bg-muted/30"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5 pt-2">
-              <label className="text-xs font-medium text-foreground">
-                نشانی دقیق پستی
-              </label>
-              <Input
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                className="text-xs bg-muted/30"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">
-                آدرس وب‌سایت رسمی
-              </label>
-              <Input
-                value={website}
-                onChange={(e) => setWebsite(e.target.value)}
-                dir="ltr"
-                className="text-xs font-mono bg-muted/30"
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <div>
-            <CardHeader className="pb-3 border-b border-border/40">
-              <CardTitle className="text-base font-semibold">
-                لوگو و نشان تجاری
-              </CardTitle>
-              <CardDescription className="text-xs">
-                درج در سربرگ نسخ و پیامک‌ها
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col items-center justify-center p-6 space-y-4">
-              <div className="h-32 w-32 rounded-2xl border-2 border-dashed border-border flex items-center justify-center bg-muted/20">
-                <Building2 className="h-10 w-10 text-muted-foreground" />
-              </div>
-              <Button variant="outline" size="sm" className="text-xs">
-                انتخاب تصویر جدید
-              </Button>
-            </CardContent>
-          </div>
-          <CardFooter className="border-t border-border/40 p-4 bg-muted/20 text-xs text-muted-foreground flex justify-between">
-            <span>شناسه کلینیک:</span>
-            <span className="font-mono text-xs">{clinicId}</span>
-          </CardFooter>
-        </Card>
-      </div>
-
-      <Card className="border-border/60 shadow-xs">
-        <CardHeader className="pb-3 border-b border-border/40">
-          <CardTitle className="text-base font-semibold flex items-center gap-2">
-            <Share2 className="h-4 w-4 text-primary" />
-            شبکه‌های اجتماعی و کانال‌های اطلاع‌رسانی
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4 pt-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-3.5 rounded-lg border border-border/60 bg-muted/20 space-y-2">
-              <div className="font-semibold text-xs text-pink-600">
-                اینستاگرام
-              </div>
-              <Input
-                value={socials.instagram.handle}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    instagram: { ...socials.instagram, handle: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="@username"
-              />
-              <Input
-                value={socials.instagram.phone}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    instagram: { ...socials.instagram, phone: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="0912..."
-              />
-            </div>
-
-            <div className="p-3.5 rounded-lg border border-border/60 bg-muted/20 space-y-2">
-              <div className="font-semibold text-xs text-sky-600">
-                کانال تلگرام
-              </div>
-              <Input
-                value={socials.telegram.channel}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    telegram: { ...socials.telegram, channel: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="@channel"
-              />
-              <Input
-                value={socials.telegram.phone}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    telegram: { ...socials.telegram, phone: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="0912..."
-              />
-            </div>
-
-            <div className="p-3.5 rounded-lg border border-border/60 bg-muted/20 space-y-2">
-              <div className="font-semibold text-xs text-emerald-600">
-                پیام‌رسان بله
-              </div>
-              <Input
-                value={socials.bale.channel}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    bale: { ...socials.bale, channel: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="ble.ir/channel"
-              />
-              <Input
-                value={socials.bale.phone}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    bale: { ...socials.bale, phone: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="0912..."
-              />
-            </div>
-
-            <div className="p-3.5 rounded-lg border border-border/60 bg-muted/20 space-y-2">
-              <div className="font-semibold text-xs text-purple-600">
-                کانال روبیکا
-              </div>
-              <Input
-                value={socials.rubika.channel}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    rubika: { ...socials.rubika, channel: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="rubika.ir/channel"
-              />
-              <Input
-                value={socials.rubika.phone}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    rubika: { ...socials.rubika, phone: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="0912..."
-              />
-            </div>
-          </div>
-        </CardContent>
-        <CardFooter className="border-t border-border/40 pt-4 flex justify-end">
-          <Button
-            type="button"
-            size="sm"
-            disabled={isSaving}
-            onClick={onSaveInfo}
-            className="gap-1.5 text-xs"
-          >
-            <Save className="h-3.5 w-3.5" />
-            {isSaving ? "در حال ذخیره اطلاعات..." : "ذخیره اطلاعات کلینیک"}
-          </Button>
-        </CardFooter>
-      </Card>
+    <div className="flex flex-1 flex-col" dir="rtl">
+      <ClinicProfile
+        initialData={{
+          id: clinic.id,
+          name: clinic.name,
+          managerName: owner?.user?.fullName || "مدیر مرکز",
+          registerPhone: owner?.user?.phone || "",
+          officePhone: clinic.landlinePhone || "",
+          secondaryPhone: clinic.secondaryPhone || "",
+          postalCode: clinic.postalCode || "",
+          medicalCouncilCode: clinic.medicalCouncilCode || "",
+          province: clinic.province || "",
+          city: clinic.city || "",
+          address: clinic.address || "",
+          website: clinic.website || "",
+          instagram: clinic.instagram || "",
+          activePlanId: clinic.activePlanId,
+          activePlanName: clinic.activePlan?.name || "",
+          planStartedAt: derivedStartDate
+            ? derivedStartDate.toISOString()
+            : null,
+          planExpiresAt: clinic.planExpiresAt
+            ? clinic.planExpiresAt.toISOString()
+            : null,
+          daysRemaining,
+          smsBalance: clinic.smsBalance,
+          maxStaffOverride: clinic.maxStaffOverride,
+          effectiveMaxStaff,
+          activeStaffCount: clinic._count.users,
+          availablePlans: availablePlans.map((p) => ({
+            id: p.id,
+            name: p.name,
+            description: p.description || "",
+            durationDays: p.durationDays,
+            price: p.price,
+            maxStaff: p.maxStaff,
+            moduleKeys: p.modules.map((m) => m.module.key),
+            moduleTitles: p.modules.map((m) => m.module.title),
+          })),
+          modules: savedModules,
+          socials: {
+            instagram: {
+              handle:
+                savedSocials.instagram?.handle || clinic.instagram || "",
+              phone: savedSocials.instagram?.phone || "",
+            },
+            telegram: {
+              channel: savedSocials.telegram?.channel || "",
+              phone: savedSocials.telegram?.phone || "",
+            },
+            bale: {
+              channel: savedSocials.bale?.channel || "",
+              phone: savedSocials.bale?.phone || "",
+            },
+            rubika: {
+              channel: savedSocials.rubika?.channel || "",
+              phone: savedSocials.rubika?.phone || "",
+            },
+            eitaa: {
+              channel: savedSocials.eitaa?.channel || "",
+              phone: savedSocials.eitaa?.phone || "",
+            },
+          },
+          tickets: clinic.supportTickets.map((t) => ({
+            id: t.id,
+            subject: t.subject,
+            department: t.department,
+            status: t.status,
+            priority: t.priority,
+            updatedAt: t.updatedAt.toISOString(),
+          })),
+          smsLogs: clinic.smsLogs.map((l) => ({
+            id: l.id,
+            title: l.title || "پیامک",
+            mobileNumber: l.mobileNumber,
+            partsCount: l.partsCount,
+            status: l.status,
+            sentAt: l.sentAt.toISOString(),
+          })),
+          subscriptions: clinic.subscriptions.map((s) => ({
+            id: s.id,
+            planTitle: s.plan?.name || clinic.activePlan?.name || "اشتراک",
+            paidAmount: s.paidAmount,
+            status: s.status,
+            endDate: s.endDate.toISOString(),
+          })),
+        }}
+      />
     </div>
   );
 }
@@ -500,7 +391,9 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
   const [selectedPlanId, setSelectedPlanId] = React.useState<string | null>(
     initialData?.activePlanId ?? null
   );
-  const [startDate, setStartDate] = React.useState<Date | null>(() => new Date());
+  const [startDate, setStartDate] = React.useState<Date | null>(() =>
+    initialData?.planStartedAt ? new Date(initialData.planStartedAt) : null
+  );
   const [endDate, setEndDate] = React.useState<Date | null>(() =>
     initialData?.planExpiresAt ? new Date(initialData.planExpiresAt) : null
   );
@@ -509,6 +402,27 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
       ? String(initialData.maxStaffOverride)
       : ""
   );
+
+  React.useEffect(() => {
+    setSelectedPlanId(initialData?.activePlanId ?? null);
+    setStartDate(
+      initialData?.planStartedAt ? new Date(initialData.planStartedAt) : null
+    );
+    setEndDate(
+      initialData?.planExpiresAt ? new Date(initialData.planExpiresAt) : null
+    );
+    setMaxStaffInput(
+      typeof initialData?.maxStaffOverride === "number"
+        ? String(initialData.maxStaffOverride)
+        : ""
+    );
+  }, [
+    initialData?.id,
+    initialData?.activePlanId,
+    initialData?.planStartedAt,
+    initialData?.planExpiresAt,
+    initialData?.maxStaffOverride,
+  ]);
 
   const [modules, setModules] = React.useState<ClinicModulesState>({
     ...DEFAULT_CLINIC_MODULES,
