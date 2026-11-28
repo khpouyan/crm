@@ -1,6 +1,4 @@
 // components/admin-dashboard/clinic-profile/types.ts
-import type { PlanTier } from "@prisma/client";
-
 export type ClinicModuleKey =
   | "storage"
   | "sms"
@@ -16,7 +14,6 @@ export type ClinicModulesState = Record<ClinicModuleKey, boolean>;
 export interface CustomClinicPlanConfig {
   id: string;
   name: string;
-  tier: PlanTier;
   days: number;
   price: number;
   defaultModules: ClinicModulesState;
@@ -71,12 +68,13 @@ export interface ClinicProfileData {
   website?: string;
   instagram?: string;
   logo?: string;
-  currentPlan?: PlanTier;
+  activePlanId?: string | null;
+  activePlanName?: string;
   daysRemaining?: number;
   smsBalance?: number;
   socials?: Partial<ClinicSocials>;
   modules?: Partial<ClinicModulesState>;
-  planDefaultModules?: Partial<Record<PlanTier, Partial<ClinicModulesState>>>;
+  planDefaultModules?: Record<string, Partial<ClinicModulesState>>;
   customPlans?: CustomClinicPlanConfig[];
   tickets?: ClinicTicketSummary[];
   smsLogs?: ClinicSmsSummary[];

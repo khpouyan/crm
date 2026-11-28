@@ -12,7 +12,6 @@ import {
   Layers,
   Puzzle,
 } from "lucide-react";
-import type { PlanTier } from "@prisma/client";
 import { toastManager } from "@/components/ui/toast";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
@@ -70,9 +69,6 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
   const [address, setAddress] = React.useState(initialData?.address || "");
   const [website, setWebsite] = React.useState(initialData?.website || "");
 
-  const [currentPlan, setCurrentPlan] = React.useState<PlanTier>(
-    initialData?.currentPlan || "FREE"
-  );
   const [addDays, setAddDays] = React.useState("30");
   const [addSmsCount, setAddSmsCount] = React.useState("0");
 
@@ -82,7 +78,7 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
   });
 
   const [planDefaultModules, setPlanDefaultModules] = React.useState<
-    Partial<Record<PlanTier, Partial<ClinicModulesState>>>
+    Record<string, Partial<ClinicModulesState>>
   >(initialData?.planDefaultModules || {});
 
   const [customPlans, setCustomPlans] = React.useState<CustomClinicPlanConfig[]>(
@@ -157,7 +153,7 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
     try {
       const res = await saveClinicPlanAction({
         clinicId: initialData.id,
-        currentPlan,
+        activePlanId: initialData.activePlanId,
         addDays: Number(addDays) || 0,
         addSmsCount: Number(addSmsCount) || 0,
         customPlans,
@@ -176,7 +172,7 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
       toastManager.add({
         type: "success",
         title: "تغییرات پلن‌ها ذخیره شد",
-        description: "پلن فعال، روزها، شارژ پیامکی و تنظیمات پلن‌ها ثبت شد.",
+        description: "روزها، شارژ پیامکی و تنظیمات پلن‌ها ثبت شد.",
       });
       setAddSmsCount("0");
       router.refresh();
@@ -309,8 +305,7 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
 
         <TabsContent value="plans">
           <ClinicPlansTab
-            currentPlan={currentPlan}
-            setCurrentPlan={setCurrentPlan}
+            activePlanName={initialData?.activePlanName || ""}
             daysRemaining={initialData?.daysRemaining ?? 0}
             smsBalance={initialData?.smsBalance ?? 0}
             addDays={addDays}

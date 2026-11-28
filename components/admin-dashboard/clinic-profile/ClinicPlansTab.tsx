@@ -3,7 +3,6 @@
 
 import * as React from "react";
 import { Sparkles, Plus, Save, Trash2, Check } from "lucide-react";
-import type { PlanTier } from "@prisma/client";
 import {
   Card,
   CardHeader,
@@ -34,15 +33,8 @@ const MODULE_LABELS: { key: ClinicModuleKey; label: string }[] = [
   { key: "smartFollowup", label: "پیگیری هوشمند درمان" },
 ];
 
-const DEFAULT_TIERS: { tier: PlanTier; title: string }[] = [
-  { tier: "FREE", title: "پلن رایگان" },
-  { tier: "OFFICE", title: "پلن مطب" },
-  { tier: "CLINIC", title: "پلن کلینیک" },
-];
-
 interface ClinicPlansTabProps {
-  currentPlan: PlanTier;
-  setCurrentPlan: (plan: PlanTier) => void;
+  activePlanName: string;
   daysRemaining: number;
   smsBalance: number;
   addDays: string;
@@ -51,9 +43,9 @@ interface ClinicPlansTabProps {
   setAddSmsCount: (v: string) => void;
   customPlans: CustomClinicPlanConfig[];
   setCustomPlans: React.Dispatch<React.SetStateAction<CustomClinicPlanConfig[]>>;
-  planDefaultModules: Partial<Record<PlanTier, Partial<ClinicModulesState>>>;
+  planDefaultModules: Record<string, Partial<ClinicModulesState>>;
   setPlanDefaultModules: React.Dispatch<
-    React.SetStateAction<Partial<Record<PlanTier, Partial<ClinicModulesState>>>>
+    React.SetStateAction<Record<string, Partial<ClinicModulesState>>>
   >;
   onApplyDefaultModulesToClinic: (mods: ClinicModulesState) => void;
   isSaving: boolean;
@@ -61,8 +53,7 @@ interface ClinicPlansTabProps {
 }
 
 export function ClinicPlansTab({
-  currentPlan,
-  setCurrentPlan,
+  activePlanName,
   daysRemaining,
   smsBalance,
   addDays,
@@ -77,28 +68,26 @@ export function ClinicPlansTab({
   isSaving,
   onSavePlan,
 }: ClinicPlansTabProps) {
-  const [selectedDefaultTier, setSelectedDefaultTier] =
-    React.useState<PlanTier>(currentPlan);
+  const [selectedPresetKey, setSelectedPresetKey] = React.useState("standard");
 
   const [newPlanName, setNewPlanName] = React.useState("");
-  const [newPlanTier, setNewPlanTier] = React.useState<PlanTier>("CLINIC");
   const [newPlanDays, setNewPlanDays] = React.useState("30");
   const [newPlanPrice, setNewPlanPrice] = React.useState("0");
   const [newPlanModules, setNewPlanModules] = React.useState<ClinicModulesState>(
     { ...DEFAULT_CLINIC_MODULES }
   );
 
-  const activeTierModules: ClinicModulesState = {
+  const activePresetModules: ClinicModulesState = {
     ...DEFAULT_CLINIC_MODULES,
-    ...(planDefaultModules[selectedDefaultTier] || {}),
+    ...(planDefaultModules[selectedPresetKey] || {}),
   };
 
-  function toggleDefaultTierModule(key: ClinicModuleKey) {
-    const nextValue = !activeTierModules[key];
+  function togglePresetModule(key: ClinicModuleKey) {
+    const nextValue = !activePresetModules[key];
     setPlanDefaultModules((prev) => ({
       ...prev,
-      [selectedDefaultTier]: {
-        ...(prev[selectedDefaultTier] || {}),
+      [selectedPresetKey]: {
+        ...(prev[selectedPresetKey] || {}),
         [key]: nextValue,
       },
     }));
@@ -119,9 +108,8 @@ export function ClinicPlansTab({
     const price = Math.max(0, Number(newPlanPrice) || 0);
 
     const created: CustomClinicPlanConfig = {
-      id: `custom-${Date.now()}`,
+      id: `plan-${Date.now()}`,
       name: cleanName,
-      tier: newPlanTier,
       days,
       price,
       defaultModules: { ...newPlanModules },
@@ -139,7 +127,6 @@ export function ClinicPlansTab({
   }
 
   function handleSelectCustomPlan(plan: CustomClinicPlanConfig) {
-    setCurrentPlan(plan.tier);
     setAddDays(String(plan.days));
     onApplyDefaultModulesToClinic(plan.defaultModules);
   }
@@ -154,15 +141,15 @@ export function ClinicPlansTab({
               اشتراک فعال، تمدید روز و شارژ پیامکی مرکز
             </CardTitle>
             <CardDescription className="text-xs">
-              تغییر پلن فعال کلینیک، افزودن روز اشتراک و افزایش موجودی پیامک
+              افزودن روز اشتراک و افزایش موجودی پیامک این مرکز
             </CardDescription>
           </div>
           <Badge className="bg-primary text-primary-foreground text-xs px-3 py-1">
-            {currentPlan}
+            {activePlanName || "بدون پلن فعال"}
           </Badge>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
             <div className="p-3 rounded-lg bg-background border border-border/60">
               <div className="text-xs text-muted-foreground">
                 روزهای فعال باقیمانده
@@ -204,39 +191,6 @@ export function ClinicPlansTab({
                 </span>
               </div>
             </div>
-
-            <div className="p-3 rounded-lg bg-background border border-border/60 flex flex-col justify-between">
-              <div className="text-xs text-muted-foreground">پلن فعال مرکز</div>
-              <div className="flex gap-1.5 mt-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={currentPlan === "CLINIC" ? "default" : "outline"}
-                  className="text-xs flex-1 h-8"
-                  onClick={() => setCurrentPlan("CLINIC")}
-                >
-                  کلینیک
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={currentPlan === "OFFICE" ? "default" : "outline"}
-                  className="text-xs flex-1 h-8"
-                  onClick={() => setCurrentPlan("OFFICE")}
-                >
-                  مطب
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={currentPlan === "FREE" ? "default" : "outline"}
-                  className="text-xs flex-1 h-8"
-                  onClick={() => setCurrentPlan("FREE")}
-                >
-                  رایگان
-                </Button>
-              </div>
-            </div>
           </div>
         </CardContent>
       </Card>
@@ -252,33 +206,14 @@ export function ClinicPlansTab({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 pt-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">نام پلن *</label>
-                <Input
-                  value={newPlanName}
-                  onChange={(e) => setNewPlanName(e.target.value)}
-                  placeholder="مثلاً: کلینیک ویژه ۶ ماهه"
-                  className="text-xs"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">سطح پایه پلن</label>
-                <div className="flex gap-1.5">
-                  {DEFAULT_TIERS.map((t) => (
-                    <Button
-                      key={t.tier}
-                      type="button"
-                      size="sm"
-                      variant={newPlanTier === t.tier ? "default" : "outline"}
-                      className="text-xs flex-1 h-9"
-                      onClick={() => setNewPlanTier(t.tier)}
-                    >
-                      {t.tier}
-                    </Button>
-                  ))}
-                </div>
-              </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium">نام پلن *</label>
+              <Input
+                value={newPlanName}
+                onChange={(e) => setNewPlanName(e.target.value)}
+                placeholder="مثلاً: کلینیک ویژه ۶ ماهه"
+                className="text-xs"
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -342,22 +277,26 @@ export function ClinicPlansTab({
         <Card className="border-border/60 shadow-xs">
           <CardHeader className="pb-3 border-b border-border/40">
             <CardTitle className="text-base font-semibold">
-              تعیین ماژول‌های دیفالت برای پلن‌های پیش‌فرض
+              تعیین ماژول‌های دیفالت برای قالب‌های پیش‌فرض
             </CardTitle>
             <CardDescription className="text-xs">
-              پلن پیش‌فرض را انتخاب کنید و ماژول‌های فعال دیفالت آن را بچینید
+              قالب موردنظر را انتخاب کنید و ماژول‌های فعال دیفالت آن را بچینید
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 pt-4">
             <div className="flex gap-2">
-              {DEFAULT_TIERS.map((item) => (
+              {[
+                { key: "starter", title: "پایه" },
+                { key: "standard", title: "استاندارد" },
+                { key: "pro", title: "حرفه‌ای" },
+              ].map((item) => (
                 <Button
-                  key={item.tier}
+                  key={item.key}
                   type="button"
                   size="sm"
-                  variant={selectedDefaultTier === item.tier ? "default" : "outline"}
+                  variant={selectedPresetKey === item.key ? "default" : "outline"}
                   className="text-xs flex-1"
-                  onClick={() => setSelectedDefaultTier(item.tier)}
+                  onClick={() => setSelectedPresetKey(item.key)}
                 >
                   {item.title}
                 </Button>
@@ -371,8 +310,8 @@ export function ClinicPlansTab({
                   className="flex items-center gap-2 text-xs cursor-pointer select-none"
                 >
                   <Checkbox
-                    checked={activeTierModules[mod.key]}
-                    onCheckedChange={() => toggleDefaultTierModule(mod.key)}
+                    checked={activePresetModules[mod.key]}
+                    onCheckedChange={() => togglePresetModule(mod.key)}
                   />
                   <span>{mod.label}</span>
                 </label>
@@ -385,7 +324,7 @@ export function ClinicPlansTab({
                 variant="outline"
                 size="sm"
                 className="text-xs gap-1.5"
-                onClick={() => onApplyDefaultModulesToClinic(activeTierModules)}
+                onClick={() => onApplyDefaultModulesToClinic(activePresetModules)}
               >
                 <Check className="h-3.5 w-3.5" />
                 اعمال این ماژول‌ها روی کلینیک فعلی
@@ -413,12 +352,7 @@ export function ClinicPlansTab({
                   className="rounded-xl border border-border/60 bg-muted/20 p-4 flex flex-col justify-between gap-3"
                 >
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-sm">{plan.name}</span>
-                      <Badge variant="outline" className="text-[11px]">
-                        {plan.tier}
-                      </Badge>
-                    </div>
+                    <div className="font-bold text-sm">{plan.name}</div>
                     <div className="text-xs text-muted-foreground">
                       مدت: {plan.days.toLocaleString("fa-IR")} روز • قیمت:{" "}
                       {plan.price.toLocaleString("fa-IR")} تومان

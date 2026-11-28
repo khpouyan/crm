@@ -20,13 +20,16 @@ export default async function SingleClinicPage({ params }: PageProps) {
   const clinic = await prisma.clinic.findUnique({
     where: { id: decodedId },
     include: {
+      activePlan: {
+        select: { id: true, name: true },
+      },
       users: {
         where: { isOwner: true, deletedAt: null },
         include: { user: { select: { fullName: true, phone: true } } },
         take: 1,
       },
       subscriptions: {
-        include: { plan: { select: { title: true } } },
+        include: { plan: { select: { name: true } } },
         orderBy: { startDate: "desc" },
         take: 15,
       },
@@ -103,7 +106,6 @@ export default async function SingleClinicPage({ params }: PageProps) {
           address: clinic.address || "",
           website: clinic.website || "",
           instagram: clinic.instagram || "",
-          currentPlan: clinic.currentPlan,
           daysRemaining,
           smsBalance: clinic.smsBalance,
           modules: savedModules,
@@ -150,7 +152,7 @@ export default async function SingleClinicPage({ params }: PageProps) {
           })),
           subscriptions: clinic.subscriptions.map((s) => ({
             id: s.id,
-            planTitle: s.plan?.title || clinic.currentPlan,
+            planTitle: s.plan?.name || clinic.activePlan?.name || "اشتراک",
             paidAmount: s.paidAmount,
             status: s.status,
             endDate: s.endDate.toISOString(),

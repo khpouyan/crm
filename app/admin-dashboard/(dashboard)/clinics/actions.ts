@@ -4,7 +4,6 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { cookies } from "next/headers";
-import type { PlanTier } from "@prisma/client";
 import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile";
 import type {
   ClinicModulesState,
@@ -61,7 +60,9 @@ async function generateNextClinicId(
   return `CLN-${maxNum + 1}`;
 }
 
-async function getClinicConfigObject(clinicId: string): Promise<Record<string, unknown>> {
+async function getClinicConfigObject(
+  clinicId: string
+): Promise<Record<string, unknown>> {
   const clinic = await prisma.clinic.findUnique({
     where: { id: clinicId },
     select: { fileCompletenessConfig: true },
@@ -82,7 +83,7 @@ export async function createClinicByAdminAction(input: {
   ownerPhone: string;
   province?: string;
   city?: string;
-  plan: PlanTier;
+  planId?: string | null;
   durationDays?: number;
   initialSmsBalance?: number;
 }) {
@@ -138,7 +139,7 @@ export async function createClinicByAdminAction(input: {
           subdomain,
           province: input.province?.trim() || null,
           city: input.city?.trim() || null,
-          currentPlan: input.plan,
+          activePlanId: input.planId || null,
           planExpiresAt: expiresAt,
           smsBalance,
         },
@@ -236,7 +237,9 @@ export async function saveClinicInfoAction(input: {
             input.province !== undefined ? input.province || null : clinic.province,
           city: input.city !== undefined ? input.city || null : clinic.city,
           address:
-            input.address !== undefined ? input.address?.trim() || null : clinic.address,
+            input.address !== undefined
+              ? input.address?.trim() || null
+              : clinic.address,
           website:
             input.website !== undefined
               ? input.website?.trim() || null
@@ -272,11 +275,11 @@ export async function saveClinicInfoAction(input: {
 
 export async function saveClinicPlanAction(input: {
   clinicId: string;
-  currentPlan: PlanTier;
+  activePlanId?: string | null;
   addDays?: number;
   addSmsCount?: number;
   customPlans?: CustomClinicPlanConfig[];
-  planDefaultModules?: Partial<Record<PlanTier, Partial<ClinicModulesState>>>;
+  planDefaultModules?: Record<string, Partial<ClinicModulesState>>;
 }) {
   try {
     await requireSuperAdmin();
@@ -312,7 +315,10 @@ export async function saveClinicPlanAction(input: {
     await prisma.clinic.update({
       where: { id: clinic.id },
       data: {
-        currentPlan: input.currentPlan,
+        activePlanId:
+          input.activePlanId !== undefined
+            ? input.activePlanId || null
+            : clinic.activePlanId,
         planExpiresAt: nextExpiresAt,
         smsBalance: nextSmsBalance,
         fileCompletenessConfig: nextConfig as never,
