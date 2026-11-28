@@ -1,135 +1,1358 @@
-<file path="components/admin-dashboard/clinic-profile/types.ts"><![CDATA[
-// components/admin-dashboard/clinic-profile/types.ts
-import type { PlanTier } from "@prisma/client";
-
-export type ClinicModuleKey =
-  | "storage"
-  | "sms"
-  | "voiceAssistant"
-  | "socialAssistant"
-  | "dataExport"
-  | "commission"
-  | "callCenter"
-  | "smartFollowup";
-
-export type ClinicModulesState = Record<ClinicModuleKey, boolean>;
-
-export interface CustomClinicPlanConfig {
-  id: string;
-  name: string;
-  tier: PlanTier;
-  days: number;
-  price: number;
-  defaultModules: ClinicModulesState;
+<file path="prisma/schema.prisma"><![CDATA[
+// prisma/schema.prisma
+generator client {
+  provider = "prisma-client-js"
 }
 
-export interface ClinicTicketSummary {
-  id: string;
-  subject: string;
-  department: string;
-  status: string;
-  priority: string;
-  updatedAt: string;
+datasource db {
+  provider = "postgresql"
 }
 
-export interface ClinicSmsSummary {
-  id: string;
-  title: string;
-  mobileNumber: string;
-  partsCount: number;
-  status: string;
-  sentAt: string;
+// ==========================================
+// ENUMS (مقادیر استاندارد سیستمی)
+// ==========================================
+enum TicketStatus {
+  OPEN
+  PENDING_ADMIN
+  ANSWERED
+  CLOSED
 }
 
-export interface ClinicSubscriptionSummary {
-  id: string;
-  planTitle: string;
-  paidAmount: number;
-  status: string;
-  endDate: string;
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
 }
 
-export interface ClinicSocials {
-  instagram: { handle: string; phone: string };
-  telegram: { channel: string; phone: string };
-  bale: { channel: string; phone: string };
-  rubika: { channel: string; phone: string };
-  eitaa: { channel: string; phone: string };
+enum ClinicSpaceType {
+  ROOM       // اتاق کلینیک
+  MULTI_UNIT // فضای چندیونیتی / چندتخته
+  HOSPITAL   // بیمارستان / اتاق عمل / آنکال
 }
 
-export interface ClinicProfileData {
-  id: string;
-  name?: string;
-  managerName?: string;
-  registerPhone?: string;
-  officePhone?: string;
-  secondaryPhone?: string;
-  postalCode?: string;
-  medicalCouncilCode?: string;
-  province?: string;
-  city?: string;
-  address?: string;
-  website?: string;
-  instagram?: string;
-  logo?: string;
-  currentPlan?: PlanTier;
-  daysRemaining?: number;
-  smsBalance?: number;
-  socials?: Partial<ClinicSocials>;
-  modules?: Partial<ClinicModulesState>;
-  planDefaultModules?: Partial<Record<PlanTier, Partial<ClinicModulesState>>>;
-  customPlans?: CustomClinicPlanConfig[];
-  tickets?: ClinicTicketSummary[];
-  smsLogs?: ClinicSmsSummary[];
-  subscriptions?: ClinicSubscriptionSummary[];
+enum ServiceTimingMode {
+  SINGLE_STAGE // تک‌مرحله‌ای عادی
+  SPLIT_STAGE  // چندمرحله‌ای با تایم آزاد میانی
 }
 
-export interface ClinicProfileProps {
-  initialData?: ClinicProfileData;
+enum StaffScheduleStatus {
+  IN_CLINIC      // حضور عادی در کلینیک / مطب برای نوبت‌دهی
+  ON_CALL        // آنکال بیمارستان
+  RESIDENT       // مقیم بیمارستان/مرکز
+  HOSPITAL_SHIFT // شیفت بیمارستان
+  DAY_OFF        // مرخصی / عدم حضور
 }
 
-export const DEFAULT_CLINIC_MODULES: ClinicModulesState = {
-  storage: true,
-  sms: true,
-  voiceAssistant: false,
-  socialAssistant: false,
-  dataExport: true,
-  commission: true,
-  callCenter: false,
-  smartFollowup: true,
-};
+enum AppointmentBookingSource {
+  MANUAL // رزرو دستی توسط پذیرش / پرسنل کلینیک
+  AUTO   // رزرو اتوماتیک / دستیار هوشمند
+}
+
+enum AppointmentStatus {
+  PENDING     // در انتظار تایید
+  CONFIRMED   // تایید شده
+  IN_PROGRESS // در حال انجام
+  COMPLETED   // انجام شده
+  CANCELED    // لغو شده
+  NO_SHOW     // عدم حضور مراجع
+}
+
+enum AccountingEntryType {
+  PAYOUT // پرداختی به ذی‌نفع
+  DEBT   // بدهی به ذی‌نفع
+}
+
+// ==========================================
+// 1. هویت، احراز هویت و دسترسی‌های سراسری
+// ==========================================
+model User {
+  id         String   @id @default(uuid())
+  phone      String   @unique
+  fullName   String?
+  password   String?
+  nationalId String?  @unique
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  sessions       Session[]
+  systemAdmins   SystemAdmin[]
+  clinicUsers    ClinicUser[]
+  clientProfiles Client[]
+  ticketMessages TicketMessage[]
+}
+
+model OtpVerification {
+  id        String   @id @default(uuid())
+  phone     String
+  code      String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([phone])
+  @@index([phone, expiresAt])
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model SystemAdmin {
+  id     String @id @default(uuid())
+  userId String
+  level  String @default("SUPER_ADMIN")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// 2. پلن‌های داینامیک، ماژول‌های قابل‌توسعه و دسترسی کلینیک
+// ==========================================
+model PlatformModule {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  title       String
+  description String?  @db.Text
+  routePrefix String?
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  planModules  PlanModule[]
+  clinicAccess ClinicModuleAccess[]
+}
+
+model Plan {
+  id           String   @id @default(uuid())
+  name         String
+  description  String?  @db.Text
+  durationDays Int
+  price        Int
+  maxStaff     Int      @default(5)
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  modules       PlanModule[]
+  subscriptions ClinicSubscription[]
+  clinics       Clinic[]             @relation("ActiveClinicPlan")
+}
+
+model PlanModule {
+  id       String @id @default(uuid())
+  planId   String
+  moduleId String
+
+  plan   Plan           @relation(fields: [planId], references: [id], onDelete: Cascade)
+  module PlatformModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, moduleId])
+  @@index([moduleId])
+}
+
+model ClinicModuleAccess {
+  id        String    @id @default(uuid())
+  clinicId  String
+  moduleId  String
+  isEnabled Boolean   @default(true)
+  source    String    @default("PLAN")
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @default(now()) @updatedAt
+
+  clinic Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  module PlatformModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, moduleId])
+  @@index([clinicId, isEnabled])
+}
+
+// ==========================================
+// 3. ساختار کلینیک، اشتراک و پرسنل (Multi-tenant)
+// ==========================================
+model Clinic {
+  id        String @id
+  name      String
+  subdomain String @unique
+
+  // اطلاعات تکمیلی و هویتی مرکز
+  logoUrl            String?
+  province           String?
+  city               String?
+  address            String? @db.Text
+  postalCode         String?
+  landlinePhone      String?
+  secondaryPhone     String?
+  ownerNationalId    String?
+  medicalCouncilCode String?
+  website            String?
+  instagram          String?
+
+  activePlanId     String?
+  planExpiresAt    DateTime?
+  maxStaffOverride Int?
+  smsBalance       Int       @default(50)
+  vatPercent       Float     @default(0)
+
+  // تنظیمات شماره‌گذاری پرونده و فاکتور و تکمیل پرونده
+  fileNumberAutoEnabled    Boolean @default(true)
+  fileNumberStartFrom      Int     @default(1001)
+  invoiceNumberAutoEnabled Boolean @default(true)
+  invoiceNumberStartFrom   Int     @default(150001)
+  fileCompletenessConfig   Json    @default("{}")
+
+  createdAt DateTime @default(now())
+
+  activePlan          Plan?                      @relation("ActiveClinicPlan", fields: [activePlanId], references: [id], onDelete: SetNull)
+  moduleAccesses      ClinicModuleAccess[]
+  roles               ClinicRole[]
+  users               ClinicUser[]
+  clients             Client[]
+  services            Service[]
+  spaces              ClinicSpace[]
+  staffSchedules      ClinicStaffSchedule[]
+  staffServiceTimings ClinicStaffServiceTiming[]
+  appointments        Appointment[]
+  products            ClinicProduct[]
+  stockOuts           InventoryStockOut[]
+  bankAccounts        ClinicBankAccount[]
+  terminals           PaymentTerminal[]
+  creditProviders     ClinicCreditProvider[]
+  invoices            Invoice[]
+  beneficiaries       AccountingBeneficiary[]
+  descriptionItems    AccountingDescriptionItem[]
+  ledgerEntries       AccountingLedgerEntry[]
+  exportLogs          DataExportLog[]
+  workingDays         ClinicWorkingDay[]
+
+  smsSetting       ClinicSmsSetting?
+  careSmsTemplates CareSmsTemplate[]
+  bulkSmsCampaigns BulkSmsCampaign[]
+  smsLogs          SmsLog[]
+
+  subscriptions  ClinicSubscription[]
+  supportTickets SupportTicket[]
+  b2bOrders      B2BOrder[]
+}
+
+model ClinicWorkingDay {
+  id              String   @id @default(uuid())
+  clinicId        String
+  date            DateTime
+  isClinicHoliday Boolean  @default(false)
+  holidayNote     String?
+  shifts          Json     @default("[]")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, date])
+  @@index([clinicId, date])
+}
+
+model ClinicSpace {
+  id              String          @id @default(uuid())
+  clinicId        String
+  name            String
+  spaceType       ClinicSpaceType @default(ROOM)
+  capacity        Int             @default(1)
+  allowOverlap    Boolean         @default(false)
+  requiresPrivacy Boolean         @default(false)
+  equipmentNotes  String?         @db.Text
+  description     String?         @db.Text
+  isActive        Boolean         @default(true)
+  sortOrder       Int             @default(0)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @default(now()) @updatedAt
+
+  clinic          Clinic                @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  allowedServices Service[]             @relation("SpaceAllowedServices")
+  staffSchedules  ClinicStaffSchedule[]
+  appointments    Appointment[]
+
+  @@index([clinicId, spaceType, isActive])
+  @@index([clinicId, sortOrder])
+}
+
+model ClinicStaffSchedule {
+  id               String              @id @default(uuid())
+  clinicId         String
+  clinicUserId     String
+  spaceId          String?
+  weekday          Int?
+  specificDate     DateTime?
+  startTime        String
+  endTime          String
+  status           StaffScheduleStatus @default(IN_CLINIC)
+  blocksClinicBook Boolean             @default(false)
+  note             String?             @db.Text
+  isActive         Boolean             @default(true)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @default(now()) @updatedAt
+
+  clinic          Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinicUser      ClinicUser   @relation(fields: [clinicUserId], references: [id], onDelete: Cascade)
+  space           ClinicSpace? @relation(fields: [spaceId], references: [id], onDelete: SetNull)
+  allowedServices Service[]    @relation("ScheduleAllowedServices")
+
+  @@index([clinicId, clinicUserId, weekday])
+  @@index([clinicId, clinicUserId, specificDate])
+  @@index([clinicId, spaceId])
+}
+
+model ClinicStaffServiceTiming {
+  id                String            @id @default(uuid())
+  clinicId          String
+  clinicUserId      String
+  serviceId         String
+  timingMode        ServiceTimingMode @default(SINGLE_STAGE)
+  prepBeforeMinutes Int               @default(0)
+  durationMinutes   Int               @default(30)
+  stage1Minutes     Int               @default(15)
+  freeGapMinutes    Int               @default(0)
+  stage2Minutes     Int               @default(15)
+  restAfterMinutes  Int               @default(0)
+  requiresPrivacy   Boolean           @default(false)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @default(now()) @updatedAt
+
+  clinic     Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinicUser ClinicUser @relation(fields: [clinicUserId], references: [id], onDelete: Cascade)
+  service    Service    @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicUserId, serviceId])
+  @@index([clinicId, serviceId])
+}
+
+model ClinicRole {
+  id          String   @id @default(uuid())
+  clinicId    String
+  name        String
+  permissions String[]
+
+  clinic Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  users  ClinicUser[]
+}
+
+model ClinicUser {
+  id       String  @id @default(uuid())
+  userId   String
+  clinicId String
+  roleId   String?
+
+  jobTitle      String  @default("پرسنل")
+  personnelCode String?
+  specialty     String?
+  avatarUrl     String?
+  stampUrl      String?
+
+  isOwner   Boolean   @default(false)
+  isActive  Boolean   @default(true)
+  canLogin  Boolean   @default(true)
+  leftAt    DateTime?
+  deletedAt DateTime?
+
+  canBeTherapist Boolean @default(false)
+  canBeAssistant Boolean @default(false)
+  canBeReferrer  Boolean @default(false)
+
+  hasAllServicesAccess Boolean  @default(true)
+  permissions          String[] @default([])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  user   User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  clinic Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  role   ClinicRole? @relation(fields: [roleId], references: [id], onDelete: SetNull)
+
+  assignedServices    Service[]                  @relation("ServiceStaff")
+  staffSchedules      ClinicStaffSchedule[]
+  staffServiceTimings ClinicStaffServiceTiming[]
+  staffAppointments   Appointment[]              @relation("AppointmentTherapist")
+  createdAppointments Appointment[]              @relation("AppointmentCreator")
+  providedServices    ProvidedService[]          @relation("ServiceTherapist")
+  assistedServices    ProvidedService[]          @relation("ServiceAssistants")
+  referredServices    ProvidedService[]          @relation("ServiceReferrer")
+  referredClients     Client[]                   @relation("StaffClientReferrer")
+  ledgerEntries       AccountingLedgerEntry[]
+  exclusiveBatches    ProductBatch[]
+  stockOuts           InventoryStockOut[]
+  exportLogs          DataExportLog[]
+  createdTickets      SupportTicket[]
+
+  @@unique([userId, clinicId])
+  @@index([clinicId, deletedAt])
+}
+
+model Client {
+  id            String   @id @default(uuid())
+  userId        String
+  clinicId      String
+  fileNumber    Int?
+  nickname      String?
+  walletBalance Int      @default(0)
+
+  gender         String?
+  birthDate      DateTime?
+  referralSource String?
+  tag            String?
+  notes          String?   @db.Text
+
+  referrerClientId String?
+  referrerStaffId  String?
+
+  additionalInfo Json @default("{}")
+  medicalRecord  Json @default("{}")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clinic          Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  referrerClient  Client?     @relation("ClientToClientReferral", fields: [referrerClientId], references: [id], onDelete: SetNull)
+  referredClients Client[]    @relation("ClientToClientReferral")
+  referrerStaff   ClinicUser? @relation("StaffClientReferrer", fields: [referrerStaffId], references: [id], onDelete: SetNull)
+
+  appointments       Appointment[]
+  providedServices   ProvidedService[]
+  referredServices   ProvidedService[]       @relation("ServiceClientReferrer")
+  invoices           Invoice[]
+  ledgerEntries      AccountingLedgerEntry[]
+  smsLogs            SmsLog[]
+  attachments        ClientAttachment[]
+  walletTransactions WalletTransaction[]
+
+  @@unique([userId, clinicId])
+  @@index([clinicId, fileNumber])
+}
+
+model ClientAttachment {
+  id           String   @id @default(uuid())
+  clientId     String
+  title        String
+  fileUrl      String
+  fileType     String?
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, createdAt])
+}
+
+model WalletTransaction {
+  id            String   @id @default(uuid())
+  clientId      String
+  type          String
+  amount        Int
+  paymentMethod String?
+  terminalId    String?
+  description   String?  @db.Text
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, createdAt])
+}
+
+// ==========================================
+// 4. اشتراک‌های پرداخت‌شده کلینیک
+// ==========================================
+model ClinicSubscription {
+  id         String   @id @default(uuid())
+  clinicId   String
+  planId     String
+  startDate  DateTime @default(now())
+  endDate    DateTime
+  paidAmount Int
+  paymentRef String?
+  status     String   @default("ACTIVE")
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  plan   Plan   @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([clinicId, status])
+  @@index([planId])
+}
+
+model DataExportLog {
+  id           String   @id @default(uuid())
+  clinicId     String
+  clinicUserId String?
+  entityType   String
+  format       String
+  recordCount  Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinicUser ClinicUser? @relation(fields: [clinicUserId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, createdAt])
+}
+
+// ==========================================
+// 5. فروشگاه مرکزی تامین کالا (B2B Supply Store)
+// ==========================================
+model PlatformProductCategory {
+  id    String @id @default(uuid())
+  title String
+  slug  String @unique
+
+  products PlatformProduct[]
+}
+
+model PlatformProduct {
+  id          String  @id @default(uuid())
+  categoryId  String
+  name        String
+  sku         String  @unique
+  brand       String?
+  unit        String
+  price       Int
+  stock       Int     @default(100)
+  description String? @db.Text
+
+  category   PlatformProductCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  orderItems B2BOrderItem[]
+}
+
+model B2BOrder {
+  id           String   @id @default(uuid())
+  clinicId     String
+  totalAmount  Int
+  status       String
+  trackingCode String?
+  createdAt    DateTime @default(now())
+
+  clinic Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  items  B2BOrderItem[]
+}
+
+model B2BOrderItem {
+  id                String @id @default(uuid())
+  orderId           String
+  platformProductId String
+  quantity          Int
+  unitPrice         Int
+
+  order           B2BOrder        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  platformProduct PlatformProduct @relation(fields: [platformProductId], references: [id])
+}
+
+// ==========================================
+// 6. سیستم تیکت و پشتیبانی
+// ==========================================
+model SupportTicket {
+  id                  String         @id @default(uuid())
+  clinicId            String
+  creatorClinicUserId String?
+  creatorNameSnapshot String?
+  subject             String
+  department          String
+  priority            TicketPriority @default(MEDIUM)
+  status              TicketStatus   @default(OPEN)
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  clinic   Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  creator  ClinicUser?     @relation(fields: [creatorClinicUserId], references: [id], onDelete: SetNull)
+  messages TicketMessage[]
+}
+
+model TicketMessage {
+  id            String   @id @default(uuid())
+  ticketId      String
+  senderUserId  String?
+  isFromAdmin   Boolean  @default(false)
+  body          String   @db.Text
+  attachmentUrl String?
+  createdAt     DateTime @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  sender User?         @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
+}
+
+// ==========================================
+// 7. کاتالوگ خدمات کلینیک
+// ==========================================
+model Service {
+  id         String  @id @default(uuid())
+  clinicId   String
+  title      String
+  taxEnabled Boolean @default(false)
+
+  timingMode        ServiceTimingMode @default(SINGLE_STAGE)
+  prepBeforeMinutes Int               @default(0)
+  durationMinutes   Int               @default(30)
+  stage1Minutes     Int               @default(15)
+  freeGapMinutes    Int               @default(0)
+  stage2Minutes     Int               @default(15)
+  restAfterMinutes  Int               @default(0)
+  requiresPrivacy   Boolean           @default(false)
+
+  clinic                 Clinic                          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  subServices            SubService[]
+  defaultServiceProducts ServiceCategoryDefaultProduct[]
+  careSmsTemplates       CareSmsTemplate[]
+  assignedStaff          ClinicUser[]                    @relation("ServiceStaff")
+  allowedSpaces          ClinicSpace[]                   @relation("SpaceAllowedServices")
+  staffSchedules         ClinicStaffSchedule[]           @relation("ScheduleAllowedServices")
+  staffServiceTimings    ClinicStaffServiceTiming[]
+  ledgerEntries          AccountingLedgerEntry[]
+  appointments           Appointment[]
+}
+
+model SubService {
+  id         String @id @default(uuid())
+  serviceId  String
+  title      String
+  price      Int
+  attributes Json   @default("[]")
+
+  timingMode        ServiceTimingMode?
+  prepBeforeMinutes Int?
+  durationMinutes   Int?
+  stage1Minutes     Int?
+  freeGapMinutes    Int?
+  stage2Minutes     Int?
+  restAfterMinutes  Int?
+  requiresPrivacy   Boolean?
+
+  service          Service                 @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  providedServices ProvidedService[]
+  defaultProducts  ServiceDefaultProduct[]
+  exclusiveBatches ProductBatch[]
+  careSmsTemplates CareSmsTemplate[]
+  appointments     Appointment[]
+}
+
+// ==========================================
+// 8. نوبت‌دهی و رزرواسیون
+// ==========================================
+model Appointment {
+  id           String  @id @default(uuid())
+  clinicId     String
+  clientId     String
+  serviceId    String
+  subServiceId String?
+  therapistId  String?
+  spaceId      String?
+  createdById  String?
+
+  bookingSource AppointmentBookingSource @default(MANUAL)
+  status        AppointmentStatus        @default(CONFIRMED)
+
+  date         DateTime
+  arrivalTime  String
+  startTime    String
+  endTime      String
+  blockEndTime String
+
+  timingMode        ServiceTimingMode @default(SINGLE_STAGE)
+  prepBeforeMinutes Int               @default(0)
+  durationMinutes   Int               @default(30)
+  stage1Minutes     Int               @default(15)
+  freeGapMinutes    Int               @default(0)
+  stage2Minutes     Int               @default(15)
+  restAfterMinutes  Int               @default(0)
+  requiresPrivacy   Boolean           @default(false)
+
+  isManualOverride   Boolean @default(false)
+  overrideReason     String? @db.Text
+  notes              String? @db.Text
+  cancellationReason String? @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  clinic     Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  client     Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  service    Service      @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  subService SubService?  @relation(fields: [subServiceId], references: [id], onDelete: SetNull)
+  therapist  ClinicUser?  @relation("AppointmentTherapist", fields: [therapistId], references: [id], onDelete: SetNull)
+  space      ClinicSpace? @relation(fields: [spaceId], references: [id], onDelete: SetNull)
+  createdBy  ClinicUser?  @relation("AppointmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, date])
+  @@index([clinicId, therapistId, date])
+  @@index([clinicId, spaceId, date])
+  @@index([clinicId, clientId, date])
+  @@index([clinicId, status])
+}
+
+// ==========================================
+// 9. انبارداری داخلی کلینیک
+// ==========================================
+model ClinicProduct {
+  id              String  @id @default(uuid())
+  clinicId        String
+  name            String
+  code            String?
+  unit            String
+  packageUnit     String?
+  unitsPerPackage Float   @default(1)
+  alertThreshold  Float   @default(0)
+
+  clinic                      Clinic                        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  batches                     ProductBatch[]
+  usedInServices              UsedConsumable[]
+  stockOuts                   InventoryStockOut[]
+  defaultForServices          ServiceDefaultProduct[]
+  defaultForServiceCategories ServiceCategoryDefaultProduct[]
+
+  @@index([clinicId])
+}
+
+model ProductBatch {
+  id              String    @id @default(uuid())
+  clinicProductId String
+  quantity        Float
+  initialQuantity Float     @default(0)
+  purchasePrice   Int
+  sellingPrice    Int?
+  expirationDate  DateTime?
+  createdAt       DateTime  @default(now())
+
+  exclusiveSubServiceId String?
+  exclusiveTherapistId  String?
+
+  clinicProduct       ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
+  exclusiveSubService SubService?   @relation(fields: [exclusiveSubServiceId], references: [id], onDelete: SetNull)
+  exclusiveTherapist  ClinicUser?   @relation(fields: [exclusiveTherapistId], references: [id], onDelete: SetNull)
+
+  @@index([clinicProductId, createdAt])
+}
+
+model InventoryStockOut {
+  id              String   @id @default(uuid())
+  clinicId        String
+  clinicProductId String
+  createdById     String?
+  quantity        Float
+  unitCost        Int
+  sellingPrice    Int?
+  reason          String?
+  createdAt       DateTime @default(now())
+
+  clinic        Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
+  createdBy     ClinicUser?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, createdAt])
+}
+
+model ServiceCategoryDefaultProduct {
+  id              String @id @default(uuid())
+  serviceId       String
+  clinicProductId String
+  quantity        Float
+
+  service       Service       @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, clinicProductId])
+}
+
+model ServiceDefaultProduct {
+  id              String @id @default(uuid())
+  subServiceId    String
+  clinicProductId String
+  quantity        Float
+
+  subService    SubService    @relation(fields: [subServiceId], references: [id], onDelete: Cascade)
+  clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
+
+  @@unique([subServiceId, clinicProductId])
+}
+
+// ==========================================
+// 10. فاکتور، اقساط، خدمات ارائه‌شده و مصرفیات بیمار
+// ==========================================
+model Invoice {
+  id            String @id @default(uuid())
+  clinicId      String
+  clientId      String
+  invoiceNumber Int?
+
+  subTotalAmount    Int     @default(0)
+  discountAmount    Int     @default(0)
+  discountReason    String? @db.Text
+  extraChargeAmount Int     @default(0)
+  extraChargeReason String? @db.Text
+  taxAmount         Int     @default(0)
+  creditFeeAmount   Int     @default(0)
+  totalAmount       Int
+
+  depositAmount       Int     @default(0)
+  depositServiceTitle String?
+
+  status     String
+  paidAmount Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  clinic           Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  client           Client               @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  providedServices ProvidedService[]
+  payments         Payment[]
+  installments     InvoiceInstallment[]
+
+  @@index([clinicId, createdAt])
+}
+
+model InvoiceInstallment {
+  id                String    @id @default(uuid())
+  invoiceId         String
+  installmentNumber Int
+  amount            Int
+  dueDate           DateTime
+  isCheck           Boolean   @default(false)
+  checkNumber       String?
+  status            String    @default("PENDING")
+  paidAt            DateTime?
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+}
+
+model ProvidedService {
+  id                    String  @id @default(uuid())
+  invoiceId             String?
+  clientId              String
+  subServiceId          String
+  therapistId           String?
+  therapistNameSnapshot String?
+  referrerId            String?
+  referrerClientId      String?
+  createdById           String?
+  tag                   String?
+
+  performedAt     DateTime @default(now())
+  finalPrice      Int
+  description     String?  @db.Text
+  therapistAmount Int      @default(0)
+  assistantAmount Int      @default(0)
+  referrerAmount  Int      @default(0)
+  clinicNetProfit Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  invoice         Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  client          Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  subService      SubService       @relation(fields: [subServiceId], references: [id])
+  therapist       ClinicUser?      @relation("ServiceTherapist", fields: [therapistId], references: [id], onDelete: SetNull)
+  referrer        ClinicUser?      @relation("ServiceReferrer", fields: [referrerId], references: [id], onDelete: SetNull)
+  referrerClient  Client?          @relation("ServiceClientReferrer", fields: [referrerClientId], references: [id], onDelete: SetNull)
+  assistants      ClinicUser[]     @relation("ServiceAssistants")
+  usedConsumables UsedConsumable[]
+  attributes      Json             @default("[]")
+}
+
+model UsedConsumable {
+  id                String  @id @default(uuid())
+  providedServiceId String
+  clinicProductId   String
+  productBatchId    String?
+
+  quantity     Float
+  sellingPrice Int?
+  unitCost     Int
+
+  providedService ProvidedService @relation(fields: [providedServiceId], references: [id], onDelete: Cascade)
+  clinicProduct   ClinicProduct   @relation(fields: [clinicProductId], references: [id])
+}
+
+// ==========================================
+// 11. مالی، پرداخت‌ها و صندوق و حسابداری
+// ==========================================
+model ClinicBankAccount {
+  id            String  @id @default(uuid())
+  clinicId      String
+  bankName      String
+  accountNumber String
+  cardNumber    String?
+  iban          String?
+  ownerName     String
+  isActive      Boolean @default(true)
+
+  clinic    Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  terminals PaymentTerminal[]
+}
+
+model PaymentTerminal {
+  id            String  @id @default(uuid())
+  clinicId      String
+  bankAccountId String
+  name          String
+  type          String  @default("POS")
+  terminalCode  String?
+  isActive      Boolean @default(true)
+
+  clinic      Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  bankAccount ClinicBankAccount @relation(fields: [bankAccountId], references: [id])
+  payments    Payment[]
+}
+
+model ClinicCreditProvider {
+  id                String   @id @default(uuid())
+  clinicId          String
+  title             String
+  commissionPercent Float    @default(0)
+  clientFeePercent  Float    @default(0)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+
+  clinic   Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@index([clinicId, isActive])
+}
+
+model Payment {
+  id            String @id @default(uuid())
+  invoiceId     String
+  amount        Int
+  paymentMethod String
+
+  terminalId       String?
+  creditProviderId String?
+  creditProvider   String?
+  creditPrincipal  Int      @default(0)
+  creditClientFee  Int      @default(0)
+  creditClinicCost Int      @default(0)
+  trackingCode     String?
+  status           String
+  createdAt        DateTime @default(now())
+  paidAt           DateTime @default(now())
+
+  invoice              Invoice               @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  terminal             PaymentTerminal?      @relation(fields: [terminalId], references: [id])
+  creditProviderConfig ClinicCreditProvider? @relation(fields: [creditProviderId], references: [id], onDelete: SetNull)
+}
+
+model AccountingBeneficiary {
+  id        String   @id @default(uuid())
+  clinicId  String
+  fullName  String
+  phone     String?
+  notes     String?  @db.Text
+  createdAt DateTime @default(now())
+
+  clinic        Clinic                  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  ledgerEntries AccountingLedgerEntry[]
+
+  @@index([clinicId])
+}
+
+model AccountingDescriptionItem {
+  id        String   @id @default(uuid())
+  clinicId  String
+  scope     String
+  title     String
+  createdAt DateTime @default(now())
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId, scope])
+}
+
+model AccountingLedgerEntry {
+  id              String              @id @default(uuid())
+  clinicId        String
+  entryType       AccountingEntryType
+  beneficiaryId   String?
+  serviceId       String?
+  therapistId     String?
+  clientId        String?
+  createdById     String?
+  paymentMethod   String?
+  descriptionText String?
+  amount          Int
+  notes           String?             @db.Text
+  entryDate       DateTime            @default(now())
+  createdAt       DateTime            @default(now())
+
+  clinic        Clinic                 @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  beneficiary   AccountingBeneficiary? @relation(fields: [beneficiaryId], references: [id], onDelete: SetNull)
+  service       Service?               @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  therapist     ClinicUser?            @relation(fields: [therapistId], references: [id], onDelete: SetNull)
+  client        Client?                @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, entryType, entryDate])
+}
+
+// ==========================================
+// 12. سیستم اطلاع‌رسانی و پیامک
+// ==========================================
+model ClinicSmsSetting {
+  id       String @id @default(uuid())
+  clinicId String @unique
+
+  appointmentBooked   Boolean @default(true)
+  appointmentReminder Boolean @default(true)
+  appointmentCanceled Boolean @default(true)
+  appointmentEdited   Boolean @default(true)
+  serviceRegistered   Boolean @default(true)
+  paymentReceived     Boolean @default(true)
+  surveySent          Boolean @default(false)
+  birthdayGreeting    Boolean @default(false)
+  fileRegistered      Boolean @default(true)
+  discountCodeCreated Boolean @default(false)
+  walletIncreased     Boolean @default(true)
+  walletDecreased     Boolean @default(true)
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+}
+
+model CareSmsTemplate {
+  id           String  @id @default(uuid())
+  clinicId     String
+  serviceId    String?
+  subServiceId String?
+
+  title       String
+  triggerType String
+  offsetHours Int
+  messageBody String  @db.Text
+  isActive    Boolean @default(true)
+
+  clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  service    Service?    @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  subService SubService? @relation(fields: [subServiceId], references: [id], onDelete: SetNull)
+}
+
+model BulkSmsCampaign {
+  id            String    @id @default(uuid())
+  clinicId      String
+  title         String
+  messageBody   String    @db.Text
+  scheduledFor  DateTime?
+  targetFilters Json?
+
+  status    String
+  createdAt DateTime @default(now())
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+}
+
+model SmsLog {
+  id       String  @id @default(uuid())
+  clinicId String
+  clientId String?
+
+  mobileNumber String
+  title        String?
+  messageBody  String  @db.Text
+  partsCount   Int     @default(1)
+
+  type   String
+  status String
+  sentAt DateTime @default(now())
+
+  clinic Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+}
 ]]></file>
 
-<file path="app/admin-dashboard/(dashboard)/clinics/actions.ts"><![CDATA[
-// app/admin-dashboard/(dashboard)/clinics/actions.ts
+<file path="lib/clinic-permissions.ts"><![CDATA[
+// lib/clinic-permissions.ts
+import { prisma } from "@/lib/prisma";
+
+export const CORE_CLINIC_MODULES = [
+  {
+    key: "sms_panel",
+    title: "پنل پیامک و اطلاع‌رسانی",
+    description: "ارسال پیامک نوبت، یادآوری، کمپین و گزارش پیامک‌ها",
+    routePrefix: "/clinic-dashboard/sms",
+  },
+  {
+    key: "data_export",
+    title: "خروجی اکسل و JSON",
+    description: "دریافت خروجی اطلاعات کلینیک و مراجعین",
+    routePrefix: "/clinic-dashboard/export",
+  },
+  {
+    key: "commission",
+    title: "کمیسیون و پرکیس",
+    description: "محاسبه سهم پزشک، دستیار و معرف",
+    routePrefix: "/clinic-dashboard/accounting",
+  },
+  {
+    key: "ai_assistant",
+    title: "دستیار هوش مصنوعی",
+    description: "دستیار هوشمند و پاسخ‌گویی خودکار",
+    routePrefix: "/clinic-dashboard/ai",
+  },
+  {
+    key: "voice_entry",
+    title: "ورود صوتی اطلاعات",
+    description: "ثبت صوتی پرونده، نوبت و گزارش‌ها",
+    routePrefix: "/clinic-dashboard/voice",
+  },
+] as const;
+
+export async function ensureDefaultPlatformModules() {
+  for (let i = 0; i < CORE_CLINIC_MODULES.length; i++) {
+    const item = CORE_CLINIC_MODULES[i];
+    await prisma.platformModule.upsert({
+      where: { key: item.key },
+      update: {
+        title: item.title,
+        description: item.description,
+        routePrefix: item.routePrefix,
+        sortOrder: i + 1,
+      },
+      create: {
+        key: item.key,
+        title: item.title,
+        description: item.description,
+        routePrefix: item.routePrefix,
+        isActive: true,
+        sortOrder: i + 1,
+      },
+    });
+  }
+}
+
+export async function getClinicEnabledModuleKeys(
+  clinicId: string
+): Promise<string[]> {
+  const now = new Date();
+  const accesses = await prisma.clinicModuleAccess.findMany({
+    where: {
+      clinicId,
+      isEnabled: true,
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      module: { isActive: true },
+    },
+    include: {
+      module: { select: { key: true } },
+    },
+  });
+
+  return accesses.map((a) => a.module.key);
+}
+
+export async function hasClinicModuleAccess(
+  clinicId: string,
+  moduleKey: string
+): Promise<boolean> {
+  const now = new Date();
+  const access = await prisma.clinicModuleAccess.findFirst({
+    where: {
+      clinicId,
+      isEnabled: true,
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      module: {
+        key: moduleKey,
+        isActive: true,
+      },
+    },
+    select: { id: true },
+  });
+
+  return Boolean(access);
+}
+
+export async function assertClinicModuleAccess(
+  clinicId: string,
+  moduleKey: string
+): Promise<void> {
+  const allowed = await hasClinicModuleAccess(clinicId, moduleKey);
+  if (!allowed) {
+    throw new Error("این کلینیک به این بخش/ماژول دسترسی ندارد.");
+  }
+}
+
+/**
+ * سقف پرسنل مجاز یک کلینیک خاص را برمی‌گرداند:
+ * اگر maxStaffOverride برای خود کلینیک ثبت شده باشد همان ملاک است، وگرنه maxStaff پلن فعال کلینیک.
+ */
+export async function getClinicStaffLimit(clinicId: string): Promise<{
+  maxStaff: number;
+  currentStaffCount: number;
+  remainingSlots: number;
+  isOverridden: boolean;
+}> {
+  const clinic = await prisma.clinic.findUnique({
+    where: { id: clinicId },
+    select: {
+      maxStaffOverride: true,
+      activePlan: { select: { maxStaff: true } },
+      _count: {
+        select: {
+          users: {
+            where: { deletedAt: null },
+          },
+        },
+      },
+    },
+  });
+
+  if (!clinic) {
+    throw new Error("کلینیک یافت نشد.");
+  }
+
+  const isOverridden =
+    typeof clinic.maxStaffOverride === "number" && clinic.maxStaffOverride >= 0;
+  const maxStaff = isOverridden
+    ? Number(clinic.maxStaffOverride)
+    : clinic.activePlan?.maxStaff ?? 5;
+  const currentStaffCount = clinic._count.users;
+  const remainingSlots = Math.max(0, maxStaff - currentStaffCount);
+
+  return {
+    maxStaff,
+    currentStaffCount,
+    remainingSlots,
+    isOverridden,
+  };
+}
+
+export async function assertCanAddClinicStaff(
+  clinicId: string,
+  additionalCount = 1
+): Promise<void> {
+  const info = await getClinicStaffLimit(clinicId);
+  if (info.currentStaffCount + Math.max(1, additionalCount) > info.maxStaff) {
+    throw new Error(
+      `ظرفیت پرسنل این کلینیک تکمیل است (حداکثر مجاز: ${info.maxStaff} نفر).`
+    );
+  }
+}
+
+/**
+ * پس از تایید/پرداخت پلن توسط کلینیک، تاریخ انقضا و دسترسی ماژول‌های پلن را برای کلینیک باز می‌کند.
+ */
+export async function activatePlanForClinicAfterPayment(params: {
+  clinicId: string;
+  planId: string;
+  paidAmount?: number;
+  paymentRef?: string;
+}) {
+  const plan = await prisma.plan.findUnique({
+    where: { id: params.planId },
+    include: {
+      modules: {
+        include: { module: true },
+      },
+    },
+  });
+
+  if (!plan || !plan.isActive) {
+    throw new Error("پلن انتخاب‌شده معتبر یا فعال نیست.");
+  }
+
+  const now = new Date();
+  const clinic = await prisma.clinic.findUnique({
+    where: { id: params.clinicId },
+    select: { planExpiresAt: true },
+  });
+
+  const baseDate =
+    clinic?.planExpiresAt && clinic.planExpiresAt.getTime() > now.getTime()
+      ? clinic.planExpiresAt
+      : now;
+
+  const nextExpiresAt = new Date(
+    baseDate.getTime() + plan.durationDays * 24 * 60 * 60 * 1000
+  );
+
+  const planModuleIds = plan.modules
+    .filter((pm) => pm.module.isActive)
+    .map((pm) => pm.moduleId);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.clinic.update({
+      where: { id: params.clinicId },
+      data: {
+        activePlanId: plan.id,
+        planExpiresAt: nextExpiresAt,
+      },
+    });
+
+    await tx.clinicSubscription.create({
+      data: {
+        clinicId: params.clinicId,
+        planId: plan.id,
+        startDate: now,
+        endDate: nextExpiresAt,
+        paidAmount: params.paidAmount ?? plan.price,
+        paymentRef: params.paymentRef || null,
+        status: "PAID",
+      },
+    });
+
+    await tx.clinicModuleAccess.updateMany({
+      where: {
+        clinicId: params.clinicId,
+        source: "PLAN",
+      },
+      data: { isEnabled: false },
+    });
+
+    for (const moduleId of planModuleIds) {
+      await tx.clinicModuleAccess.upsert({
+        where: {
+          clinicId_moduleId: {
+            clinicId: params.clinicId,
+            moduleId,
+          },
+        },
+        update: {
+          isEnabled: true,
+          source: "PLAN",
+          expiresAt: nextExpiresAt,
+        },
+        create: {
+          clinicId: params.clinicId,
+          moduleId,
+          isEnabled: true,
+          source: "PLAN",
+          expiresAt: nextExpiresAt,
+        },
+      });
+    }
+  });
+
+  return { expiresAt: nextExpiresAt, unlockedModuleCount: planModuleIds.length };
+}
+]]></file>
+
+<file path="app/admin-dashboard/(dashboard)/plans/actions.ts"><![CDATA[
+// app/admin-dashboard/(dashboard)/plans/actions.ts
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
 import { cookies } from "next/headers";
-import type { PlanTier } from "@prisma/client";
-import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile";
-import type {
-  ClinicModulesState,
-  CustomClinicPlanConfig,
-} from "@/components/admin-dashboard/clinic-profile/types";
+import { prisma } from "@/lib/prisma";
+import {
+  activatePlanForClinicAfterPayment,
+  ensureDefaultPlatformModules,
+} from "@/lib/clinic-permissions";
 
 async function requireSuperAdmin() {
   const cookieStore = await cookies();
   const token = cookieStore.get("admin_session_token")?.value;
-  if (!token) {
-    throw new Error("نشست سوپرادمین معتبر نیست.");
-  }
+  if (!token) throw new Error("نشست سوپرادمین معتبر نیست.");
 
   const session = await prisma.session.findUnique({
     where: { token },
-    include: {
-      user: {
-        include: {
-          systemAdmins: true,
-        },
-      },
-    },
+    include: { user: { include: { systemAdmins: true } } },
   });
 
   if (
@@ -139,1999 +1362,936 @@ async function requireSuperAdmin() {
   ) {
     throw new Error("دسترسی سوپرادمین تایید نشد.");
   }
-
-  return session.user;
 }
 
-async function generateNextClinicId(
-  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
-): Promise<string> {
-  const existing = await tx.clinic.findMany({
-    select: { id: true },
-  });
+export async function getPlansPageDataAction() {
+  await requireSuperAdmin();
+  await ensureDefaultPlatformModules();
 
-  let maxNum = 100;
-  for (const row of existing) {
-    const match = row.id.match(/(\d+)$/);
-    if (match) {
-      const parsed = Number(match[1]);
-      if (!Number.isNaN(parsed) && parsed > maxNum) {
-        maxNum = parsed;
-      }
-    }
-  }
+  const [plans, modules, clinics] = await Promise.all([
+    prisma.plan.findMany({
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+      include: {
+        modules: { select: { moduleId: true } },
+        _count: { select: { clinics: true } },
+      },
+    }),
+    prisma.platformModule.findMany({
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    }),
+    prisma.clinic.findMany({
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        name: true,
+        activePlanId: true,
+        planExpiresAt: true,
+        maxStaffOverride: true,
+        activePlan: { select: { maxStaff: true } },
+        _count: { select: { users: { where: { deletedAt: null } } } },
+      },
+    }),
+  ]);
 
-  return `CLN-${maxNum + 1}`;
+  return {
+    plans: plans.map((p) => ({
+      id: p.id,
+      name: p.name,
+      description: p.description || "",
+      durationDays: p.durationDays,
+      price: p.price,
+      maxStaff: p.maxStaff,
+      isActive: p.isActive,
+      moduleIds: p.modules.map((m) => m.moduleId),
+      activeClinicsCount: p._count.clinics,
+    })),
+    modules: modules.map((m) => ({
+      id: m.id,
+      key: m.key,
+      title: m.title,
+      description: m.description || "",
+      routePrefix: m.routePrefix || "",
+      isActive: m.isActive,
+    })),
+    clinics: clinics.map((c) => ({
+      id: c.id,
+      name: c.name,
+      activePlanId: c.activePlanId,
+      planExpiresAt: c.planExpiresAt ? c.planExpiresAt.toISOString() : null,
+      maxStaffOverride: c.maxStaffOverride,
+      effectiveMaxStaff:
+        typeof c.maxStaffOverride === "number"
+          ? c.maxStaffOverride
+          : c.activePlan?.maxStaff ?? 5,
+      currentStaffCount: c._count.users,
+    })),
+  };
 }
 
-async function getClinicConfigObject(clinicId: string): Promise<Record<string, unknown>> {
-  const clinic = await prisma.clinic.findUnique({
-    where: { id: clinicId },
-    select: { fileCompletenessConfig: true },
-  });
-  if (
-    clinic?.fileCompletenessConfig &&
-    typeof clinic.fileCompletenessConfig === "object"
-  ) {
-    return { ...(clinic.fileCompletenessConfig as Record<string, unknown>) };
-  }
-  return {};
-}
-
-export async function createClinicByAdminAction(input: {
+export async function upsertPlanAction(input: {
+  id?: string;
   name: string;
-  subdomain: string;
-  ownerName: string;
-  ownerPhone: string;
-  province?: string;
-  city?: string;
-  plan: PlanTier;
-  durationDays?: number;
-  initialSmsBalance?: number;
+  description?: string;
+  durationDays: number;
+  price: number;
+  maxStaff: number;
+  isActive: boolean;
+  moduleIds: string[];
 }) {
   try {
     await requireSuperAdmin();
 
-    const name = input.name?.trim();
-    const subdomain = input.subdomain
-      ?.trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, "");
-    const ownerName = input.ownerName?.trim();
-    const cleanPhone = normalizeIranPhone(input.ownerPhone || "");
+    const name = input.name.trim();
+    const durationDays = Math.max(1, Number(input.durationDays) || 30);
+    const price = Math.max(0, Number(input.price) || 0);
+    const maxStaff = Math.max(1, Number(input.maxStaff) || 5);
 
-    if (!name || !subdomain) {
-      return { success: false, error: "نام مرکز و ساب‌دامین انگلیسی الزامی است." };
-    }
-    if (!ownerName || !cleanPhone || !isValidIranPhone(cleanPhone)) {
-      return {
-        success: false,
-        error: "نام مدیر و شماره موبایل معتبر الزامی است.",
-      };
+    if (!name) {
+      return { success: false, error: "نام پلن الزامی است." };
     }
 
-    const existingSubdomain = await prisma.clinic.findUnique({
-      where: { subdomain },
-      select: { id: true },
-    });
-    if (existingSubdomain) {
-      return {
-        success: false,
-        error: "این ساب‌دامین قبلاً ثبت شده است.",
-      };
-    }
+    const plan = await prisma.$transaction(async (tx) => {
+      const saved = input.id
+        ? await tx.plan.update({
+            where: { id: input.id },
+            data: {
+              name,
+              description: input.description?.trim() || null,
+              durationDays,
+              price,
+              maxStaff,
+              isActive: input.isActive,
+            },
+          })
+        : await tx.plan.create({
+            data: {
+              name,
+              description: input.description?.trim() || null,
+              durationDays,
+              price,
+              maxStaff,
+              isActive: input.isActive,
+            },
+          });
 
-    const days = Math.max(1, Number(input.durationDays) || 30);
-    const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
-    const smsBalance = Math.max(0, Number(input.initialSmsBalance) || 50);
+      await tx.planModule.deleteMany({ where: { planId: saved.id } });
+      if (input.moduleIds.length > 0) {
+        await tx.planModule.createMany({
+          data: input.moduleIds.map((moduleId) => ({
+            planId: saved.id,
+            moduleId,
+          })),
+          skipDuplicates: true,
+        });
+      }
 
-    const createdClinic = await prisma.$transaction(async (tx) => {
-      const nextClinicId = await generateNextClinicId(tx);
-
-      const user = await tx.user.upsert({
-        where: { phone: cleanPhone },
-        update: { fullName: ownerName },
-        create: { phone: cleanPhone, fullName: ownerName },
-      });
-
-      const clinic = await tx.clinic.create({
-        data: {
-          id: nextClinicId,
-          name,
-          subdomain,
-          province: input.province?.trim() || null,
-          city: input.city?.trim() || null,
-          currentPlan: input.plan,
-          planExpiresAt: expiresAt,
-          smsBalance,
-        },
-      });
-
-      await tx.clinicUser.create({
-        data: {
-          userId: user.id,
-          clinicId: clinic.id,
-          jobTitle: "مدیر کلینیک",
-          isOwner: true,
-          isActive: true,
-          canLogin: true,
-          hasAllServicesAccess: true,
-        },
-      });
-
-      return clinic;
+      return saved;
     });
 
-    revalidatePath("/admin-dashboard");
+    revalidatePath("/admin-dashboard/plans");
     revalidatePath("/admin-dashboard/clinics");
-    return { success: true, clinicId: createdClinic.id };
+    return { success: true, planId: plan.id };
   } catch (err: unknown) {
     return {
       success: false,
-      error: err instanceof Error ? err.message : "خطا در ثبت مرکز جدید.",
+      error: err instanceof Error ? err.message : "خطا در ذخیره پلن.",
     };
   }
 }
 
-export async function saveClinicInfoAction(input: {
+export async function updateClinicStaffLimitAction(input: {
   clinicId: string;
-  name: string;
-  managerName?: string;
-  landlinePhone?: string | null;
-  secondaryPhone?: string | null;
-  postalCode?: string | null;
-  medicalCouncilCode?: string | null;
-  province?: string | null;
-  city?: string | null;
-  address?: string | null;
-  website?: string | null;
-  socials?: Record<string, unknown> | object;
+  maxStaffOverride: number | null;
 }) {
   try {
     await requireSuperAdmin();
 
-    const clinic = await prisma.clinic.findUnique({
+    const nextOverride =
+      input.maxStaffOverride === null || input.maxStaffOverride === undefined
+        ? null
+        : Math.max(0, Number(input.maxStaffOverride));
+
+    await prisma.clinic.update({
       where: { id: input.clinicId },
-      include: {
-        users: {
-          where: { isOwner: true, deletedAt: null },
-          take: 1,
-        },
-      },
-    });
-    if (!clinic) {
-      return { success: false, error: "کلینیک مورد نظر یافت نشد." };
-    }
-
-    const prevConfig = await getClinicConfigObject(clinic.id);
-    const nextConfig = {
-      ...prevConfig,
-      adminSocialChannels: input.socials ?? prevConfig.adminSocialChannels ?? {},
-    };
-
-    const socialsObj =
-      input.socials && typeof input.socials === "object"
-        ? (input.socials as { instagram?: { handle?: string } })
-        : undefined;
-
-    await prisma.$transaction(async (tx) => {
-      await tx.clinic.update({
-        where: { id: clinic.id },
-        data: {
-          name: input.name?.trim() || clinic.name,
-          landlinePhone:
-            input.landlinePhone !== undefined
-              ? input.landlinePhone?.trim() || null
-              : clinic.landlinePhone,
-          secondaryPhone:
-            input.secondaryPhone !== undefined
-              ? input.secondaryPhone?.trim() || null
-              : clinic.secondaryPhone,
-          postalCode:
-            input.postalCode !== undefined
-              ? input.postalCode?.trim() || null
-              : clinic.postalCode,
-          medicalCouncilCode:
-            input.medicalCouncilCode !== undefined
-              ? input.medicalCouncilCode?.trim() || null
-              : clinic.medicalCouncilCode,
-          province:
-            input.province !== undefined ? input.province || null : clinic.province,
-          city: input.city !== undefined ? input.city || null : clinic.city,
-          address:
-            input.address !== undefined ? input.address?.trim() || null : clinic.address,
-          website:
-            input.website !== undefined
-              ? input.website?.trim() || null
-              : clinic.website,
-          instagram:
-            socialsObj?.instagram?.handle !== undefined
-              ? socialsObj.instagram.handle?.trim() || null
-              : clinic.instagram,
-          fileCompletenessConfig: nextConfig as never,
-        },
-      });
-
-      const ownerClinicUser = clinic.users[0];
-      if (ownerClinicUser && input.managerName?.trim()) {
-        await tx.user.update({
-          where: { id: ownerClinicUser.userId },
-          data: { fullName: input.managerName.trim() },
-        });
-      }
+      data: { maxStaffOverride: nextOverride },
     });
 
+    revalidatePath("/admin-dashboard/plans");
     revalidatePath("/admin-dashboard/clinics");
-    revalidatePath(`/admin-dashboard/clinics/${clinic.id}`);
+    revalidatePath(`/admin-dashboard/clinics/${input.clinicId}`);
     return { success: true };
   } catch (err: unknown) {
     return {
       success: false,
       error:
-        err instanceof Error ? err.message : "خطا در ذخیره اطلاعات کلینیک.",
+        err instanceof Error
+          ? err.message
+          : "خطا در ذخیره تعداد پرسنل مجاز کلینیک.",
     };
   }
 }
 
-export async function saveClinicPlanAction(input: {
-  clinicId: string;
-  currentPlan: PlanTier;
-  addDays?: number;
-  addSmsCount?: number;
-  customPlans?: CustomClinicPlanConfig[];
-  planDefaultModules?: Partial<Record<PlanTier, Partial<ClinicModulesState>>>;
+export async function createPlatformModuleAction(input: {
+  key: string;
+  title: string;
+  description?: string;
+  routePrefix?: string;
 }) {
   try {
     await requireSuperAdmin();
-
-    const clinic = await prisma.clinic.findUnique({
-      where: { id: input.clinicId },
-    });
-    if (!clinic) {
-      return { success: false, error: "کلینیک مورد نظر یافت نشد." };
+    const key = input.key
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "_");
+    const title = input.title.trim();
+    if (!key || !title) {
+      return { success: false, error: "کلید انگلیسی و عنوان ماژول الزامی است." };
     }
 
-    const extraDays = Number(input.addDays) || 0;
-    const baseDate =
-      clinic.planExpiresAt && clinic.planExpiresAt.getTime() > Date.now()
-        ? clinic.planExpiresAt
-        : new Date();
-    const nextExpiresAt =
-      extraDays !== 0
-        ? new Date(baseDate.getTime() + extraDays * 24 * 60 * 60 * 1000)
-        : clinic.planExpiresAt;
-
-    const extraSms = Number(input.addSmsCount) || 0;
-    const nextSmsBalance = Math.max(0, clinic.smsBalance + extraSms);
-
-    const prevConfig = await getClinicConfigObject(clinic.id);
-    const nextConfig = {
-      ...prevConfig,
-      customPlans: input.customPlans ?? prevConfig.customPlans ?? [],
-      planDefaultModules:
-        input.planDefaultModules ?? prevConfig.planDefaultModules ?? {},
-    };
-
-    await prisma.clinic.update({
-      where: { id: clinic.id },
-      data: {
-        currentPlan: input.currentPlan,
-        planExpiresAt: nextExpiresAt,
-        smsBalance: nextSmsBalance,
-        fileCompletenessConfig: nextConfig as never,
+    await prisma.platformModule.upsert({
+      where: { key },
+      update: {
+        title,
+        description: input.description?.trim() || null,
+        routePrefix: input.routePrefix?.trim() || null,
+        isActive: true,
+      },
+      create: {
+        key,
+        title,
+        description: input.description?.trim() || null,
+        routePrefix: input.routePrefix?.trim() || null,
+        isActive: true,
       },
     });
 
-    revalidatePath("/admin-dashboard/clinics");
-    revalidatePath(`/admin-dashboard/clinics/${clinic.id}`);
+    revalidatePath("/admin-dashboard/plans");
     return { success: true };
   } catch (err: unknown) {
     return {
       success: false,
-      error: err instanceof Error ? err.message : "خطا در ذخیره تنظیمات پلن.",
+      error: err instanceof Error ? err.message : "خطا در ثبت ماژول.",
     };
   }
 }
 
-export async function saveClinicModulesAction(input: {
+export async function confirmClinicPlanPaymentAction(input: {
   clinicId: string;
-  modules: ClinicModulesState;
+  planId: string;
+  paymentRef?: string;
 }) {
   try {
     await requireSuperAdmin();
-
-    const clinic = await prisma.clinic.findUnique({
-      where: { id: input.clinicId },
-    });
-    if (!clinic) {
-      return { success: false, error: "کلینیک مورد نظر یافت نشد." };
-    }
-
-    const prevConfig = await getClinicConfigObject(clinic.id);
-    const nextConfig = {
-      ...prevConfig,
-      activeModules: input.modules,
-    };
-
-    await prisma.clinic.update({
-      where: { id: clinic.id },
-      data: {
-        fileCompletenessConfig: nextConfig as never,
-      },
+    const result = await activatePlanForClinicAfterPayment({
+      clinicId: input.clinicId,
+      planId: input.planId,
+      paymentRef: input.paymentRef,
     });
 
+    revalidatePath("/admin-dashboard/plans");
     revalidatePath("/admin-dashboard/clinics");
-    revalidatePath(`/admin-dashboard/clinics/${clinic.id}`);
-    return { success: true };
+    revalidatePath(`/admin-dashboard/clinics/${input.clinicId}`);
+    return { success: true, ...result };
   } catch (err: unknown) {
     return {
       success: false,
-      error: err instanceof Error ? err.message : "خطا در ذخیره ماژول‌ها.",
+      error:
+        err instanceof Error
+          ? err.message
+          : "خطا در فعال‌سازی پلن پس از پرداخت.",
     };
   }
 }
 ]]></file>
 
-<file path="app/admin-dashboard/(dashboard)/clinics/[id]/page.tsx"><![CDATA[
-// app/admin-dashboard/(dashboard)/clinics/[id]/page.tsx
-import { notFound } from "next/navigation";
-import { prisma } from "@/lib/prisma";
-import { ClinicProfile } from "@/components/admin-dashboard/ClinicProfile";
-import type {
-  ClinicModulesState,
-  CustomClinicPlanConfig,
-} from "@/components/admin-dashboard/clinic-profile/types";
-
-export const dynamic = "force-dynamic";
-
-interface PageProps {
-  params: Promise<{ id: string }>;
-}
-
-export default async function SingleClinicPage({ params }: PageProps) {
-  const { id } = await params;
-  const decodedId = decodeURIComponent(id);
-
-  const clinic = await prisma.clinic.findUnique({
-    where: { id: decodedId },
-    include: {
-      users: {
-        where: { isOwner: true, deletedAt: null },
-        include: { user: { select: { fullName: true, phone: true } } },
-        take: 1,
-      },
-      subscriptions: {
-        include: { plan: { select: { title: true } } },
-        orderBy: { startDate: "desc" },
-        take: 15,
-      },
-      supportTickets: {
-        orderBy: { updatedAt: "desc" },
-        take: 15,
-      },
-      smsLogs: {
-        orderBy: { sentAt: "desc" },
-        take: 20,
-      },
-    },
-  });
-
-  if (!clinic) {
-    notFound();
-  }
-
-  const owner = clinic.users[0];
-  const nowMs = Date.now();
-  const daysRemaining = clinic.planExpiresAt
-    ? Math.max(
-        0,
-        Math.ceil(
-          (new Date(clinic.planExpiresAt).getTime() - nowMs) / 86400000
-        )
-      )
-    : 0;
-
-  const cfg =
-    clinic.fileCompletenessConfig &&
-    typeof clinic.fileCompletenessConfig === "object"
-      ? (clinic.fileCompletenessConfig as Record<string, unknown>)
-      : {};
-
-  const savedSocials =
-    cfg.adminSocialChannels && typeof cfg.adminSocialChannels === "object"
-      ? (cfg.adminSocialChannels as Record<
-          string,
-          { handle?: string; channel?: string; phone?: string }
-        >)
-      : {};
-
-  const savedModules =
-    cfg.activeModules && typeof cfg.activeModules === "object"
-      ? (cfg.activeModules as Partial<ClinicModulesState>)
-      : undefined;
-
-  const savedPlanDefaultModules =
-    cfg.planDefaultModules && typeof cfg.planDefaultModules === "object"
-      ? (cfg.planDefaultModules as Partial<
-          Record<string, Partial<ClinicModulesState>>
-        >)
-      : undefined;
-
-  const savedCustomPlans = Array.isArray(cfg.customPlans)
-    ? (cfg.customPlans as CustomClinicPlanConfig[])
-    : [];
-
-  return (
-    <div className="flex flex-1 flex-col" dir="rtl">
-      <ClinicProfile
-        initialData={{
-          id: clinic.id,
-          name: clinic.name,
-          managerName: owner?.user?.fullName || "مدیر مرکز",
-          registerPhone: owner?.user?.phone || "",
-          officePhone: clinic.landlinePhone || "",
-          secondaryPhone: clinic.secondaryPhone || "",
-          postalCode: clinic.postalCode || "",
-          medicalCouncilCode: clinic.medicalCouncilCode || "",
-          province: clinic.province || "تهران",
-          city: clinic.city || "تهران",
-          address: clinic.address || "",
-          website: clinic.website || "",
-          instagram: clinic.instagram || "",
-          currentPlan: clinic.currentPlan,
-          daysRemaining,
-          smsBalance: clinic.smsBalance,
-          modules: savedModules,
-          planDefaultModules: savedPlanDefaultModules,
-          customPlans: savedCustomPlans,
-          socials: {
-            instagram: {
-              handle:
-                savedSocials.instagram?.handle || clinic.instagram || "",
-              phone: savedSocials.instagram?.phone || "",
-            },
-            telegram: {
-              channel: savedSocials.telegram?.channel || "",
-              phone: savedSocials.telegram?.phone || "",
-            },
-            bale: {
-              channel: savedSocials.bale?.channel || "",
-              phone: savedSocials.bale?.phone || "",
-            },
-            rubika: {
-              channel: savedSocials.rubika?.channel || "",
-              phone: savedSocials.rubika?.phone || "",
-            },
-            eitaa: {
-              channel: savedSocials.eitaa?.channel || "",
-              phone: savedSocials.eitaa?.phone || "",
-            },
-          },
-          tickets: clinic.supportTickets.map((t) => ({
-            id: t.id,
-            subject: t.subject,
-            department: t.department,
-            status: t.status,
-            priority: t.priority,
-            updatedAt: t.updatedAt.toISOString(),
-          })),
-          smsLogs: clinic.smsLogs.map((l) => ({
-            id: l.id,
-            title: l.title || "پیامک",
-            mobileNumber: l.mobileNumber,
-            partsCount: l.partsCount,
-            status: l.status,
-            sentAt: l.sentAt.toISOString(),
-          })),
-          subscriptions: clinic.subscriptions.map((s) => ({
-            id: s.id,
-            planTitle: s.plan?.title || clinic.currentPlan,
-            paidAmount: s.paidAmount,
-            status: s.status,
-            endDate: s.endDate.toISOString(),
-          })),
-        }}
-      />
-    </div>
-  );
-}
-]]></file>
-
-<file path="components/admin-dashboard/clinic-profile/ClinicInfoTab.tsx"><![CDATA[
-// components/admin-dashboard/clinic-profile/ClinicInfoTab.tsx
+<file path="app/admin-dashboard/(dashboard)/plans/page.tsx"><![CDATA[
+// app/admin-dashboard/(dashboard)/plans/page.tsx
 "use client";
 
-import { Building2, Share2, Save } from "lucide-react";
+import * as React from "react";
+import {
+  Plus,
+  Pencil,
+  Puzzle,
+  Layers,
+  CheckCircle2,
+  CreditCard,
+  Users,
+} from "lucide-react";
+import { toastManager } from "@/components/ui/toast";
 import {
   Card,
   CardHeader,
   CardTitle,
   CardDescription,
   CardContent,
-  CardFooter,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { CitySelector } from "@/components/ui/city-selector";
-import type { ClinicSocials } from "./types";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  getPlansPageDataAction,
+  upsertPlanAction,
+  updateClinicStaffLimitAction,
+  createPlatformModuleAction,
+  confirmClinicPlanPaymentAction,
+} from "./actions";
 
-interface ClinicInfoTabProps {
-  clinicId?: string;
-  clinicName: string;
-  setClinicName: (v: string) => void;
-  managerName: string;
-  setManagerName: (v: string) => void;
-  registerPhone: string;
-  setRegisterPhone: (v: string) => void;
-  officePhone: string;
-  setOfficePhone: (v: string) => void;
-  secondaryPhone: string;
-  setSecondaryPhone: (v: string) => void;
-  medicalCouncilCode: string;
-  setMedicalCouncilCode: (v: string) => void;
-  province: string;
-  setProvince: (v: string) => void;
-  city: string;
-  setCity: (v: string) => void;
-  postalCode: string;
-  setPostalCode: (v: string) => void;
-  address: string;
-  setAddress: (v: string) => void;
-  website: string;
-  setWebsite: (v: string) => void;
-  socials: ClinicSocials;
-  setSocials: React.Dispatch<React.SetStateAction<ClinicSocials>>;
-  isSaving: boolean;
-  onSaveInfo: () => void;
+interface PlanItem {
+  id: string;
+  name: string;
+  description: string;
+  durationDays: number;
+  price: number;
+  maxStaff: number;
+  isActive: boolean;
+  moduleIds: string[];
+  activeClinicsCount: number;
 }
 
-export function ClinicInfoTab(props: ClinicInfoTabProps) {
-  const {
-    clinicId,
-    clinicName,
-    setClinicName,
-    managerName,
-    setManagerName,
-    registerPhone,
-    setRegisterPhone,
-    officePhone,
-    setOfficePhone,
-    secondaryPhone,
-    setSecondaryPhone,
-    medicalCouncilCode,
-    setMedicalCouncilCode,
-    province,
-    setProvince,
-    city,
-    setCity,
-    postalCode,
-    setPostalCode,
-    address,
-    setAddress,
-    website,
-    setWebsite,
-    socials,
-    setSocials,
-    isSaving,
-    onSaveInfo,
-  } = props;
+interface ModuleItem {
+  id: string;
+  key: string;
+  title: string;
+  description: string;
+  routePrefix: string;
+  isActive: boolean;
+}
+
+interface ClinicOption {
+  id: string;
+  name: string;
+  activePlanId: string | null;
+  planExpiresAt: string | null;
+  maxStaffOverride: number | null;
+  effectiveMaxStaff: number;
+  currentStaffCount: number;
+}
+
+export default function AdminPlansPage() {
+  const [loading, setLoading] = React.useState(true);
+  const [saving, setSaving] = React.useState(false);
+
+  const [plans, setPlans] = React.useState<PlanItem[]>([]);
+  const [modules, setModules] = React.useState<ModuleItem[]>([]);
+  const [clinics, setClinics] = React.useState<ClinicOption[]>([]);
+
+  // فرم ساخت / ویرایش پلن
+  const [editingPlanId, setEditingPlanId] = React.useState<string | null>(null);
+  const [planName, setPlanName] = React.useState("");
+  const [planDescription, setPlanDescription] = React.useState("");
+  const [durationDays, setDurationDays] = React.useState("30");
+  const [price, setPrice] = React.useState("0");
+  const [maxStaff, setMaxStaff] = React.useState("5");
+  const [planActive, setPlanActive] = React.useState(true);
+  const [selectedModuleIds, setSelectedModuleIds] = React.useState<string[]>([]);
+
+  // تنظیم تعداد پرسنل مجاز برای یک کلینیک خاص
+  const [staffClinicId, setStaffClinicId] = React.useState("");
+  const [clinicStaffLimitInput, setClinicStaffLimitInput] = React.useState("5");
+
+  // فرم ثبت ماژول جدید برای آینده
+  const [newModKey, setNewModKey] = React.useState("");
+  const [newModTitle, setNewModTitle] = React.useState("");
+  const [newModRoute, setNewModRoute] = React.useState("");
+
+  // تایید پرداخت پلن برای کلینیک
+  const [selectedClinicId, setSelectedClinicId] = React.useState("");
+  const [selectedPayPlanId, setSelectedPayPlanId] = React.useState("");
+  const [paymentRef, setPaymentRef] = React.useState("");
+
+  const loadData = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await getPlansPageDataAction();
+      setPlans(data.plans);
+      setModules(data.modules);
+      setClinics(data.clinics);
+
+      if (!selectedClinicId && data.clinics[0]) {
+        setSelectedClinicId(data.clinics[0].id);
+      }
+      if (!staffClinicId && data.clinics[0]) {
+        setStaffClinicId(data.clinics[0].id);
+        setClinicStaffLimitInput(String(data.clinics[0].effectiveMaxStaff));
+      }
+      if (!selectedPayPlanId && data.plans[0]) {
+        setSelectedPayPlanId(data.plans[0].id);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedClinicId, staffClinicId, selectedPayPlanId]);
+
+  React.useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  function handleSelectStaffClinic(nextId: string) {
+    setStaffClinicId(nextId);
+    const found = clinics.find((c) => c.id === nextId);
+    if (found) {
+      setClinicStaffLimitInput(String(found.effectiveMaxStaff));
+    }
+  }
+
+  function startEditPlan(plan: PlanItem) {
+    setEditingPlanId(plan.id);
+    setPlanName(plan.name);
+    setPlanDescription(plan.description);
+    setDurationDays(String(plan.durationDays));
+    setPrice(String(plan.price));
+    setMaxStaff(String(plan.maxStaff));
+    setPlanActive(plan.isActive);
+    setSelectedModuleIds(plan.moduleIds);
+  }
+
+  function resetPlanForm() {
+    setEditingPlanId(null);
+    setPlanName("");
+    setPlanDescription("");
+    setDurationDays("30");
+    setPrice("0");
+    setMaxStaff("5");
+    setPlanActive(true);
+    setSelectedModuleIds([]);
+  }
+
+  function toggleModuleSelection(moduleId: string) {
+    setSelectedModuleIds((prev) =>
+      prev.includes(moduleId)
+        ? prev.filter((id) => id !== moduleId)
+        : [...prev, moduleId]
+    );
+  }
+
+  async function handleSavePlan(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
+      const res = await upsertPlanAction({
+        id: editingPlanId || undefined,
+        name: planName,
+        description: planDescription,
+        durationDays: Number(durationDays) || 30,
+        price: Number(price) || 0,
+        maxStaff: Number(maxStaff) || 5,
+        isActive: planActive,
+        moduleIds: selectedModuleIds,
+      });
+
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در ذخیره پلن",
+          description: res.error,
+        });
+        return;
+      }
+
+      toastManager.add({
+        type: "success",
+        title: "پلن ذخیره شد",
+        description: "مشخصات پلن، سقف پرسنل و ماژول‌های متصل به‌روزرسانی شدند.",
+      });
+      resetPlanForm();
+      await loadData();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSaveClinicStaffLimit(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving || !staffClinicId) return;
+    setSaving(true);
+    try {
+      const res = await updateClinicStaffLimitAction({
+        clinicId: staffClinicId,
+        maxStaffOverride: Math.max(0, Number(clinicStaffLimitInput) || 0),
+      });
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در ذخیره سقف پرسنل",
+          description: res.error,
+        });
+        return;
+      }
+      toastManager.add({
+        type: "success",
+        title: "سقف پرسنل کلینیک ثبت شد",
+        description: "تعداد پرسنل مجاز این مرکز به‌روزرسانی شد.",
+      });
+      await loadData();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAddNewModule(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
+      const res = await createPlatformModuleAction({
+        key: newModKey,
+        title: newModTitle,
+        routePrefix: newModRoute,
+      });
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در ثبت ماژول",
+          description: res.error,
+        });
+        return;
+      }
+      toastManager.add({
+        type: "success",
+        title: "ماژول جدید ثبت شد",
+        description: "اکنون می‌توانید این ماژول را به هر پلن متصل کنید.",
+      });
+      setNewModKey("");
+      setNewModTitle("");
+      setNewModRoute("");
+      await loadData();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleConfirmPayment(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving || !selectedClinicId || !selectedPayPlanId) return;
+    setSaving(true);
+    try {
+      const res = await confirmClinicPlanPaymentAction({
+        clinicId: selectedClinicId,
+        planId: selectedPayPlanId,
+        paymentRef,
+      });
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در فعال‌سازی پلن",
+          description: res.error,
+        });
+        return;
+      }
+      toastManager.add({
+        type: "success",
+        title: "پرداخت تایید و دسترسی‌ها باز شد",
+        description: `${res.unlockedModuleCount} ماژول پلن برای کلینیک فعال شد.`,
+      });
+      setPaymentRef("");
+      await loadData();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const activeStaffClinic = clinics.find((c) => c.id === staffClinicId);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-7xl mx-auto w-full" dir="rtl">
+      <div>
+        <h1 className="text-xl font-bold text-foreground">
+          مدیریت پلن‌ها، سقف پرسنل و ماژول‌های سیستم
+        </h1>
+        <p className="text-xs text-muted-foreground mt-1">
+          ساخت و ویرایش پلن‌ها، تعیین تعداد پرسنل مجاز پلن یا یک کلینیک خاص، اتصال ماژول‌ها و فعال‌سازی دسترسی پس از پرداخت
+        </p>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2 border-border/60 shadow-xs">
-          <CardHeader className="pb-3 border-b border-border/40">
-            <CardTitle className="text-base font-semibold flex items-center gap-2">
-              <Building2 className="h-4 w-4 text-primary" />
-              مشخصات پایه و موقعیت مکانی
-            </CardTitle>
-            <CardDescription className="text-xs">
-              اطلاعات رسمی، تماس و لوکیشن مرکز درمانی
-            </CardDescription>
+          <CardHeader className="pb-3 border-b border-border/40 flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-base font-semibold flex items-center gap-2">
+                <Layers className="h-4 w-4 text-primary" />
+                {editingPlanId ? "ویرایش پلن" : "ایجاد پلن جدید"}
+              </CardTitle>
+              <CardDescription className="text-xs">
+                نام پلن، مدت (روز)، قیمت، سقف پرسنل و ماژول‌های فعال این پلن را تعیین کنید
+              </CardDescription>
+            </div>
+            {editingPlanId && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-xs"
+                onClick={resetPlanForm}
+              >
+                انصراف از ویرایش
+              </Button>
+            )}
           </CardHeader>
-          <CardContent className="space-y-4 pt-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  نام کلینیک / مرکز درمانی
-                </label>
-                <Input
-                  value={clinicName}
-                  onChange={(e) => setClinicName(e.target.value)}
-                  className="text-xs bg-muted/30"
-                />
+          <CardContent className="pt-4">
+            <form onSubmit={handleSavePlan} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium">نام پلن *</label>
+                  <Input
+                    value={planName}
+                    onChange={(e) => setPlanName(e.target.value)}
+                    placeholder="مثلاً: کلینیک حرفه‌ای"
+                    required
+                    className="text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium">مدت (روز) *</label>
+                  <Input
+                    type="number"
+                    min={1}
+                    dir="ltr"
+                    value={durationDays}
+                    onChange={(e) => setDurationDays(e.target.value)}
+                    required
+                    className="text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium">قیمت پلن *</label>
+                  <Input
+                    type="number"
+                    min={0}
+                    dir="ltr"
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    required
+                    className="text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium">تعداد پرسنل مجاز *</label>
+                  <Input
+                    type="number"
+                    min={1}
+                    dir="ltr"
+                    value={maxStaff}
+                    onChange={(e) => setMaxStaff(e.target.value)}
+                    required
+                    className="text-xs"
+                  />
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  نام و نام خانوادگی مدیر
-                </label>
-                <Input
-                  value={managerName}
-                  onChange={(e) => setManagerName(e.target.value)}
-                  className="text-xs bg-muted/30"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  شماره تماس ثبت‌نام (مدیر)
-                </label>
-                <Input
-                  value={registerPhone}
-                  onChange={(e) => setRegisterPhone(e.target.value)}
-                  dir="ltr"
-                  className="text-xs font-mono bg-muted/30"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  شماره تماس ثابت مطب / کلینیک
-                </label>
-                <Input
-                  value={officePhone}
-                  onChange={(e) => setOfficePhone(e.target.value)}
-                  dir="ltr"
-                  className="text-xs font-mono bg-muted/30"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  شماره تماس دوم
-                </label>
-                <Input
-                  value={secondaryPhone}
-                  onChange={(e) => setSecondaryPhone(e.target.value)}
-                  dir="ltr"
-                  className="text-xs font-mono bg-muted/30"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  کد نظام پزشکی / پروانه
-                </label>
-                <Input
-                  value={medicalCouncilCode}
-                  onChange={(e) => setMedicalCouncilCode(e.target.value)}
-                  dir="ltr"
-                  className="text-xs font-mono bg-muted/30"
-                />
-              </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 items-end">
-              <div className="sm:col-span-2">
-                <CitySelector
-                  province={province}
-                  city={city}
-                  onProvinceChange={(nextProvince) => {
-                    setProvince(nextProvince);
-                    setCity("");
-                  }}
-                  onCityChange={(nextCity) => setCity(nextCity)}
-                />
-              </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-foreground">
-                  کد پستی
-                </label>
+                <label className="text-xs font-medium">توضیحات پلن</label>
                 <Input
-                  value={postalCode}
-                  onChange={(e) => setPostalCode(e.target.value)}
-                  dir="ltr"
-                  placeholder="کد پستی"
-                  className="h-9 text-xs font-mono bg-muted/30"
+                  value={planDescription}
+                  onChange={(e) => setPlanDescription(e.target.value)}
+                  placeholder="توضیح کوتاه درباره امکانات پلن..."
+                  className="text-xs"
                 />
               </div>
-            </div>
 
-            <div className="space-y-1.5 pt-2">
-              <label className="text-xs font-medium text-foreground">
-                نشانی دقیق پستی
-              </label>
-              <Input
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                className="text-xs bg-muted/30"
-              />
-            </div>
+              <div className="space-y-2">
+                <label className="text-xs font-medium">
+                  ماژول‌های متصل به این پلن (با پرداخت پلن باز می‌شوند)
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-xl border border-border/60 p-3.5 bg-muted/20">
+                  {modules.map((mod) => (
+                    <label
+                      key={mod.id}
+                      className="flex items-start gap-2.5 text-xs cursor-pointer select-none p-1.5 rounded-lg hover:bg-background/60"
+                    >
+                      <Checkbox
+                        checked={selectedModuleIds.includes(mod.id)}
+                        onCheckedChange={() => toggleModuleSelection(mod.id)}
+                      />
+                      <div className="space-y-0.5">
+                        <div className="font-medium">{mod.title}</div>
+                        <div className="text-[11px] text-muted-foreground font-mono">
+                          {mod.key}
+                        </div>
+                      </div>
+                    </label>
+                  ))}
+                </div>
+              </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground">
-                آدرس وب‌سایت رسمی
-              </label>
-              <Input
-                value={website}
-                onChange={(e) => setWebsite(e.target.value)}
-                dir="ltr"
-                className="text-xs font-mono bg-muted/30"
-              />
-            </div>
+              <div className="flex items-center justify-between pt-2">
+                <label className="flex items-center gap-2 text-xs cursor-pointer">
+                  <Switch checked={planActive} onCheckedChange={setPlanActive} />
+                  <span>پلن فعال و قابل انتخاب باشد</span>
+                </label>
+
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={saving}
+                  className="gap-1.5 text-xs"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {saving
+                    ? "در حال ذخیره..."
+                    : editingPlanId
+                    ? "ذخیره تغییرات پلن"
+                    : "ثبت پلن جدید"}
+                </Button>
+              </div>
+            </form>
           </CardContent>
         </Card>
 
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <div>
+        <div className="space-y-6">
+          <Card className="border-border/60 shadow-xs">
             <CardHeader className="pb-3 border-b border-border/40">
-              <CardTitle className="text-base font-semibold">
-                لوگو و نشان تجاری
+              <CardTitle className="text-base font-semibold flex items-center gap-2">
+                <Users className="h-4 w-4 text-primary" />
+                تعداد پرسنل مجاز یک کلینیک خاص
               </CardTitle>
               <CardDescription className="text-xs">
-                درج در سربرگ نسخ و پیامک‌ها
+                تعیین سقف پرسنل قابل‌افزودن برای کلینیک انتخاب‌شده
               </CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-col items-center justify-center p-6 space-y-4">
-              <div className="h-32 w-32 rounded-2xl border-2 border-dashed border-border flex items-center justify-center bg-muted/20">
-                <Building2 className="h-10 w-10 text-muted-foreground" />
-              </div>
-              <Button variant="outline" size="sm" className="text-xs">
-                انتخاب تصویر جدید
-              </Button>
+            <CardContent className="pt-4">
+              <form onSubmit={handleSaveClinicStaffLimit} className="space-y-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium">انتخاب کلینیک</label>
+                  <select
+                    value={staffClinicId}
+                    onChange={(e) => handleSelectStaffClinic(e.target.value)}
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs"
+                  >
+                    {clinics.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.id})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {activeStaffClinic && (
+                  <div className="text-[11px] text-muted-foreground rounded-lg bg-muted/40 p-2.5 flex justify-between">
+                    <span>
+                      پرسنل فعلی:{" "}
+                      <strong className="text-foreground">
+                        {activeStaffClinic.currentStaffCount.toLocaleString("fa-IR")}
+                      </strong>
+                    </span>
+                    <span>
+                      سقف فعلی:{" "}
+                      <strong className="text-foreground">
+                        {activeStaffClinic.effectiveMaxStaff.toLocaleString("fa-IR")}
+                      </strong>
+                    </span>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label className="text-xs font-medium">
+                    تعداد پرسنل مجاز این کلینیک
+                  </label>
+                  <Input
+                    type="number"
+                    min={0}
+                    dir="ltr"
+                    value={clinicStaffLimitInput}
+                    onChange={(e) => setClinicStaffLimitInput(e.target.value)}
+                    className="text-xs"
+                  />
+                </div>
+
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={saving || !staffClinicId}
+                  className="w-full text-xs"
+                >
+                  ذخیره تعداد پرسنل کلینیک
+                </Button>
+              </form>
             </CardContent>
-          </div>
-          <CardFooter className="border-t border-border/40 p-4 bg-muted/20 text-xs text-muted-foreground flex justify-between">
-            <span>شناسه کلینیک:</span>
-            <span className="font-mono text-xs">{clinicId}</span>
-          </CardFooter>
-        </Card>
+          </Card>
+
+          <Card className="border-border/60 shadow-xs">
+            <CardHeader className="pb-3 border-b border-border/40">
+              <CardTitle className="text-base font-semibold flex items-center gap-2">
+                <CreditCard className="h-4 w-4 text-primary" />
+                تایید پرداخت و باز کردن دسترسی کلینیک
+              </CardTitle>
+              <CardDescription className="text-xs">
+                پس از پرداخت پلن، ماژول‌های همان پلن روی کلینیک فعال می‌شوند
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="pt-4">
+              <form onSubmit={handleConfirmPayment} className="space-y-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium">انتخاب کلینیک</label>
+                  <select
+                    value={selectedClinicId}
+                    onChange={(e) => setSelectedClinicId(e.target.value)}
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs"
+                  >
+                    {clinics.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.id})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-medium">انتخاب پلن پرداخت‌شده</label>
+                  <select
+                    value={selectedPayPlanId}
+                    onChange={(e) => setSelectedPayPlanId(e.target.value)}
+                    className="w-full h-9 rounded-md border border-input bg-background px-3 text-xs"
+                  >
+                    {plans.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.durationDays} روز)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-medium">کد پیگیری پرداخت (اختیاری)</label>
+                  <Input
+                    value={paymentRef}
+                    onChange={(e) => setPaymentRef(e.target.value)}
+                    dir="ltr"
+                    placeholder="TRACK-12345"
+                    className="text-xs font-mono"
+                  />
+                </div>
+
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={saving || plans.length === 0}
+                  className="w-full gap-1.5 text-xs"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  تایید پرداخت و فعال‌سازی دسترسی
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card className="border-border/60 shadow-xs">
+            <CardHeader className="pb-3 border-b border-border/40">
+              <CardTitle className="text-base font-semibold flex items-center gap-2">
+                <Puzzle className="h-4 w-4 text-primary" />
+                ثبت ماژول جدید (برای آینده)
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4">
+              <form onSubmit={handleAddNewModule} className="space-y-3">
+                <Input
+                  value={newModTitle}
+                  onChange={(e) => setNewModTitle(e.target.value)}
+                  placeholder="عنوان ماژول (مثلاً: دستیار اینستاگرام)"
+                  required
+                  className="text-xs"
+                />
+                <Input
+                  value={newModKey}
+                  onChange={(e) => setNewModKey(e.target.value)}
+                  dir="ltr"
+                  placeholder="کلید یکتا (مثلاً: instagram_bot)"
+                  required
+                  className="text-xs font-mono"
+                />
+                <Input
+                  value={newModRoute}
+                  onChange={(e) => setNewModRoute(e.target.value)}
+                  dir="ltr"
+                  placeholder="مسیر مرتبط (مثلاً: /clinic-dashboard/instagram)"
+                  className="text-xs font-mono"
+                />
+                <Button
+                  type="submit"
+                  variant="outline"
+                  size="sm"
+                  disabled={saving}
+                  className="w-full text-xs"
+                >
+                  افزودن ماژول به سیستم
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
       <Card className="border-border/60 shadow-xs">
         <CardHeader className="pb-3 border-b border-border/40">
-          <CardTitle className="text-base font-semibold flex items-center gap-2">
-            <Share2 className="h-4 w-4 text-primary" />
-            شبکه‌های اجتماعی و کانال‌های اطلاع‌رسانی
+          <CardTitle className="text-base font-semibold">
+            لیست پلن‌های ایجادشده ({plans.length.toLocaleString("fa-IR")})
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4 pt-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-3.5 rounded-lg border border-border/60 bg-muted/20 space-y-2">
-              <div className="font-semibold text-xs text-pink-600">
-                اینستاگرام
-              </div>
-              <Input
-                value={socials.instagram.handle}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    instagram: { ...socials.instagram, handle: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="@username"
-              />
-              <Input
-                value={socials.instagram.phone}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    instagram: { ...socials.instagram, phone: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="0912..."
-              />
+        <CardContent className="pt-4">
+          {loading ? (
+            <div className="text-xs text-muted-foreground py-6 text-center">
+              در حال بارگذاری...
             </div>
-
-            <div className="p-3.5 rounded-lg border border-border/60 bg-muted/20 space-y-2">
-              <div className="font-semibold text-xs text-sky-600">
-                کانال تلگرام
-              </div>
-              <Input
-                value={socials.telegram.channel}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    telegram: { ...socials.telegram, channel: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="@channel"
-              />
-              <Input
-                value={socials.telegram.phone}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    telegram: { ...socials.telegram, phone: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="0912..."
-              />
+          ) : plans.length === 0 ? (
+            <div className="text-xs text-muted-foreground py-6 text-center">
+              هنوز پلنی ساخته نشده است. از فرم بالا اولین پلن را ایجاد کنید.
             </div>
-
-            <div className="p-3.5 rounded-lg border border-border/60 bg-muted/20 space-y-2">
-              <div className="font-semibold text-xs text-emerald-600">
-                پیام‌رسان بله
-              </div>
-              <Input
-                value={socials.bale.channel}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    bale: { ...socials.bale, channel: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="ble.ir/channel"
-              />
-              <Input
-                value={socials.bale.phone}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    bale: { ...socials.bale, phone: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="0912..."
-              />
-            </div>
-
-            <div className="p-3.5 rounded-lg border border-border/60 bg-muted/20 space-y-2">
-              <div className="font-semibold text-xs text-purple-600">
-                کانال روبیکا
-              </div>
-              <Input
-                value={socials.rubika.channel}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    rubika: { ...socials.rubika, channel: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="rubika.ir/channel"
-              />
-              <Input
-                value={socials.rubika.phone}
-                onChange={(e) =>
-                  setSocials({
-                    ...socials,
-                    rubika: { ...socials.rubika, phone: e.target.value },
-                  })
-                }
-                dir="ltr"
-                className="text-xs font-mono h-8 bg-background"
-                placeholder="0912..."
-              />
-            </div>
-          </div>
-        </CardContent>
-        <CardFooter className="border-t border-border/40 pt-4 flex justify-end">
-          <Button
-            type="button"
-            size="sm"
-            disabled={isSaving}
-            onClick={onSaveInfo}
-            className="gap-1.5 text-xs"
-          >
-            <Save className="h-3.5 w-3.5" />
-            {isSaving ? "در حال ذخیره اطلاعات..." : "ذخیره اطلاعات کلینیک"}
-          </Button>
-        </CardFooter>
-      </Card>
-    </div>
-  );
-}
-]]></file>
-
-<file path="components/admin-dashboard/clinic-profile/ClinicPlansTab.tsx"><![CDATA[
-// components/admin-dashboard/clinic-profile/ClinicPlansTab.tsx
-"use client";
-
-import * as React from "react";
-import { Sparkles, Plus, Save, Trash2, Check } from "lucide-react";
-import type { PlanTier } from "@prisma/client";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-  CardFooter,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  DEFAULT_CLINIC_MODULES,
-  type ClinicModuleKey,
-  type ClinicModulesState,
-  type CustomClinicPlanConfig,
-} from "./types";
-
-const MODULE_LABELS: { key: ClinicModuleKey; label: string }[] = [
-  { key: "storage", label: "فضای ذخیره‌سازی ابری" },
-  { key: "sms", label: "ماژول پیامک و OTP" },
-  { key: "voiceAssistant", label: "دستیار صوتی AI" },
-  { key: "socialAssistant", label: "دستیار شبکه‌های اجتماعی" },
-  { key: "dataExport", label: "خروجی کامل داده‌ها" },
-  { key: "commission", label: "کمیسیون و پرکیس" },
-  { key: "callCenter", label: "کال‌سنتر و ویپ ابری" },
-  { key: "smartFollowup", label: "پیگیری هوشمند درمان" },
-];
-
-const DEFAULT_TIERS: { tier: PlanTier; title: string }[] = [
-  { tier: "FREE", title: "پلن رایگان" },
-  { tier: "OFFICE", title: "پلن مطب" },
-  { tier: "CLINIC", title: "پلن کلینیک" },
-];
-
-interface ClinicPlansTabProps {
-  currentPlan: PlanTier;
-  setCurrentPlan: (plan: PlanTier) => void;
-  daysRemaining: number;
-  smsBalance: number;
-  addDays: string;
-  setAddDays: (v: string) => void;
-  addSmsCount: string;
-  setAddSmsCount: (v: string) => void;
-  customPlans: CustomClinicPlanConfig[];
-  setCustomPlans: React.Dispatch<React.SetStateAction<CustomClinicPlanConfig[]>>;
-  planDefaultModules: Partial<Record<PlanTier, Partial<ClinicModulesState>>>;
-  setPlanDefaultModules: React.Dispatch<
-    React.SetStateAction<Partial<Record<PlanTier, Partial<ClinicModulesState>>>>
-  >;
-  onApplyDefaultModulesToClinic: (mods: ClinicModulesState) => void;
-  isSaving: boolean;
-  onSavePlan: () => void;
-}
-
-export function ClinicPlansTab({
-  currentPlan,
-  setCurrentPlan,
-  daysRemaining,
-  smsBalance,
-  addDays,
-  setAddDays,
-  addSmsCount,
-  setAddSmsCount,
-  customPlans,
-  setCustomPlans,
-  planDefaultModules,
-  setPlanDefaultModules,
-  onApplyDefaultModulesToClinic,
-  isSaving,
-  onSavePlan,
-}: ClinicPlansTabProps) {
-  const [selectedDefaultTier, setSelectedDefaultTier] =
-    React.useState<PlanTier>(currentPlan);
-
-  const [newPlanName, setNewPlanName] = React.useState("");
-  const [newPlanTier, setNewPlanTier] = React.useState<PlanTier>("CLINIC");
-  const [newPlanDays, setNewPlanDays] = React.useState("30");
-  const [newPlanPrice, setNewPlanPrice] = React.useState("0");
-  const [newPlanModules, setNewPlanModules] = React.useState<ClinicModulesState>(
-    { ...DEFAULT_CLINIC_MODULES }
-  );
-
-  const activeTierModules: ClinicModulesState = {
-    ...DEFAULT_CLINIC_MODULES,
-    ...(planDefaultModules[selectedDefaultTier] || {}),
-  };
-
-  function toggleDefaultTierModule(key: ClinicModuleKey) {
-    const nextValue = !activeTierModules[key];
-    setPlanDefaultModules((prev) => ({
-      ...prev,
-      [selectedDefaultTier]: {
-        ...(prev[selectedDefaultTier] || {}),
-        [key]: nextValue,
-      },
-    }));
-  }
-
-  function toggleNewPlanModule(key: ClinicModuleKey) {
-    setNewPlanModules((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }));
-  }
-
-  function handleAddPlan() {
-    const cleanName = newPlanName.trim();
-    if (!cleanName) return;
-
-    const days = Math.max(1, Number(newPlanDays) || 30);
-    const price = Math.max(0, Number(newPlanPrice) || 0);
-
-    const created: CustomClinicPlanConfig = {
-      id: `custom-${Date.now()}`,
-      name: cleanName,
-      tier: newPlanTier,
-      days,
-      price,
-      defaultModules: { ...newPlanModules },
-    };
-
-    setCustomPlans((prev) => [created, ...prev]);
-    setNewPlanName("");
-    setNewPlanDays("30");
-    setNewPlanPrice("0");
-    setNewPlanModules({ ...DEFAULT_CLINIC_MODULES });
-  }
-
-  function handleRemovePlan(id: string) {
-    setCustomPlans((prev) => prev.filter((item) => item.id !== id));
-  }
-
-  function handleSelectCustomPlan(plan: CustomClinicPlanConfig) {
-    setCurrentPlan(plan.tier);
-    setAddDays(String(plan.days));
-    onApplyDefaultModulesToClinic(plan.defaultModules);
-  }
-
-  return (
-    <div className="space-y-6">
-      <Card className="border-border/60 shadow-xs border-primary/20 bg-primary/5">
-        <CardHeader className="pb-3 flex flex-row items-center justify-between">
-          <div>
-            <CardTitle className="text-base font-semibold flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-primary" />
-              اشتراک فعال، تمدید روز و شارژ پیامکی مرکز
-            </CardTitle>
-            <CardDescription className="text-xs">
-              تغییر پلن فعال کلینیک، افزودن روز اشتراک و افزایش موجودی پیامک
-            </CardDescription>
-          </div>
-          <Badge className="bg-primary text-primary-foreground text-xs px-3 py-1">
-            {currentPlan}
-          </Badge>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
-            <div className="p-3 rounded-lg bg-background border border-border/60">
-              <div className="text-xs text-muted-foreground">
-                روزهای فعال باقیمانده
-              </div>
-              <div className="text-2xl font-bold mt-1 text-foreground">
-                {daysRemaining.toLocaleString("fa-IR")} روز
-              </div>
-              <div className="mt-2 flex items-center gap-2">
-                <Input
-                  type="number"
-                  value={addDays}
-                  onChange={(e) => setAddDays(e.target.value)}
-                  className="h-8 text-xs"
-                  dir="ltr"
-                />
-                <span className="text-[11px] text-muted-foreground">
-                  افزودن روز
-                </span>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-lg bg-background border border-border/60">
-              <div className="text-xs text-muted-foreground">
-                شارژ فعلی پیامک (تعداد پیامک)
-              </div>
-              <div className="text-2xl font-bold mt-1 text-foreground">
-                {smsBalance.toLocaleString("fa-IR")}
-              </div>
-              <div className="mt-2 flex items-center gap-2">
-                <Input
-                  type="number"
-                  value={addSmsCount}
-                  onChange={(e) => setAddSmsCount(e.target.value)}
-                  className="h-8 text-xs"
-                  dir="ltr"
-                />
-                <span className="text-[11px] text-muted-foreground">
-                  افزودن پیامک
-                </span>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-lg bg-background border border-border/60 flex flex-col justify-between">
-              <div className="text-xs text-muted-foreground">پلن فعال مرکز</div>
-              <div className="flex gap-1.5 mt-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={currentPlan === "CLINIC" ? "default" : "outline"}
-                  className="text-xs flex-1 h-8"
-                  onClick={() => setCurrentPlan("CLINIC")}
-                >
-                  کلینیک
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={currentPlan === "OFFICE" ? "default" : "outline"}
-                  className="text-xs flex-1 h-8"
-                  onClick={() => setCurrentPlan("OFFICE")}
-                >
-                  مطب
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={currentPlan === "FREE" ? "default" : "outline"}
-                  className="text-xs flex-1 h-8"
-                  onClick={() => setCurrentPlan("FREE")}
-                >
-                  رایگان
-                </Button>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card className="border-border/60 shadow-xs">
-          <CardHeader className="pb-3 border-b border-border/40">
-            <CardTitle className="text-base font-semibold">
-              ایجاد پلن جدید برای کلینیک‌ها
-            </CardTitle>
-            <CardDescription className="text-xs">
-              نام پلن، مدت اعتبار (روز)، قیمت و ماژول‌های دیفالت فعال را مشخص کنید
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4 pt-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">نام پلن *</label>
-                <Input
-                  value={newPlanName}
-                  onChange={(e) => setNewPlanName(e.target.value)}
-                  placeholder="مثلاً: کلینیک ویژه ۶ ماهه"
-                  className="text-xs"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">سطح پایه پلن</label>
-                <div className="flex gap-1.5">
-                  {DEFAULT_TIERS.map((t) => (
-                    <Button
-                      key={t.tier}
-                      type="button"
-                      size="sm"
-                      variant={newPlanTier === t.tier ? "default" : "outline"}
-                      className="text-xs flex-1 h-9"
-                      onClick={() => setNewPlanTier(t.tier)}
-                    >
-                      {t.tier}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">مدت (روز)</label>
-                <Input
-                  type="number"
-                  min={1}
-                  dir="ltr"
-                  value={newPlanDays}
-                  onChange={(e) => setNewPlanDays(e.target.value)}
-                  className="text-xs"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">قیمت (تومان)</label>
-                <Input
-                  type="number"
-                  min={0}
-                  dir="ltr"
-                  value={newPlanPrice}
-                  onChange={(e) => setNewPlanPrice(e.target.value)}
-                  className="text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2 pt-1">
-              <label className="text-xs font-medium">
-                ماژول‌های دیفالت فعال در این پلن
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-border/60 p-3 bg-muted/20">
-                {MODULE_LABELS.map((mod) => (
-                  <label
-                    key={mod.key}
-                    className="flex items-center gap-2 text-xs cursor-pointer select-none"
-                  >
-                    <Checkbox
-                      checked={newPlanModules[mod.key]}
-                      onCheckedChange={() => toggleNewPlanModule(mod.key)}
-                    />
-                    <span>{mod.label}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          </CardContent>
-          <CardFooter className="border-t border-border/40 pt-4 flex justify-end">
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleAddPlan}
-              className="gap-1.5 text-xs"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              افزودن پلن به لیست
-            </Button>
-          </CardFooter>
-        </Card>
-
-        <Card className="border-border/60 shadow-xs">
-          <CardHeader className="pb-3 border-b border-border/40">
-            <CardTitle className="text-base font-semibold">
-              تعیین ماژول‌های دیفالت برای پلن‌های پیش‌فرض
-            </CardTitle>
-            <CardDescription className="text-xs">
-              پلن پیش‌فرض را انتخاب کنید و ماژول‌های فعال دیفالت آن را بچینید
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4 pt-4">
-            <div className="flex gap-2">
-              {DEFAULT_TIERS.map((item) => (
-                <Button
-                  key={item.tier}
-                  type="button"
-                  size="sm"
-                  variant={selectedDefaultTier === item.tier ? "default" : "outline"}
-                  className="text-xs flex-1"
-                  onClick={() => setSelectedDefaultTier(item.tier)}
-                >
-                  {item.title}
-                </Button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-lg border border-border/60 p-3 bg-muted/20">
-              {MODULE_LABELS.map((mod) => (
-                <label
-                  key={mod.key}
-                  className="flex items-center gap-2 text-xs cursor-pointer select-none"
-                >
-                  <Checkbox
-                    checked={activeTierModules[mod.key]}
-                    onCheckedChange={() => toggleDefaultTierModule(mod.key)}
-                  />
-                  <span>{mod.label}</span>
-                </label>
-              ))}
-            </div>
-
-            <div className="flex justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="text-xs gap-1.5"
-                onClick={() => onApplyDefaultModulesToClinic(activeTierModules)}
-              >
-                <Check className="h-3.5 w-3.5" />
-                اعمال این ماژول‌ها روی کلینیک فعلی
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {customPlans.length > 0 && (
-        <Card className="border-border/60 shadow-xs">
-          <CardHeader className="pb-3 border-b border-border/40">
-            <CardTitle className="text-base font-semibold">
-              پلن‌های تعریف‌شده ({customPlans.length.toLocaleString("fa-IR")})
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-4">
-            {customPlans.map((plan) => {
-              const enabledCount = Object.values(plan.defaultModules).filter(
-                Boolean
-              ).length;
-              return (
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {plans.map((plan) => (
                 <div
                   key={plan.id}
                   className="rounded-xl border border-border/60 bg-muted/20 p-4 flex flex-col justify-between gap-3"
                 >
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-sm">{plan.name}</span>
-                      <Badge variant="outline" className="text-[11px]">
-                        {plan.tier}
+                      <h3 className="font-bold text-sm">{plan.name}</h3>
+                      <Badge
+                        variant={plan.isActive ? "default" : "secondary"}
+                        className="text-[11px]"
+                      >
+                        {plan.isActive ? "فعال" : "غیرفعال"}
                       </Badge>
                     </div>
                     <div className="text-xs text-muted-foreground">
-                      مدت: {plan.days.toLocaleString("fa-IR")} روز • قیمت:{" "}
-                      {plan.price.toLocaleString("fa-IR")} تومان
+                      مدت:{" "}
+                      <strong>{plan.durationDays.toLocaleString("fa-IR")}</strong> روز •
+                      قیمت: <strong>{plan.price.toLocaleString("fa-IR")}</strong> •
+                      سقف پرسنل:{" "}
+                      <strong>{plan.maxStaff.toLocaleString("fa-IR")}</strong> نفر
                     </div>
-                    <div className="text-[11px] text-primary">
-                      {enabledCount.toLocaleString("fa-IR")} ماژول دیفالت فعال
+                    <div className="text-xs text-muted-foreground">
+                      تعداد ماژول متصل:{" "}
+                      <strong className="text-foreground">
+                        {plan.moduleIds.length.toLocaleString("fa-IR")}
+                      </strong>{" "}
+                      • مراکز فعال:{" "}
+                      <strong className="text-foreground">
+                        {plan.activeClinicsCount.toLocaleString("fa-IR")}
+                      </strong>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2 border-t pt-2.5">
+                  <div className="flex justify-end border-t pt-2.5">
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="text-xs h-7"
-                      onClick={() => handleSelectCustomPlan(plan)}
+                      className="text-xs h-7 gap-1"
+                      onClick={() => startEditPlan(plan)}
                     >
-                      اعمال روی مرکز
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="text-xs h-7 text-destructive"
-                      onClick={() => handleRemovePlan(plan.id)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Pencil className="h-3 w-3" />
+                      ویرایش پلن و ماژول‌ها
                     </Button>
                   </div>
                 </div>
-              );
-            })}
-          </CardContent>
-        </Card>
-      )}
-
-      <div className="flex justify-end">
-        <Button
-          type="button"
-          size="sm"
-          disabled={isSaving}
-          onClick={onSavePlan}
-          className="gap-1.5 text-xs"
-        >
-          <Save className="h-3.5 w-3.5" />
-          {isSaving ? "در حال ذخیره پلن‌ها..." : "ذخیره تغییرات پلن‌ها"}
-        </Button>
-      </div>
-    </div>
-  );
-}
-]]></file>
-
-<file path="components/admin-dashboard/clinic-profile/ClinicModulesTab.tsx"><![CDATA[
-// components/admin-dashboard/clinic-profile/ClinicModulesTab.tsx
-"use client";
-
-import {
-  HardDrive,
-  MessageSquare,
-  Mic,
-  Bot,
-  Database,
-  Calculator,
-  Headphones,
-  BellRing,
-  Sliders,
-  FileSpreadsheet,
-  Save,
-} from "lucide-react";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardContent,
-  CardFooter,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
-import { Progress } from "@/components/ui/progress";
-import type { ClinicModuleKey, ClinicModulesState } from "./types";
-
-interface ClinicModulesTabProps {
-  modules: ClinicModulesState;
-  setModules: React.Dispatch<React.SetStateAction<ClinicModulesState>>;
-  smsBalance: number;
-  isSaving: boolean;
-  onSaveModules: () => void;
-}
-
-export function ClinicModulesTab({
-  modules,
-  setModules,
-  smsBalance,
-  isSaving,
-  onSaveModules,
-}: ClinicModulesTabProps) {
-  function toggleModule(key: ClinicModuleKey) {
-    setModules((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }));
-  }
-
-  return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-purple-500/10 text-purple-600 flex items-center justify-center">
-                <HardDrive className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.storage}
-                onCheckedChange={() => toggleModule("storage")}
-              />
+              ))}
             </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              فضای ذخیره‌سازی ابری
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">فضای ابری کلینیک</div>
-            <Progress value={65} className="h-1.5" />
-          </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <Sliders className="h-3 w-3" />
-              مدیریت سهمیه
-            </Button>
-          </CardFooter>
-        </Card>
-
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center">
-                <MessageSquare className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.sms}
-                onCheckedChange={() => toggleModule("sms")}
-              />
-            </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              ماژول پیامک و OTP
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">
-              {smsBalance.toLocaleString("fa-IR")} پیامک مانده
-            </div>
-            <Progress value={80} className="h-1.5" />
-          </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <Sliders className="h-3 w-3" />
-              تنظیمات پنل پیامک
-            </Button>
-          </CardFooter>
-        </Card>
-
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
-                <Mic className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.voiceAssistant}
-                onCheckedChange={() => toggleModule("voiceAssistant")}
-              />
-            </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              دستیار صوتی AI
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">
-              {modules.voiceAssistant ? "فعال" : "غیرفعال"}
-            </div>
-          </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <Sliders className="h-3 w-3" />
-              تنظیمات صدا
-            </Button>
-          </CardFooter>
-        </Card>
-
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-pink-500/10 text-pink-600 flex items-center justify-center">
-                <Bot className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.socialAssistant}
-                onCheckedChange={() => toggleModule("socialAssistant")}
-              />
-            </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              دستیار شبکه‌های اجتماعی
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">
-              {modules.socialAssistant ? "فعال" : "غیرفعال"}
-            </div>
-          </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <Sliders className="h-3 w-3" />
-              سناریوی ربات
-            </Button>
-          </CardFooter>
-        </Card>
-
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-amber-500/10 text-amber-600 flex items-center justify-center">
-                <Database className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.dataExport}
-                onCheckedChange={() => toggleModule("dataExport")}
-              />
-            </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              خروجی کامل داده‌ها
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">خروجی اکسل و JSON</div>
-          </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <FileSpreadsheet className="h-3 w-3" />
-              تنظیم خروجی
-            </Button>
-          </CardFooter>
-        </Card>
-
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-teal-500/10 text-teal-600 flex items-center justify-center">
-                <Calculator className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.commission}
-                onCheckedChange={() => toggleModule("commission")}
-              />
-            </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              کمیسیون و پرکیس
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">کمیسیون و پرکیس</div>
-          </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <Sliders className="h-3 w-3" />
-              فرمول درصدها
-            </Button>
-          </CardFooter>
-        </Card>
-
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-indigo-500/10 text-indigo-600 flex items-center justify-center">
-                <Headphones className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.callCenter}
-                onCheckedChange={() => toggleModule("callCenter")}
-              />
-            </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              کال‌سنتر و ویپ ابری
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">
-              {modules.callCenter ? "فعال" : "غیرفعال"}
-            </div>
-          </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <Sliders className="h-3 w-3" />
-              تنظیمات سانترال
-            </Button>
-          </CardFooter>
-        </Card>
-
-        <Card className="border-border/60 shadow-xs flex flex-col justify-between">
-          <CardHeader className="p-4 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="h-8 w-8 rounded-lg bg-orange-500/10 text-orange-600 flex items-center justify-center">
-                <BellRing className="h-4 w-4" />
-              </div>
-              <Switch
-                checked={modules.smartFollowup}
-                onCheckedChange={() => toggleModule("smartFollowup")}
-              />
-            </div>
-            <CardTitle className="text-sm font-semibold mt-2">
-              پیگیری هوشمند درمان
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-1 space-y-2">
-            <div className="text-xs font-medium">پیام‌های مراقبتی</div>
-          </CardContent>
-          <CardFooter className="p-3 pt-0">
-            <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
-              <Sliders className="h-3 w-3" />
-              تقویم سناریو
-            </Button>
-          </CardFooter>
-        </Card>
-      </div>
-
-      <div className="flex justify-end">
-        <Button
-          type="button"
-          size="sm"
-          disabled={isSaving}
-          onClick={onSaveModules}
-          className="gap-1.5 text-xs"
-        >
-          <Save className="h-3.5 w-3.5" />
-          {isSaving ? "در حال ذخیره ماژول‌ها..." : "ذخیره تغییرات ماژول‌ها"}
-        </Button>
-      </div>
-    </div>
-  );
-}
-]]></file>
-
-<file path="components/admin-dashboard/ClinicProfile.tsx"><![CDATA[
-// components/admin-dashboard/ClinicProfile.tsx
-"use client";
-
-import * as React from "react";
-import { useRouter } from "next/navigation";
-import {
-  Building2,
-  Phone,
-  MessageSquare,
-  CreditCard,
-  Tag,
-  Layers,
-  Puzzle,
-} from "lucide-react";
-import type { PlanTier } from "@prisma/client";
-import { toastManager } from "@/components/ui/toast";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import {
-  saveClinicInfoAction,
-  saveClinicPlanAction,
-  saveClinicModulesAction,
-} from "@/app/admin-dashboard/(dashboard)/clinics/actions";
-import {
-  DEFAULT_CLINIC_MODULES,
-  type ClinicProfileProps,
-  type ClinicSocials,
-  type ClinicModulesState,
-  type CustomClinicPlanConfig,
-} from "./clinic-profile/types";
-import { ClinicProfileHeader } from "./clinic-profile/ClinicProfileHeader";
-import { ClinicInfoTab } from "./clinic-profile/ClinicInfoTab";
-import { ClinicPlansTab } from "./clinic-profile/ClinicPlansTab";
-import { ClinicModulesTab } from "./clinic-profile/ClinicModulesTab";
-import { ClinicSecondaryTabs } from "./clinic-profile/ClinicSecondaryTabs";
-
-export type { ClinicProfileProps };
-
-const TAB_TRIGGER_CLASS =
-  "gap-2 text-xs rounded-lg px-4 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs";
-
-export function ClinicProfile({ initialData }: ClinicProfileProps) {
-  const router = useRouter();
-  const [savingSection, setSavingSection] = React.useState<
-    "info" | "plans" | "modules" | null
-  >(null);
-
-  const [province, setProvince] = React.useState(initialData?.province || "تهران");
-  const [city, setCity] = React.useState(initialData?.city || "تهران");
-  const [clinicName, setClinicName] = React.useState(
-    initialData?.name || `کلینیک تخصصی (${initialData?.id || "ثبت‌شده"})`
-  );
-  const [managerName, setManagerName] = React.useState(
-    initialData?.managerName || "مدیر مرکز"
-  );
-  const [registerPhone, setRegisterPhone] = React.useState(
-    initialData?.registerPhone || ""
-  );
-  const [officePhone, setOfficePhone] = React.useState(
-    initialData?.officePhone || ""
-  );
-  const [secondaryPhone, setSecondaryPhone] = React.useState(
-    initialData?.secondaryPhone || ""
-  );
-  const [postalCode, setPostalCode] = React.useState(
-    initialData?.postalCode || ""
-  );
-  const [medicalCouncilCode, setMedicalCouncilCode] = React.useState(
-    initialData?.medicalCouncilCode || ""
-  );
-  const [address, setAddress] = React.useState(initialData?.address || "");
-  const [website, setWebsite] = React.useState(initialData?.website || "");
-
-  const [currentPlan, setCurrentPlan] = React.useState<PlanTier>(
-    initialData?.currentPlan || "FREE"
-  );
-  const [addDays, setAddDays] = React.useState("30");
-  const [addSmsCount, setAddSmsCount] = React.useState("0");
-
-  const [modules, setModules] = React.useState<ClinicModulesState>({
-    ...DEFAULT_CLINIC_MODULES,
-    ...(initialData?.modules || {}),
-  });
-
-  const [planDefaultModules, setPlanDefaultModules] = React.useState<
-    Partial<Record<PlanTier, Partial<ClinicModulesState>>>
-  >(initialData?.planDefaultModules || {});
-
-  const [customPlans, setCustomPlans] = React.useState<CustomClinicPlanConfig[]>(
-    initialData?.customPlans || []
-  );
-
-  const [socials, setSocials] = React.useState<ClinicSocials>({
-    instagram: {
-      handle: initialData?.socials?.instagram?.handle || "",
-      phone: initialData?.socials?.instagram?.phone || "",
-    },
-    telegram: {
-      channel: initialData?.socials?.telegram?.channel || "",
-      phone: initialData?.socials?.telegram?.phone || "",
-    },
-    bale: {
-      channel: initialData?.socials?.bale?.channel || "",
-      phone: initialData?.socials?.bale?.phone || "",
-    },
-    rubika: {
-      channel: initialData?.socials?.rubika?.channel || "",
-      phone: initialData?.socials?.rubika?.phone || "",
-    },
-    eitaa: {
-      channel: initialData?.socials?.eitaa?.channel || "",
-      phone: initialData?.socials?.eitaa?.phone || "",
-    },
-  });
-
-  async function handleSaveInfo() {
-    if (!initialData?.id || savingSection) return;
-    setSavingSection("info");
-    try {
-      const res = await saveClinicInfoAction({
-        clinicId: initialData.id,
-        name: clinicName,
-        managerName,
-        landlinePhone: officePhone,
-        secondaryPhone,
-        postalCode,
-        medicalCouncilCode,
-        province,
-        city,
-        address,
-        website,
-        socials,
-      });
-
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در ذخیره اطلاعات",
-          description: res.error || "ذخیره اطلاعات کلینیک انجام نشد.",
-        });
-        return;
-      }
-
-      toastManager.add({
-        type: "success",
-        title: "اطلاعات کلینیک ذخیره شد",
-        description: "فقط تغییرات مربوط به اطلاعات کلینیک ثبت شد.",
-      });
-      router.refresh();
-    } finally {
-      setSavingSection(null);
-    }
-  }
-
-  async function handleSavePlans() {
-    if (!initialData?.id || savingSection) return;
-    setSavingSection("plans");
-    try {
-      const res = await saveClinicPlanAction({
-        clinicId: initialData.id,
-        currentPlan,
-        addDays: Number(addDays) || 0,
-        addSmsCount: Number(addSmsCount) || 0,
-        customPlans,
-        planDefaultModules,
-      });
-
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در ذخیره پلن‌ها",
-          description: res.error || "ذخیره تغییرات پلن‌ها انجام نشد.",
-        });
-        return;
-      }
-
-      toastManager.add({
-        type: "success",
-        title: "تغییرات پلن‌ها ذخیره شد",
-        description: "پلن فعال، روزها، شارژ پیامکی و تنظیمات پلن‌ها ثبت شد.",
-      });
-      setAddSmsCount("0");
-      router.refresh();
-    } finally {
-      setSavingSection(null);
-    }
-  }
-
-  async function handleSaveModules() {
-    if (!initialData?.id || savingSection) return;
-    setSavingSection("modules");
-    try {
-      const res = await saveClinicModulesAction({
-        clinicId: initialData.id,
-        modules,
-      });
-
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در ذخیره ماژول‌ها",
-          description: res.error || "ذخیره وضعیت ماژول‌ها انجام نشد.",
-        });
-        return;
-      }
-
-      toastManager.add({
-        type: "success",
-        title: "وضعیت ماژول‌ها ذخیره شد",
-        description: "فقط تغییرات ماژول‌های مرکز ذخیره شد.",
-      });
-      router.refresh();
-    } finally {
-      setSavingSection(null);
-    }
-  }
-
-  function handleApplyDefaultModulesToClinic(nextMods: ClinicModulesState) {
-    setModules({ ...nextMods });
-    toastManager.add({
-      type: "success",
-      title: "ماژول‌های دیفالت اعمال شد",
-      description:
-        "برای ثبت نهایی در دیتابیس، دکمه ذخیره پلن‌ها یا ذخیره ماژول‌ها را بزنید.",
-    });
-  }
-
-  const tickets = initialData?.tickets ?? [];
-  const smsLogs = initialData?.smsLogs ?? [];
-  const subscriptions = initialData?.subscriptions ?? [];
-
-  return (
-    <div className="flex flex-col gap-6 max-w-7xl mx-auto w-full" dir="rtl">
-      <ClinicProfileHeader
-        clinicName={clinicName}
-        managerName={managerName}
-        registerPhone={registerPhone}
-        province={province}
-        city={city}
-        smsBalance={initialData?.smsBalance ?? 0}
-        isPending={savingSection !== null}
-        onSave={handleSaveInfo}
-      />
-
-      <Tabs defaultValue="info" dir="rtl" className="w-full">
-        <div className="flex justify-center w-full mb-6">
-          <TabsList className="p-1 bg-muted/70 border border-border/60 rounded-xl max-w-full overflow-x-auto justify-start sm:justify-center gap-1 [&_[data-slot=tabs-indicator]]:hidden">
-            <TabsTrigger value="info" className={TAB_TRIGGER_CLASS}>
-              <Building2 className="h-4 w-4" />
-              اطلاعات کلینیک
-            </TabsTrigger>
-            <TabsTrigger value="plans" className={TAB_TRIGGER_CLASS}>
-              <Layers className="h-4 w-4" />
-              پلن‌ها
-            </TabsTrigger>
-            <TabsTrigger value="modules" className={TAB_TRIGGER_CLASS}>
-              <Puzzle className="h-4 w-4" />
-              ماژول‌ها
-            </TabsTrigger>
-            <TabsTrigger value="tickets" className={TAB_TRIGGER_CLASS}>
-              <MessageSquare className="h-4 w-4" />
-              تیکت‌ها ({tickets.length.toLocaleString("fa-IR")})
-            </TabsTrigger>
-            <TabsTrigger value="logs" className={TAB_TRIGGER_CLASS}>
-              <Phone className="h-4 w-4" />
-              مکالمات و پیامک‌ها ({smsLogs.length.toLocaleString("fa-IR")})
-            </TabsTrigger>
-            <TabsTrigger value="payments" className={TAB_TRIGGER_CLASS}>
-              <CreditCard className="h-4 w-4" />
-              تاریخچه پرداخت
-            </TabsTrigger>
-            <TabsTrigger value="discounts" className={TAB_TRIGGER_CLASS}>
-              <Tag className="h-4 w-4" />
-              کدهای تخفیف
-            </TabsTrigger>
-          </TabsList>
-        </div>
-
-        <TabsContent value="info">
-          <ClinicInfoTab
-            clinicId={initialData?.id}
-            clinicName={clinicName}
-            setClinicName={setClinicName}
-            managerName={managerName}
-            setManagerName={setManagerName}
-            registerPhone={registerPhone}
-            setRegisterPhone={setRegisterPhone}
-            officePhone={officePhone}
-            setOfficePhone={setOfficePhone}
-            secondaryPhone={secondaryPhone}
-            setSecondaryPhone={setSecondaryPhone}
-            medicalCouncilCode={medicalCouncilCode}
-            setMedicalCouncilCode={setMedicalCouncilCode}
-            province={province}
-            setProvince={setProvince}
-            city={city}
-            setCity={setCity}
-            postalCode={postalCode}
-            setPostalCode={setPostalCode}
-            address={address}
-            setAddress={setAddress}
-            website={website}
-            setWebsite={setWebsite}
-            socials={socials}
-            setSocials={setSocials}
-            isSaving={savingSection === "info"}
-            onSaveInfo={handleSaveInfo}
-          />
-        </TabsContent>
-
-        <TabsContent value="plans">
-          <ClinicPlansTab
-            currentPlan={currentPlan}
-            setCurrentPlan={setCurrentPlan}
-            daysRemaining={initialData?.daysRemaining ?? 0}
-            smsBalance={initialData?.smsBalance ?? 0}
-            addDays={addDays}
-            setAddDays={setAddDays}
-            addSmsCount={addSmsCount}
-            setAddSmsCount={setAddSmsCount}
-            customPlans={customPlans}
-            setCustomPlans={setCustomPlans}
-            planDefaultModules={planDefaultModules}
-            setPlanDefaultModules={setPlanDefaultModules}
-            onApplyDefaultModulesToClinic={handleApplyDefaultModulesToClinic}
-            isSaving={savingSection === "plans"}
-            onSavePlan={handleSavePlans}
-          />
-        </TabsContent>
-
-        <TabsContent value="modules">
-          <ClinicModulesTab
-            modules={modules}
-            setModules={setModules}
-            smsBalance={initialData?.smsBalance ?? 0}
-            isSaving={savingSection === "modules"}
-            onSaveModules={handleSaveModules}
-          />
-        </TabsContent>
-
-        <ClinicSecondaryTabs
-          tickets={tickets}
-          smsLogs={smsLogs}
-          subscriptions={subscriptions}
-        />
-      </Tabs>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

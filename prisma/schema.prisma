@@ -10,20 +10,6 @@ datasource db {
 // ==========================================
 // ENUMS (مقادیر استاندارد سیستمی)
 // ==========================================
-enum PlanTier {
-  FREE   // پلن رایگان
-  OFFICE // پلن مطب
-  CLINIC // پلن کلینیک
-}
-
-enum AddonModuleType {
-  SMS_PACKAGE        // بسته شارژ پنل پیامک
-  COMMISSION_PERCASE // ماژول کمیسیون و پرکیس
-  AI_ASSISTANT       // ماژول دستیار هوش مصنوعی
-  VOICE_DATA_ENTRY   // ماژول ورود صوتی اطلاعات
-  DATA_EXPORT        // ماژول خروجی اکسل و JSON
-}
-
 enum TicketStatus {
   OPEN
   PENDING_ADMIN
@@ -46,20 +32,20 @@ enum ClinicSpaceType {
 
 enum ServiceTimingMode {
   SINGLE_STAGE // تک‌مرحله‌ای عادی
-  SPLIT_STAGE  // چندمرحله‌ای با تایم آزاد میانی (مثل PRP: مرحله ۱ + تایم آزاد دستگاه/آماده‌سازی + مرحله ۲)
+  SPLIT_STAGE  // چندمرحله‌ای با تایم آزاد میانی
 }
 
 enum StaffScheduleStatus {
   IN_CLINIC      // حضور عادی در کلینیک / مطب برای نوبت‌دهی
-  ON_CALL        // آنکال بیمارستان (امکان حضور مشروط در مطب تا زمان فراخوان)
-  RESIDENT       // مقیم بیمارستان/مرکز (الزام حضور در مکان مشخص)
-  HOSPITAL_SHIFT // شیفت بیمارستان (بسته بودن نوبت‌دهی مطب در این بازه)
+  ON_CALL        // آنکال بیمارستان
+  RESIDENT       // مقیم بیمارستان/مرکز
+  HOSPITAL_SHIFT // شیفت بیمارستان
   DAY_OFF        // مرخصی / عدم حضور
 }
 
 enum AppointmentBookingSource {
   MANUAL // رزرو دستی توسط پذیرش / پرسنل کلینیک
-  AUTO   // رزرو اتوماتیک / دستیار هوشمند / نوبت‌دهی خودکار
+  AUTO   // رزرو اتوماتیک / دستیار هوشمند
 }
 
 enum AppointmentStatus {
@@ -128,7 +114,71 @@ model SystemAdmin {
 }
 
 // ==========================================
-// 2. ساختار کلینیک، اشتراک و پرسنل (Multi-tenant)
+// 2. پلن‌های داینامیک، ماژول‌های قابل‌توسعه و دسترسی کلینیک
+// ==========================================
+model PlatformModule {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  title       String
+  description String?  @db.Text
+  routePrefix String?
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  planModules  PlanModule[]
+  clinicAccess ClinicModuleAccess[]
+}
+
+model Plan {
+  id           String   @id @default(uuid())
+  name         String
+  description  String?  @db.Text
+  durationDays Int
+  price        Int
+  maxStaff     Int      @default(5)
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  modules       PlanModule[]
+  subscriptions ClinicSubscription[]
+  clinics       Clinic[]             @relation("ActiveClinicPlan")
+}
+
+model PlanModule {
+  id       String @id @default(uuid())
+  planId   String
+  moduleId String
+
+  plan   Plan           @relation(fields: [planId], references: [id], onDelete: Cascade)
+  module PlatformModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, moduleId])
+  @@index([moduleId])
+}
+
+model ClinicModuleAccess {
+  id        String    @id @default(uuid())
+  clinicId  String
+  moduleId  String
+  isEnabled Boolean   @default(true)
+  source    String    @default("PLAN")
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @default(now()) @updatedAt
+
+  clinic Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  module PlatformModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, moduleId])
+  @@index([clinicId, isEnabled])
+}
+
+// ==========================================
+// 3. ساختار کلینیک، اشتراک و پرسنل (Multi-tenant)
 // ==========================================
 model Clinic {
   id        String @id
@@ -148,10 +198,11 @@ model Clinic {
   website            String?
   instagram          String?
 
-  currentPlan   PlanTier  @default(FREE)
-  planExpiresAt DateTime?
-  smsBalance    Int       @default(50)
-  vatPercent    Float     @default(0)
+  activePlanId     String?
+  planExpiresAt    DateTime?
+  maxStaffOverride Int?
+  smsBalance       Int       @default(50)
+  vatPercent       Float     @default(0)
 
   // تنظیمات شماره‌گذاری پرونده و فاکتور و تکمیل پرونده
   fileNumberAutoEnabled    Boolean @default(true)
@@ -162,6 +213,8 @@ model Clinic {
 
   createdAt DateTime @default(now())
 
+  activePlan          Plan?                      @relation("ActiveClinicPlan", fields: [activePlanId], references: [id], onDelete: SetNull)
+  moduleAccesses      ClinicModuleAccess[]
   roles               ClinicRole[]
   users               ClinicUser[]
   clients             Client[]
@@ -187,10 +240,9 @@ model Clinic {
   bulkSmsCampaigns BulkSmsCampaign[]
   smsLogs          SmsLog[]
 
-  subscriptions   ClinicSubscription[]
-  purchasedAddons ClinicPurchasedAddon[]
-  supportTickets  SupportTicket[]
-  b2bOrders       B2BOrder[]
+  subscriptions  ClinicSubscription[]
+  supportTickets SupportTicket[]
+  b2bOrders      B2BOrder[]
 }
 
 model ClinicWorkingDay {
@@ -238,12 +290,12 @@ model ClinicStaffSchedule {
   clinicId         String
   clinicUserId     String
   spaceId          String?
-  weekday          Int?                // ۰=شنبه تا ۶=جمعه (برای برنامه هفتگی تکرارشونده)
-  specificDate     DateTime?           // برای تاریخ/استثنای خاص
-  startTime        String              // فرمت HH:mm مثل "09:00"
-  endTime          String              // فرمت HH:mm مثل "17:00"
+  weekday          Int?
+  specificDate     DateTime?
+  startTime        String
+  endTime          String
   status           StaffScheduleStatus @default(IN_CLINIC)
-  blocksClinicBook Boolean             @default(false) // مثلاً true وقتی در شیفت بیمارستان است و نوبت مطب بسته می‌شود
+  blocksClinicBook Boolean             @default(false)
   note             String?             @db.Text
   isActive         Boolean             @default(true)
   createdAt        DateTime            @default(now())
@@ -417,21 +469,8 @@ model WalletTransaction {
 }
 
 // ==========================================
-// 3. پلن‌های اشتراک و ماژول‌های قابل خرید (SaaS Billing)
+// 4. اشتراک‌های پرداخت‌شده کلینیک
 // ==========================================
-model SubscriptionPlan {
-  id            String   @id @default(uuid())
-  tier          PlanTier @unique
-  title         String
-  monthlyPrice  Int
-  yearlyPrice   Int
-  maxStaff      Int
-  canExportData Boolean  @default(false)
-  features      Json     @default("[]")
-
-  subscriptions ClinicSubscription[]
-}
-
 model ClinicSubscription {
   id         String   @id @default(uuid())
   clinicId   String
@@ -440,35 +479,13 @@ model ClinicSubscription {
   endDate    DateTime
   paidAmount Int
   paymentRef String?
-  status     String
+  status     String   @default("ACTIVE")
 
-  clinic Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  plan   SubscriptionPlan @relation(fields: [planId], references: [id])
-}
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  plan   Plan   @relation(fields: [planId], references: [id], onDelete: Restrict)
 
-model PlatformAddon {
-  id           String          @id @default(uuid())
-  code         AddonModuleType
-  title        String
-  price        Int
-  smsCount     Int?
-  durationDays Int?
-  description  String?         @db.Text
-
-  purchases ClinicPurchasedAddon[]
-}
-
-model ClinicPurchasedAddon {
-  id          String    @id @default(uuid())
-  clinicId    String
-  addonId     String
-  purchasedAt DateTime  @default(now())
-  expiresAt   DateTime?
-  paidAmount  Int
-  isActive    Boolean   @default(true)
-
-  clinic Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  addon  PlatformAddon @relation(fields: [addonId], references: [id])
+  @@index([clinicId, status])
+  @@index([planId])
 }
 
 model DataExportLog {
@@ -487,7 +504,7 @@ model DataExportLog {
 }
 
 // ==========================================
-// 4. فروشگاه مرکزی تامین کالا (B2B Supply Store)
+// 5. فروشگاه مرکزی تامین کالا (B2B Supply Store)
 // ==========================================
 model PlatformProductCategory {
   id    String @id @default(uuid())
@@ -536,7 +553,7 @@ model B2BOrderItem {
 }
 
 // ==========================================
-// 5. سیستم تیکت و پشتیبانی
+// 6. سیستم تیکت و پشتیبانی
 // ==========================================
 model SupportTicket {
   id                  String         @id @default(uuid())
@@ -569,7 +586,7 @@ model TicketMessage {
 }
 
 // ==========================================
-// 6. کاتالوگ خدمات کلینیک (ساختار دو سطحی + زمان‌بندی سرویس و تایم آزاد میانی + مالیات)
+// 7. کاتالوگ خدمات کلینیک
 // ==========================================
 model Service {
   id         String  @id @default(uuid())
@@ -577,14 +594,13 @@ model Service {
   title      String
   taxEnabled Boolean @default(false)
 
-  // زمان‌بندی پیش‌فرض سرویس (تک‌مرحله‌ای یا چندمرحله‌ای با تایم آزاد میانی مثل PRP)
   timingMode        ServiceTimingMode @default(SINGLE_STAGE)
-  prepBeforeMinutes Int               @default(0)  // زمان حضور مراجع قبل از شروع کار (مثلاً بی‌حسی)
-  durationMinutes   Int               @default(30) // مدت انجام در حالت تک‌مرحله‌ای
-  stage1Minutes     Int               @default(15) // مرحله اول (مثلاً خون‌گیری در PRP)
-  freeGapMinutes    Int               @default(0)  // تایم آزاد میانی (مثلاً قرارگیری در دستگاه سانتریفیوژ؛ امکان رزرو مراجع دیگر)
-  stage2Minutes     Int               @default(15) // مرحله دوم (مثلاً تزریق نهایی در PRP)
-  restAfterMinutes  Int               @default(0)  // زمان استراحت/پاکسازی بعد از سرویس
+  prepBeforeMinutes Int               @default(0)
+  durationMinutes   Int               @default(30)
+  stage1Minutes     Int               @default(15)
+  freeGapMinutes    Int               @default(0)
+  stage2Minutes     Int               @default(15)
+  restAfterMinutes  Int               @default(0)
   requiresPrivacy   Boolean           @default(false)
 
   clinic                 Clinic                          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
@@ -606,7 +622,6 @@ model SubService {
   price      Int
   attributes Json   @default("[]")
 
-  // زمان‌بندی اختیاری در سطح زیرسرویس (در صورت null بودن از Service ارث می‌برد)
   timingMode        ServiceTimingMode?
   prepBeforeMinutes Int?
   durationMinutes   Int?
@@ -625,7 +640,7 @@ model SubService {
 }
 
 // ==========================================
-// 7. نوبت‌دهی و رزرواسیون (دستی و اتوماتیک)
+// 8. نوبت‌دهی و رزرواسیون
 // ==========================================
 model Appointment {
   id           String  @id @default(uuid())
@@ -633,21 +648,19 @@ model Appointment {
   clientId     String
   serviceId    String
   subServiceId String?
-  therapistId  String? // پزشک یا اپراتور انجام‌دهنده
-  spaceId      String? // اتاق / یونیت / بیمارستان رزرو‌شده
-  createdById  String? // پرسنل ثبت‌کننده نوبت
+  therapistId  String?
+  spaceId      String?
+  createdById  String?
 
   bookingSource AppointmentBookingSource @default(MANUAL)
   status        AppointmentStatus        @default(CONFIRMED)
 
-  // تاریخ (UTC midnight روز تقویمی) و ساعات دقیق نوبت (HH:mm)
   date         DateTime
-  arrivalTime  String   // ساعت حضور مراجع (شامل prepBeforeMinutes)
-  startTime    String   // ساعت شروع واقعی سرویس
-  endTime      String   // ساعت پایان کار سرویس (قبل از restAfterMinutes)
-  blockEndTime String   // پایان کل اشغال (شامل restAfterMinutes)
+  arrivalTime  String
+  startTime    String
+  endTime      String
+  blockEndTime String
 
-  // اسنپ‌شات زمان‌بندی سرویس در لحظه رزرو (جهت محاسبه دقیق تداخل و تایم آزاد میانی مثل PRP)
   timingMode        ServiceTimingMode @default(SINGLE_STAGE)
   prepBeforeMinutes Int               @default(0)
   durationMinutes   Int               @default(30)
@@ -657,7 +670,6 @@ model Appointment {
   restAfterMinutes  Int               @default(0)
   requiresPrivacy   Boolean           @default(false)
 
-  // در صورت رزرو دستی با تایید هشدار مدیریتی
   isManualOverride   Boolean @default(false)
   overrideReason     String? @db.Text
   notes              String? @db.Text
@@ -682,7 +694,7 @@ model Appointment {
 }
 
 // ==========================================
-// 8. انبارداری داخلی کلینیک (ERP دو واحدی: بسته + جزء مصرفی)
+// 9. انبارداری داخلی کلینیک
 // ==========================================
 model ClinicProduct {
   id              String  @id @default(uuid())
@@ -742,7 +754,6 @@ model InventoryStockOut {
   @@index([clinicId, createdAt])
 }
 
-// کالاهای مصرفی پیش‌فرض در سطح خدمت اصلی (که به ازای کل خدمت یک‌بار کسر می‌شوند)
 model ServiceCategoryDefaultProduct {
   id              String @id @default(uuid())
   serviceId       String
@@ -755,7 +766,6 @@ model ServiceCategoryDefaultProduct {
   @@unique([serviceId, clinicProductId])
 }
 
-// کالاهای مصرفی پیش‌فرض در سطح زیرسرویس (که به ازای هر زیرسرویس کسر می‌شوند)
 model ServiceDefaultProduct {
   id              String @id @default(uuid())
   subServiceId    String
@@ -769,7 +779,7 @@ model ServiceDefaultProduct {
 }
 
 // ==========================================
-// 9. فاکتور، اقساط، خدمات ارائه‌شده و مصرفیات بیمار
+// 10. فاکتور، اقساط، خدمات ارائه‌شده و مصرفیات بیمار
 // ==========================================
 model Invoice {
   id            String @id @default(uuid())
@@ -866,7 +876,7 @@ model UsedConsumable {
 }
 
 // ==========================================
-// 10. مالی، پرداخت‌ها و صندوق و حسابداری
+// 11. مالی، پرداخت‌ها و صندوق و حسابداری
 // ==========================================
 model ClinicBankAccount {
   id            String  @id @default(uuid())
@@ -950,7 +960,7 @@ model AccountingBeneficiary {
 model AccountingDescriptionItem {
   id        String   @id @default(uuid())
   clinicId  String
-  scope     String   // PAYOUT | RECEIVE | DEBT
+  scope     String
   title     String
   createdAt DateTime @default(now())
 
@@ -985,7 +995,7 @@ model AccountingLedgerEntry {
 }
 
 // ==========================================
-// 11. سیستم اطلاع‌رسانی و پیامک
+// 12. سیستم اطلاع‌رسانی و پیامک
 // ==========================================
 model ClinicSmsSetting {
   id       String @id @default(uuid())
