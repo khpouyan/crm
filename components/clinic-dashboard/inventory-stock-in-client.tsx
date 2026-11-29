@@ -359,7 +359,7 @@ export function InventoryStockInClient({
         </div>
 
         <ExportDataMenu
-          entity="INVENTORY_BATCHES"
+          entity="INVENTORY_STOCK_IN"
           canExport={canExport}
           filters={filters}
         />
@@ -544,186 +544,184 @@ export function InventoryStockInClient({
 
           <form onSubmit={handleSubmit}>
             <ResponsiveDialogPanel>
-              
-                <FieldGroup>
-                  <Field>
-                    <FieldLabel>انتخاب کالا *</FieldLabel>
-                    <Select
-                      items={productItems}
-                      value={productId}
-                      disabled={Boolean(editingBatch)}
-                      onValueChange={handleProductChange}
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue placeholder="انتخاب کالا..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {productItems.map((item) => (
-                          <SelectItem key={item.value} value={item.value}>
-                            {item.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+              <FieldGroup>
+                <Field>
+                  <FieldLabel>انتخاب کالا *</FieldLabel>
+                  <Select
+                    items={productItems}
+                    value={productId}
+                    disabled={Boolean(editingBatch)}
+                    onValueChange={handleProductChange}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="انتخاب کالا..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {productItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
 
-                    {!editingBatch &&
-                      selectedProduct &&
-                      selectedProduct.unsettledDeficit > 0 && (
-                        <div className="mt-1.5 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
-                          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
-                          <span>
-                            این کالا دارای{" "}
-                            <strong>
-                              {selectedProduct.unsettledDeficit.toLocaleString("fa-IR")}{" "}
-                              {selectedProduct.unit}
-                            </strong>{" "}
-                            کسری ثبت‌شده از خدمات قبلی است که بلافاصله پس از ثبت ورود کالا از این بچ کسر و تسویه می‌شود.
-                          </span>
-                        </div>
+                  {!editingBatch &&
+                    selectedProduct &&
+                    selectedProduct.unsettledDeficit > 0 && (
+                      <div className="mt-1.5 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+                        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                        <span>
+                          این کالا دارای{" "}
+                          <strong>
+                            {selectedProduct.unsettledDeficit.toLocaleString("fa-IR")}{" "}
+                            {selectedProduct.unit}
+                          </strong>{" "}
+                          کسری ثبت‌شده از خدمات قبلی است که بلافاصله پس از ثبت ورود کالا از این بچ کسر و تسویه می‌شود.
+                        </span>
+                      </div>
+                    )}
+                </Field>
+
+                {hasPackageOption && selectedProduct && (
+                  <div className="grid grid-cols-2 gap-2 rounded-xl border bg-muted/20 p-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={entryMode === "PACKAGE" ? "default" : "ghost"}
+                      onClick={() => setEntryMode("PACKAGE")}
+                    >
+                      بر اساس {selectedProduct.packageUnit}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={entryMode === "UNIT" ? "default" : "ghost"}
+                      onClick={() => setEntryMode("UNIT")}
+                    >
+                      بر اساس {selectedProduct.unit}
+                    </Button>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel>
+                      {editingBatch ? "تعداد کل اولیه" : "تعداد"} (
+                      {hasPackageOption && entryMode === "PACKAGE"
+                        ? selectedProduct?.packageUnit
+                        : selectedProduct?.unit || "واحد"}
+                      ) *
+                    </FieldLabel>
+                    <Input
+                      type="number"
+                      step="any"
+                      min="0.1"
+                      placeholder="مثلاً: 5"
+                      value={quantity}
+                      onChange={(e) => setQuantity(e.target.value)}
+                      required
+                    />
+                    {hasPackageOption &&
+                      entryMode === "PACKAGE" &&
+                      previewTotalUnits > 0 && (
+                        <FieldDescription className="text-[11px] text-primary">
+                          معادل {previewTotalUnits.toLocaleString("fa-IR")}{" "}
+                          {selectedProduct?.unit} ثبت می‌شود.
+                        </FieldDescription>
                       )}
                   </Field>
 
-                  {hasPackageOption && selectedProduct && (
-                    <div className="grid grid-cols-2 gap-2 rounded-xl border bg-muted/20 p-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={entryMode === "PACKAGE" ? "default" : "ghost"}
-                        onClick={() => setEntryMode("PACKAGE")}
-                      >
-                        بر اساس {selectedProduct.packageUnit}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={entryMode === "UNIT" ? "default" : "ghost"}
-                        onClick={() => setEntryMode("UNIT")}
-                      >
-                        بر اساس {selectedProduct.unit}
-                      </Button>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <Field>
-                      <FieldLabel>
-                        {editingBatch ? "تعداد کل اولیه" : "تعداد"} (
-                        {hasPackageOption && entryMode === "PACKAGE"
-                          ? selectedProduct?.packageUnit
-                          : selectedProduct?.unit || "واحد"}
-                        ) *
-                      </FieldLabel>
-                      <Input
-                        type="number"
-                        step="any"
-                        min="0.1"
-                        placeholder="مثلاً: 5"
-                        value={quantity}
-                        onChange={(e) => setQuantity(e.target.value)}
-                        required
-                      />
-                      {hasPackageOption &&
-                        entryMode === "PACKAGE" &&
-                        previewTotalUnits > 0 && (
-                          <FieldDescription className="text-[11px] text-primary">
-                            معادل {previewTotalUnits.toLocaleString("fa-IR")}{" "}
-                            {selectedProduct?.unit} ثبت می‌شود.
-                          </FieldDescription>
-                        )}
-                    </Field>
-
-                    <Field>
-                      <FieldLabel className="flex items-center gap-1">
-                        <Calendar className="size-3.5 text-muted-foreground" />
-                        تاریخ انقضا (شمسی)
-                      </FieldLabel>
-                      <DatePicker
-                        calendarType="shamsi"
-                        value={expirationDate}
-                        onValueChange={setExpirationDate}
-                        placeholder="انتخاب تاریخ انقضا"
-                        className="w-full"
-                        calendarProps={{
-                          captionLayout: "dropdown",
-                          startMonth: EXPIRATION_START_MONTH,
-                          endMonth: EXPIRATION_END_MONTH,
-                        }}
-                      />
-                    </Field>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <Field>
-                      <FieldLabel className="flex items-center gap-1">
-                        قیمت خرید هر{" "}
-                        {hasPackageOption && entryMode === "PACKAGE"
-                          ? selectedProduct?.packageUnit
-                          : selectedProduct?.unit || "واحد"}{" "}
-                        *
-                        <TomanIcon className="size-3.5 text-muted-foreground" />
-                      </FieldLabel>
-                      <PriceInput
-                        value={purchasePrice}
-                        defaultValue={0}
-                        onValueChange={(v) => setPurchasePrice(Number(v) || 0)}
-                        required
-                      />
-                    </Field>
-
-                    <Field>
-                      <FieldLabel className="flex items-center gap-1">
-                        قیمت فروش (اختیاری)
-                        <TomanIcon className="size-3.5 text-muted-foreground" />
-                      </FieldLabel>
-                      <PriceInput
-                        value={sellingPrice}
-                        defaultValue={0}
-                        onValueChange={(v) => setSellingPrice(Number(v) || 0)}
-                      />
-                    </Field>
-                  </div>
-
                   <Field>
-                    <FieldLabel>اختصاص به زیرسرویس خاص (اختیاری)</FieldLabel>
-                    <Select
-                      items={subServiceItems}
-                      value={exclusiveSubId}
-                      onValueChange={(v) => v && setExclusiveSubId(v)}
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {subServiceItems.map((item) => (
-                          <SelectItem key={item.value} value={item.value}>
-                            {item.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <FieldLabel className="flex items-center gap-1">
+                      <Calendar className="size-3.5 text-muted-foreground" />
+                      تاریخ انقضا (شمسی)
+                    </FieldLabel>
+                    <DatePicker
+                      calendarType="shamsi"
+                      value={expirationDate}
+                      onValueChange={setExpirationDate}
+                      placeholder="انتخاب تاریخ انقضا"
+                      className="w-full"
+                      calendarProps={{
+                        captionLayout: "dropdown",
+                        startMonth: EXPIRATION_START_MONTH,
+                        endMonth: EXPIRATION_END_MONTH,
+                      }}
+                    />
+                  </Field>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel className="flex items-center gap-1">
+                      قیمت خرید هر{" "}
+                      {hasPackageOption && entryMode === "PACKAGE"
+                        ? selectedProduct?.packageUnit
+                        : selectedProduct?.unit || "واحد"}{" "}
+                      *
+                      <TomanIcon className="size-3.5 text-muted-foreground" />
+                    </FieldLabel>
+                    <PriceInput
+                      value={purchasePrice}
+                      defaultValue={0}
+                      onValueChange={(v) => setPurchasePrice(Number(v) || 0)}
+                      required
+                    />
                   </Field>
 
                   <Field>
-                    <FieldLabel>اختصاص به درمانگر خاص (اختیاری)</FieldLabel>
-                    <Select
-                      items={therapistItems}
-                      value={exclusiveTherapistId}
-                      onValueChange={(v) => v && setExclusiveTherapistId(v)}
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {therapistItems.map((item) => (
-                          <SelectItem key={item.value} value={item.value}>
-                            {item.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <FieldLabel className="flex items-center gap-1">
+                      قیمت فروش (اختیاری)
+                      <TomanIcon className="size-3.5 text-muted-foreground" />
+                    </FieldLabel>
+                    <PriceInput
+                      value={sellingPrice}
+                      defaultValue={0}
+                      onValueChange={(v) => setSellingPrice(Number(v) || 0)}
+                    />
                   </Field>
-                </FieldGroup>
-              
+                </div>
+
+                <Field>
+                  <FieldLabel>اختصاص به زیرسرویس خاص (اختیاری)</FieldLabel>
+                  <Select
+                    items={subServiceItems}
+                    value={exclusiveSubId}
+                    onValueChange={(v) => v && setExclusiveSubId(v)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {subServiceItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+
+                <Field>
+                  <FieldLabel>اختصاص به درمانگر خاص (اختیاری)</FieldLabel>
+                  <Select
+                    items={therapistItems}
+                    value={exclusiveTherapistId}
+                    onValueChange={(v) => v && setExclusiveTherapistId(v)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {therapistItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </FieldGroup>
             </ResponsiveDialogPanel>
 
             <ResponsiveDialogFooter>

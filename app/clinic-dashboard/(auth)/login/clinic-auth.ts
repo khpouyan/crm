@@ -421,11 +421,12 @@ export async function completeClinicRegistrationAction(input: {
         },
       });
 
+      const clinicId = `clinic_${crypto.randomBytes(4).toString("hex")}`;
       const clinic = await tx.clinic.create({
         data: {
+          id: clinicId,
           name: clinicName,
           subdomain,
-          currentPlan: "FREE",
           smsBalance: 50,
           smsSetting: {
             create: {},

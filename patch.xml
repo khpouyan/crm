@@ -1,291 +1,1946 @@
-<file path="lib/export/data-export.ts"><![CDATA[
-// lib/export/data-export.ts
-import { cookies } from "next/headers";
+<file path="app/clinic-dashboard/(auth)/login/clinic-auth.ts"><![CDATA[
+// app/clinic-dashboard/(auth)/login/clinic-auth.ts
+"use server";
+
+import crypto from "crypto";
+import bcrypt from "bcryptjs";
+import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { hasClinicModuleAccess } from "@/lib/clinic-permissions";
+import { sendOTPWithKavenegar } from "@/lib/kavenegar/kavenegar";
+import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile";
+import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
+import {
+  createSession,
+  destroySession,
+  getCurrentUser,
+} from "@/lib/auth/session";
 
-export type ExportEntityType =
-  | "CLIENTS"
-  | "APPOINTMENTS"
-  | "INVOICES"
-  | "INVENTORY_PRODUCTS"
-  | "INVENTORY_STOCK_IN"
-  | "INVENTORY_STOCK_OUT"
-  | "INVENTORY_SALES";
+const OTP_EXPIRY_MINUTES = 2;
+const MAX_OTP_ATTEMPTS = 5;
 
-export type ExportFormat = "XLSX" | "JSON";
+/**
+ * تولید و ارسال کد OTP با محدودیت ضد اسپم
+ */
+async function dispatchOtpCode(phone: string) {
+  const activeOtp = await prisma.otpVerification.findFirst({
+    where: {
+      phone,
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: { createdAt: "desc" },
+  });
 
-export interface ExportFilters {
-  from?: string;
-  to?: string;
-  serviceId?: string;
-  staffId?: string;
+  if (activeOtp) {
+    const remainingSeconds = Math.ceil(
+      (activeOtp.expiresAt.getTime() - Date.now()) / 1000
+    );
+    if (remainingSeconds > 0) {
+      return {
+        success: false as const,
+        error: `کد تأیید قبلی هنوز معتبر است. لطفاً ${remainingSeconds} ثانیه صبر کنید.`,
+      };
+    }
+  }
+
+  const code = crypto.randomInt(100000, 999999).toString();
+  const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
+
+  await prisma.otpVerification.deleteMany({
+    where: { phone },
+  });
+
+  await prisma.otpVerification.create({
+    data: {
+      phone,
+      code,
+      expiresAt,
+    },
+  });
+
+  await sendOTPWithKavenegar({
+    receptor: phone,
+    token: code,
+  });
+
+  return { success: true as const };
 }
 
-export interface ExportPayloadResult {
-  rows: Record<string, unknown>[];
-  fileNamePrefix: string;
+/**
+ * بررسی وضعیت عضویت پرسنلی کاربر در کلینیک‌ها
+ */
+async function inspectClinicMembership(phone: string) {
+  const user = await prisma.user.findUnique({
+    where: { phone },
+    include: {
+      clinicUsers: {
+        where: {
+          deletedAt: null,
+        },
+      },
+    },
+  });
+
+  if (!user || user.clinicUsers.length === 0) {
+    return { status: "NOT_REGISTERED" as const, user };
+  }
+
+  const activeLoginMembership = user.clinicUsers.find(
+    (cu) => cu.isActive && cu.canLogin
+  );
+
+  if (!activeLoginMembership) {
+    return {
+      status: "DISABLED" as const,
+      error:
+        "دسترسی ورود شما به پنل کلینیک غیرفعال شده است. با مدیر کلینیک تماس بگیرید.",
+    };
+  }
+
+  return {
+    status: "ELIGIBLE" as const,
+    user,
+  };
 }
 
-export async function checkClinicExportCapability(
-  clinicId: string
-): Promise<boolean> {
-  if (!clinicId) return false;
-  return hasClinicModuleAccess(clinicId, "data_export");
+/**
+ * ۱. ورود با شماره موبایل و رمز عبور
+ */
+export async function loginWithPasswordAction(
+  rawPhone: string,
+  password: string
+) {
+  try {
+    const phone = normalizeIranPhone(rawPhone);
+
+    if (!isValidIranPhone(phone)) {
+      return { success: false, error: "شماره موبایل وارد شده معتبر نیست." };
+    }
+
+    if (!password) {
+      return { success: false, error: "لطفاً رمز عبور را وارد کنید." };
+    }
+
+    const membership = await inspectClinicMembership(phone);
+    if (membership.status === "NOT_REGISTERED") {
+      return {
+        success: false,
+        error:
+          "حساب کلینیکی با این شماره یافت نشد. می‌توانید از گزینه «ثبت‌نام مرکز جدید» استفاده کنید.",
+      };
+    }
+    if (membership.status === "DISABLED") {
+      return { success: false, error: membership.error };
+    }
+
+    const { user } = membership;
+
+    if (!user.password) {
+      return {
+        success: false,
+        error:
+          "برای این حساب رمز عبور تنظیم نشده است. لطفاً با رمز یک‌بار مصرف وارد شوید.",
+      };
+    }
+
+    const isPasswordValid = await bcrypt.compare(password, user.password);
+    if (!isPasswordValid) {
+      return { success: false, error: "شماره موبایل یا رمز عبور اشتباه است." };
+    }
+
+    await createSession(user.id);
+    return { success: true };
+  } catch (error) {
+    console.error("Login error:", error);
+    return { success: false, error: "خطایی در فرآیند ورود رخ داد." };
+  }
 }
 
-async function resolveAuthorizedClinicId(): Promise<string> {
-  const cookieStore = await cookies();
-  const clinicCookie =
-    cookieStore.get("clinic_id")?.value ||
-    cookieStore.get("active_clinic_id")?.value ||
-    "";
-  const sessionToken =
-    cookieStore.get("clinic_session_token")?.value ||
-    cookieStore.get("session_token")?.value ||
-    "";
+/**
+ * ۲. ارسال کد ۶ رقمی OTP در صفحه ورود
+ * اگر شماره در کلینیک ثبت نشده باشد، به‌جای خطا کد تأیید را می‌فرستد و کاربر را به صفحه ثبت‌نام هدایت می‌کند
+ */
+export async function sendOtpAction(rawPhone: string) {
+  try {
+    const phone = normalizeIranPhone(rawPhone);
 
-  if (sessionToken) {
-    const session = await prisma.session.findUnique({
-      where: { token: sessionToken },
-      include: {
-        user: {
-          include: {
-            clinicUsers: {
-              where: { isActive: true, deletedAt: null },
-            },
+    if (!isValidIranPhone(phone)) {
+      return {
+        success: false,
+        error: "لطفاً یک شماره موبایل معتبر وارد کنید (مثال: 09123456789).",
+      };
+    }
+
+    const membership = await inspectClinicMembership(phone);
+    if (membership.status === "DISABLED") {
+      return { success: false, error: membership.error };
+    }
+
+    const otpRes = await dispatchOtpCode(phone);
+    if (!otpRes.success) {
+      return { success: false, error: otpRes.error };
+    }
+
+    if (membership.status === "NOT_REGISTERED") {
+      return {
+        success: true,
+        redirectToRegister: true,
+      };
+    }
+
+    return {
+      success: true,
+      redirectToRegister: false,
+    };
+  } catch (error) {
+    console.error("Send OTP error:", error);
+    return {
+      success: false,
+      error: "ارسال پیامک با خطا مواجه شد. لطفاً دقایقی دیگر تلاش کنید.",
+    };
+  }
+}
+
+/**
+ * ۳. بررسی کد OTP و ایجاد سشن در صفحه ورود
+ */
+export async function verifyOtpAction(rawPhone: string, code: string) {
+  try {
+    const phone = normalizeIranPhone(rawPhone);
+    const normalizedCode = normalizePersianDigits(code).trim();
+
+    if (!isValidIranPhone(phone) || normalizedCode.length !== 6) {
+      return { success: false, error: "اطلاعات وارد شده معتبر نیست." };
+    }
+
+    const otpRecord = await prisma.otpVerification.findFirst({
+      where: {
+        phone,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!otpRecord) {
+      return {
+        success: false,
+        error: "کد تأیید منقضی شده یا وجود ندارد. مجدداً درخواست دهید.",
+      };
+    }
+
+    if (otpRecord.attempts >= MAX_OTP_ATTEMPTS) {
+      await prisma.otpVerification.delete({ where: { id: otpRecord.id } });
+      return {
+        success: false,
+        error:
+          "تعداد تلاش‌های ناموفق بیش از حد مجاز بود. لطفاً کد جدید دریافت کنید.",
+      };
+    }
+
+    if (otpRecord.code !== normalizedCode) {
+      await prisma.otpVerification.update({
+        where: { id: otpRecord.id },
+        data: { attempts: { increment: 1 } },
+      });
+      return { success: false, error: "کد وارد شده صحیح نمی‌باشد." };
+    }
+
+    await prisma.otpVerification.delete({
+      where: { id: otpRecord.id },
+    });
+
+    const membership = await inspectClinicMembership(phone);
+    if (membership.status === "NOT_REGISTERED") {
+      return {
+        success: false,
+        redirectToRegister: true,
+        error: "حسابی با این شماره وجود ندارد. لطفاً ثبت‌نام را تکمیل کنید.",
+      };
+    }
+    if (membership.status === "DISABLED") {
+      return { success: false, error: membership.error };
+    }
+
+    const { user } = membership;
+    const needsPassword = !user.password;
+
+    await createSession(user.id);
+
+    return {
+      success: true,
+      needsPassword,
+    };
+  } catch (error) {
+    console.error("Verify OTP error:", error);
+    return { success: false, error: "خطا در بررسی کد تأیید." };
+  }
+}
+
+/**
+ * ۴. ارسال کد OTP در فرم ثبت‌نام مرکز جدید
+ */
+export async function sendRegistrationOtpAction(input: {
+  fullName: string;
+  clinicName: string;
+  phone: string;
+}) {
+  try {
+    const fullName = input.fullName?.trim();
+    const clinicName = input.clinicName?.trim();
+    const phone = normalizeIranPhone(input.phone || "");
+
+    if (!fullName || fullName.length < 2) {
+      return {
+        success: false,
+        error: "لطفاً نام و نام خانوادگی خود را وارد کنید.",
+      };
+    }
+
+    if (!clinicName || clinicName.length < 2) {
+      return {
+        success: false,
+        error: "لطفاً نام کلینیک یا مرکز را وارد کنید.",
+      };
+    }
+
+    if (!isValidIranPhone(phone)) {
+      return {
+        success: false,
+        error: "لطفاً یک شماره موبایل معتبر وارد کنید (مثال: 09123456789).",
+      };
+    }
+
+    const membership = await inspectClinicMembership(phone);
+    if (membership.status !== "NOT_REGISTERED") {
+      return {
+        success: false,
+        alreadyExists: true,
+        error:
+          "این شماره موبایل قبلاً در سیستم ثبت شده است. لطفاً از صفحه ورود وارد شوید.",
+      };
+    }
+
+    const otpRes = await dispatchOtpCode(phone);
+    if (!otpRes.success) {
+      return { success: false, error: otpRes.error };
+    }
+
+    return { success: true };
+  } catch (error) {
+    console.error("Send Registration OTP error:", error);
+    return {
+      success: false,
+      error: "خطا در ارسال کد تأیید. لطفاً مجدداً تلاش کنید.",
+    };
+  }
+}
+
+/**
+ * ۵. تأیید کد OTP و ساخت کامل کلینیک + مالک + نقش پیش‌فرض + سشن
+ */
+export async function completeClinicRegistrationAction(input: {
+  fullName: string;
+  clinicName: string;
+  phone: string;
+  code: string;
+}) {
+  try {
+    const fullName = input.fullName?.trim();
+    const clinicName = input.clinicName?.trim();
+    const phone = normalizeIranPhone(input.phone || "");
+    const normalizedCode = normalizePersianDigits(input.code || "").trim();
+
+    if (!fullName || !clinicName || !isValidIranPhone(phone)) {
+      return { success: false, error: "اطلاعات ثبت‌نام کامل نیست." };
+    }
+
+    if (normalizedCode.length !== 6) {
+      return { success: false, error: "کد تأیید باید ۶ رقم باشد." };
+    }
+
+    const otpRecord = await prisma.otpVerification.findFirst({
+      where: {
+        phone,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!otpRecord) {
+      return {
+        success: false,
+        error: "کد تأیید منقضی شده یا وجود ندارد. مجدداً درخواست دهید.",
+      };
+    }
+
+    if (otpRecord.attempts >= MAX_OTP_ATTEMPTS) {
+      await prisma.otpVerification.delete({ where: { id: otpRecord.id } });
+      return {
+        success: false,
+        error: "تعداد تلاش‌های ناموفق بیش از حد مجاز بود. کد جدید دریافت کنید.",
+      };
+    }
+
+    if (otpRecord.code !== normalizedCode) {
+      await prisma.otpVerification.update({
+        where: { id: otpRecord.id },
+        data: { attempts: { increment: 1 } },
+      });
+      return { success: false, error: "کد وارد شده صحیح نمی‌باشد." };
+    }
+
+    const membership = await inspectClinicMembership(phone);
+    if (membership.status !== "NOT_REGISTERED") {
+      return {
+        success: false,
+        error: "این شماره موبایل قبلاً در یک مرکز ثبت شده است.",
+      };
+    }
+
+    // تولید ساب‌دامین یکتا
+    let subdomain = `clinic-${crypto.randomBytes(3).toString("hex")}`;
+    const existingSub = await prisma.clinic.findUnique({
+      where: { subdomain },
+    });
+    if (existingSub) {
+      subdomain = `clinic-${Date.now().toString(36)}`;
+    }
+
+    const createdUserId = await prisma.$transaction(async (tx) => {
+      await tx.otpVerification.delete({
+        where: { id: otpRecord.id },
+      });
+
+      // اگر کاربر قبلاً به عنوان مراجع در کلینیک دیگری بوده، اطلاعاتش به‌روزرسانی می‌شود
+      const user = await tx.user.upsert({
+        where: { phone },
+        update: {
+          fullName,
+        },
+        create: {
+          phone,
+          fullName,
+        },
+      });
+
+      const clinicId = `clinic_${crypto.randomBytes(4).toString("hex")}`;
+      const clinic = await tx.clinic.create({
+        data: {
+          id: clinicId,
+          name: clinicName,
+          subdomain,
+          smsBalance: 50,
+          smsSetting: {
+            create: {},
           },
         },
+      });
+
+      const ownerRole = await tx.clinicRole.create({
+        data: {
+          clinicId: clinic.id,
+          name: "مدیر کلینیک",
+          permissions: [],
+        },
+      });
+
+      await tx.clinicUser.create({
+        data: {
+          userId: user.id,
+          clinicId: clinic.id,
+          roleId: ownerRole.id,
+          jobTitle: "مدیر و مؤسس مرکز",
+          isOwner: true,
+          isActive: true,
+          canLogin: true,
+          canBeTherapist: false,
+          canBeAssistant: false,
+          canBeReferrer: true,
+          hasAllServicesAccess: true,
+        },
+      });
+
+      return user.id;
+    });
+
+    await createSession(createdUserId);
+
+    return { success: true };
+  } catch (error) {
+    console.error("Complete registration error:", error);
+    return {
+      success: false,
+      error: "خطایی در ثبت‌نام مرکز رخ داد. لطفاً مجدداً تلاش کنید.",
+    };
+  }
+}
+
+/**
+ * ۶. تنظیم رمز عبور برای پرسنلی که بدون پسورد و با OTP وارد شده است
+ */
+export async function setInitialPasswordAction(
+  newPassword: string,
+  confirmPassword: string
+) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) {
+      return {
+        success: false,
+        error: "نشست شما منقضی شده است. لطفاً مجدداً وارد شوید.",
+      };
+    }
+
+    if (newPassword.length < 6) {
+      return { success: false, error: "رمز عبور باید حداقل ۶ کاراکتر باشد." };
+    }
+
+    if (newPassword !== confirmPassword) {
+      return { success: false, error: "رمز عبور و تکرار آن یکسان نیستند." };
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 12);
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { password: hashedPassword },
+    });
+
+    return { success: true };
+  } catch (error) {
+    console.error("Set password error:", error);
+    return { success: false, error: "خطا در ذخیره رمز عبور." };
+  }
+}
+
+/**
+ * ۷. خروج از حساب کاربری
+ */
+export async function logoutAction() {
+  await destroySession();
+  redirect("/clinic-dashboard/login");
+}
+]]></file>
+
+<file path="components/clinic-dashboard/inventory-sales-report-client.tsx"><![CDATA[
+// components/clinic-dashboard/inventory-sales-report-client.tsx
+"use client";
+
+import React, { useTransition } from "react";
+import Link from "next/link";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { TrendingUp, Wallet, Coins, Pencil, Eye } from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { TomanIcon } from "@/components/ui/toman-icon";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { formatJalaliNumeric } from "@/lib/jalali";
+import {
+  InventoryFilterBar,
+  InventoryFilterValues,
+} from "./inventory-filter-bar";
+import { TablePaginationBar } from "./table-pagination-bar";
+import { ExportDataMenu } from "./export-data-menu";
+import { TableRowsSkeleton } from "./inventory-skeletons";
+
+interface ReportRow {
+  id: string;
+  source: "SERVICE" | "MANUAL";
+  sourceLabel: string;
+  clientName: string | null;
+  clientId: string | null;
+  invoiceId: string | null;
+  stockOutId: string | null;
+  productName: string;
+  unit: string;
+  quantity: number;
+  isSale: boolean;
+  totalCost: number;
+  totalRevenue: number;
+  netProfit: number;
+  staffName: string;
+  createdAt: string;
+}
+
+interface InventorySalesReportClientProps {
+  rows: ReportRow[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  summary: {
+    totalConsumableExpense: number;
+    totalSalesProfit: number;
+    totalSalesRevenue: number;
+  };
+  services: { id: string; title: string }[];
+  staffs: { id: string; fullName: string }[];
+  filters: InventoryFilterValues;
+  canExport: boolean;
+}
+
+export function InventorySalesReportClient({
+  rows,
+  totalCount,
+  page,
+  pageSize,
+  summary,
+  services,
+  staffs,
+  filters,
+  canExport,
+}: InventorySalesReportClientProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [isPending, startTransition] = useTransition();
+
+  const updateUrlParams = (updates: Record<string, string | undefined>) => {
+    const params = new URLSearchParams(searchParams.toString());
+    for (const [k, v] of Object.entries(updates)) {
+      if (v) params.set(k, v);
+      else params.delete(k);
+    }
+    startTransition(() => {
+      router.push(`${pathname}?${params.toString()}`);
+    });
+  };
+
+  return (
+    <div className="space-y-5" dir="rtl">
+      {/* هدر */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+            گزارش مالی فروش و مصرف کالاها
+          </h1>
+          <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
+            تفکیک هزینه کالاهای مصرف‌شده در خدمات/انبار و سود خالص کالاهای فروخته‌شده
+          </p>
+        </div>
+
+        <ExportDataMenu
+          entity="INVENTORY_SALES"
+          canExport={canExport}
+          filters={filters}
+        />
+      </div>
+
+      {/* نوار فیلتر */}
+      <InventoryFilterBar
+        services={services}
+        staffs={staffs}
+        initialValues={filters}
+        disabled={isPending}
+        onApply={(vals) =>
+          updateUrlParams({
+            from: vals.from,
+            to: vals.to,
+            serviceId: vals.serviceId,
+            staffId: vals.staffId,
+            page: "1",
+          })
+        }
+      />
+
+      {/* کارت‌های آماری جمع‌وجور (بهینه‌شده برای موبایل و دسکتاپ) */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Card>
+          <CardContent className="flex items-center justify-between p-3.5">
+            <div>
+              <p className="text-xs text-muted-foreground">
+                هزینه کالاهای مصرفی (بدون قیمت فروش)
+              </p>
+              <p className="mt-1 flex items-center gap-1 text-base font-bold tabular-nums text-rose-600 sm:text-lg">
+                {summary.totalConsumableExpense.toLocaleString("fa-IR")}
+                <TomanIcon className="size-3.5 text-muted-foreground" />
+              </p>
+            </div>
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600">
+              <Wallet className="size-4" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="flex items-center justify-between p-3.5">
+            <div>
+              <p className="text-xs text-muted-foreground">
+                سود خالص فروش کالاها
+              </p>
+              <p className="mt-1 flex items-center gap-1 text-base font-bold tabular-nums text-emerald-600 sm:text-lg">
+                {summary.totalSalesProfit.toLocaleString("fa-IR")}
+                <TomanIcon className="size-3.5 text-muted-foreground" />
+              </p>
+            </div>
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600">
+              <TrendingUp className="size-4" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="flex items-center justify-between p-3.5">
+            <div>
+              <p className="text-xs text-muted-foreground">
+                مجموع فروش ناخالص کالاها
+              </p>
+              <p className="mt-1 flex items-center gap-1 text-base font-bold tabular-nums sm:text-lg">
+                {summary.totalSalesRevenue.toLocaleString("fa-IR")}
+                <TomanIcon className="size-3.5 text-muted-foreground" />
+              </p>
+            </div>
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Coins className="size-4" />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* جدول جزئیات */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">
+            ریز تراکنش‌های مصرف و فروش کالا
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="overflow-hidden rounded-lg border">
+            {isPending ? (
+              <TableRowsSkeleton rows={pageSize > 10 ? 8 : pageSize} cols={8} />
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/40">
+                    <TableHead className="text-right">کالا</TableHead>
+                    <TableHead className="text-right">تعداد</TableHead>
+                    <TableHead className="text-right">نوع محاسبه</TableHead>
+                    <TableHead className="text-right">بهای تمام‌شده</TableHead>
+                    <TableHead className="text-right">فروش / سود</TableHead>
+                    <TableHead className="text-right">منبع / خدمت</TableHead>
+                    <TableHead className="text-right">تاریخ</TableHead>
+                    <TableHead className="w-24 text-left">عملیات</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={8}
+                        className="py-10 text-center text-sm text-muted-foreground"
+                      >
+                        تراکنشی مطابق فیلترهای انتخابی یافت نشد.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    rows.map((row) => {
+                      const hasServiceInvoice =
+                        row.source === "SERVICE" &&
+                        Boolean(row.clientId) &&
+                        Boolean(row.invoiceId);
+
+                      const editHref = hasServiceInvoice
+                        ? `/clinic-dashboard/clients/${row.clientId}/invoices/${row.invoiceId}/edit`
+                        : row.source === "SERVICE" && row.clientId
+                        ? `/clinic-dashboard/clients/${row.clientId}`
+                        : row.stockOutId
+                        ? `/clinic-dashboard/inventory/stock-out?edit=${row.stockOutId}`
+                        : `/clinic-dashboard/inventory/stock-out`;
+
+                      const viewReportHref = hasServiceInvoice
+                        ? `/clinic-dashboard/clients/${row.clientId}/invoices/${row.invoiceId}/edit?step=3`
+                        : null;
+
+                      return (
+                        <TableRow key={row.id}>
+                          <TableCell className="font-medium">
+                            {row.productName}
+                          </TableCell>
+                          <TableCell className="tabular-nums">
+                            {row.quantity.toLocaleString("fa-IR")} {row.unit}
+                          </TableCell>
+                          <TableCell>
+                            {row.isSale ? (
+                              <Badge
+                                variant="outline"
+                                className="border-emerald-500 text-emerald-600"
+                              >
+                                فروش کالا
+                              </Badge>
+                            ) : (
+                              <Badge variant="secondary">هزینه مصرفی</Badge>
+                            )}
+                          </TableCell>
+                          <TableCell className="tabular-nums text-xs">
+                            {row.totalCost.toLocaleString("fa-IR")} تومان
+                          </TableCell>
+                          <TableCell className="tabular-nums text-xs">
+                            {row.isSale ? (
+                              <span className="font-semibold text-emerald-600">
+                                +{row.netProfit.toLocaleString("fa-IR")} سود
+                              </span>
+                            ) : (
+                              <span className="text-rose-600">
+                                -{row.totalCost.toLocaleString("fa-IR")} هزینه
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            <div>{row.sourceLabel}</div>
+                            {row.clientName && (
+                              <div className="text-[11px] font-medium text-primary">
+                                مراجع: {row.clientName}
+                              </div>
+                            )}
+                            {row.staffName !== "—" && (
+                              <div className="text-[11px] text-muted-foreground">
+                                پرسنل: {row.staffName}
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            {formatJalaliNumeric(new Date(row.createdAt))}
+                          </TableCell>
+                          <TableCell className="text-left">
+                            <div className="flex items-center justify-end gap-1">
+                              {viewReportHref && (
+                                <Button
+                                  nativeButton={false}
+                                  variant="ghost"
+                                  size="icon"
+                                  className="size-8 text-primary hover:text-primary"
+                                  title="مشاهده رسید و گزارش سرویس (مرحله سوم)"
+                                  render={<Link href={viewReportHref} />}
+                                >
+                                  <Eye className="size-3.5" />
+                                </Button>
+                              )}
+
+                              <Button
+                                nativeButton={false}
+                                variant="ghost"
+                                size="icon"
+                                className="size-8"
+                                title={
+                                  row.source === "SERVICE"
+                                    ? "ویرایش سرویس و فاکتور مراجع"
+                                    : "ویرایش خروج دستی کالا"
+                                }
+                                render={<Link href={editHref} />}
+                              >
+                                <Pencil className="size-3.5" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            )}
+          </div>
+
+          <TablePaginationBar
+            page={page}
+            pageSize={pageSize}
+            totalCount={totalCount}
+            disabled={isPending}
+            onPageChange={(nextPage) =>
+              updateUrlParams({ page: String(nextPage) })
+            }
+            onPageSizeChange={(nextSize) =>
+              updateUrlParams({ pageSize: String(nextSize), page: "1" })
+            }
+          />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+]]></file>
+
+<file path="components/clinic-dashboard/inventory-stock-in-client.tsx"><![CDATA[
+// components/clinic-dashboard/inventory-stock-in-client.tsx
+"use client";
+
+import React, { useState, useMemo, useTransition } from "react";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import {
+  Plus,
+  ArrowDownLeft,
+  Calendar,
+  Loader2,
+  Trash2,
+  Pencil,
+  AlertTriangle,
+} from "lucide-react";
+import { toast } from "sonner";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { PriceInput } from "@/components/ui/price-input";
+import { TomanIcon } from "@/components/ui/toman-icon";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  ResponsiveDialog,
+  ResponsiveDialogClose,
+  ResponsiveDialogDesktopOnly,
+  ResponsiveDialogFooter,
+  ResponsiveDialogHeader,
+  ResponsiveDialogPanel,
+  ResponsiveDialogPopup,
+  ResponsiveDialogTitle,
+  ResponsiveDialogTrigger,
+} from "@/components/ui/responsive-dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { formatJalaliNumeric } from "@/lib/jalali";
+import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
+import {
+  stockInBatchAction,
+  updateProductBatchAction,
+  deleteProductBatchAction,
+} from "@/app/clinic-dashboard/(dashboard)/inventory/actions";
+import {
+  InventoryFilterBar,
+  InventoryFilterValues,
+} from "./inventory-filter-bar";
+import { TablePaginationBar } from "./table-pagination-bar";
+import { ExportDataMenu } from "./export-data-menu";
+import { TableRowsSkeleton } from "./inventory-skeletons";
+
+interface InventoryStockInClientProps {
+  batches: any[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  products: {
+    id: string;
+    name: string;
+    unit: string;
+    packageUnit: string | null;
+    unitsPerPackage: number;
+    unsettledDeficit: number;
+  }[];
+  services: { id: string; title: string }[];
+  subServices: { id: string; title: string; service: { title: string } }[];
+  staffs: { id: string; fullName: string; canBeTherapist: boolean }[];
+  filters: InventoryFilterValues;
+  canExport: boolean;
+}
+
+const EXPIRATION_START_MONTH = new Date(2024, 0, 1);
+const EXPIRATION_END_MONTH = new Date(2040, 11, 29);
+
+export function InventoryStockInClient({
+  batches,
+  totalCount,
+  page,
+  pageSize,
+  products,
+  services,
+  subServices,
+  staffs,
+  filters,
+  canExport,
+}: InventoryStockInClientProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [isPending, startTransition] = useTransition();
+  const [isSaving, setIsSaving] = useState(false);
+
+  // مودال ثبت / ویرایش ورود کالا
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingBatch, setEditingBatch] = useState<any | null>(null);
+  const [productId, setProductId] = useState(products[0]?.id ?? "");
+  const [entryMode, setEntryMode] = useState<"UNIT" | "PACKAGE">("UNIT");
+  const [quantity, setQuantity] = useState("");
+  const [purchasePrice, setPurchasePrice] = useState<number>(0);
+  const [sellingPrice, setSellingPrice] = useState<number>(0);
+  const [expirationDate, setExpirationDate] = useState<Date | null>(null);
+  const [exclusiveSubId, setExclusiveSubId] = useState<string>("NONE");
+  const [exclusiveTherapistId, setExclusiveTherapistId] =
+    useState<string>("NONE");
+
+  // دیالوگ تایید حذف رکورد ورود کالا
+  const [deleteDialogState, setDeleteDialogState] = useState<{
+    open: boolean;
+    batchId: string;
+    productName: string;
+    hasUsageWarning: boolean;
+    consumedFromBatch: number;
+    unit: string;
+  } | null>(null);
+
+  const selectedProduct = useMemo(
+    () => products.find((p) => p.id === productId),
+    [products, productId]
+  );
+
+  const hasPackageOption = Boolean(
+    selectedProduct?.packageUnit && selectedProduct.unitsPerPackage > 1
+  );
+
+  const productItems = useMemo(
+    () =>
+      products.map((p) => ({
+        value: p.id,
+        label: `${p.packageUnit ? `${p.name} (${p.packageUnit} / ${p.unit})` : `${p.name} (${p.unit})`}${
+          p.unsettledDeficit > 0
+            ? ` — کسری: ${p.unsettledDeficit.toLocaleString("fa-IR")} ${p.unit}`
+            : ""
+        }`,
+      })),
+    [products]
+  );
+
+  const subServiceItems = useMemo(
+    () => [
+      { value: "NONE", label: "عمومی (همه خدمات)" },
+      ...subServices.map((s) => ({
+        value: s.id,
+        label: `${s.service.title} - ${s.title}`,
+      })),
+    ],
+    [subServices]
+  );
+
+  const therapistItems = useMemo(
+    () => [
+      { value: "NONE", label: "عمومی (همه درمانگران)" },
+      ...staffs
+        .filter((s) => s.canBeTherapist)
+        .map((t) => ({ value: t.id, label: t.fullName })),
+    ],
+    [staffs]
+  );
+
+  const updateUrlParams = (updates: Record<string, string | undefined>) => {
+    const params = new URLSearchParams(searchParams.toString());
+    for (const [k, v] of Object.entries(updates)) {
+      if (v) params.set(k, v);
+      else params.delete(k);
+    }
+    startTransition(() => {
+      router.push(`${pathname}?${params.toString()}`);
+    });
+  };
+
+  // باز کردن فرم ثبت جدید
+  const handleOpenNewForm = () => {
+    setEditingBatch(null);
+    const firstProd = products[0];
+    setProductId(firstProd?.id ?? "");
+    setEntryMode(
+      firstProd?.packageUnit && firstProd.unitsPerPackage > 1
+        ? "PACKAGE"
+        : "UNIT"
+    );
+    setQuantity("");
+    setPurchasePrice(0);
+    setSellingPrice(0);
+    setExpirationDate(null);
+    setExclusiveSubId("NONE");
+    setExclusiveTherapistId("NONE");
+    setDialogOpen(true);
+  };
+
+  // باز کردن فرم ویرایش بچ انتخاب‌شده
+  const handleOpenEditForm = (batch: any) => {
+    setEditingBatch(batch);
+    const initialUnitQty =
+      batch.initialQuantity > 0 ? batch.initialQuantity : batch.quantity;
+
+    setProductId(batch.clinicProductId);
+    setEntryMode("UNIT");
+    setQuantity(String(initialUnitQty));
+    setPurchasePrice(batch.purchasePrice);
+    setSellingPrice(batch.sellingPrice ?? 0);
+    setExpirationDate(
+      batch.expirationDate ? new Date(batch.expirationDate) : null
+    );
+    setExclusiveSubId(batch.exclusiveSubServiceId || "NONE");
+    setExclusiveTherapistId(batch.exclusiveTherapistId || "NONE");
+    setDialogOpen(true);
+  };
+
+  const handleProductChange = (val: string | null) => {
+    if (!val || editingBatch) return;
+    setProductId(val);
+    const prod = products.find((p) => p.id === val);
+    setEntryMode(
+      prod?.packageUnit && prod.unitsPerPackage > 1 ? "PACKAGE" : "UNIT"
+    );
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSaving(true);
+
+    const parsedQty = parseFloat(normalizePersianDigits(quantity)) || 0;
+    const payload = {
+      entryMode: hasPackageOption ? entryMode : ("UNIT" as const),
+      quantity: parsedQty,
+      purchasePrice,
+      sellingPrice: sellingPrice > 0 ? sellingPrice : null,
+      expirationDate: expirationDate ? expirationDate.toISOString() : null,
+      exclusiveSubServiceId:
+        exclusiveSubId !== "NONE" ? exclusiveSubId : null,
+      exclusiveTherapistId:
+        exclusiveTherapistId !== "NONE" ? exclusiveTherapistId : null,
+    };
+
+    if (editingBatch) {
+      const res = await updateProductBatchAction({
+        batchId: editingBatch.id,
+        ...payload,
+      });
+      setIsSaving(false);
+
+      if (res.success) {
+        toast.success("تغییرات رکورد ورود کالا با موفقیت ذخیره شد");
+        setDialogOpen(false);
+        router.refresh();
+      } else {
+        toast.error(res.error);
+      }
+      return;
+    }
+
+    const res = await stockInBatchAction({
+      clinicProductId: productId,
+      ...payload,
+    });
+    setIsSaving(false);
+
+    if (res.success) {
+      if (res.settledQuantity && res.settledQuantity > 0) {
+        toast.success(
+          `ورود کالا ثبت شد و ${res.settledQuantity.toLocaleString("fa-IR")} ${res.unit || ""} از کسری خدمات قبلی (${(res.settledServicesCount ?? 0).toLocaleString("fa-IR")} سرویس) به صورت خودکار تسویه گردید.`
+        );
+      } else {
+        toast.success("ورود کالا و بچ جدید با موفقیت ثبت شد");
+      }
+      setDialogOpen(false);
+      router.refresh();
+    } else {
+      toast.error(res.error);
+    }
+  };
+
+  // کلیک روی دکمه حذف هر ردیف
+  const handleRequestDeleteBatch = (batch: any) => {
+    const initialQty =
+      batch.initialQuantity > 0 ? batch.initialQuantity : batch.quantity;
+    const consumedFromBatch = Math.max(0, initialQty - batch.quantity);
+    const usedInServicesCount = batch.clinicProduct?._count?.usedInServices ?? 0;
+    const hasUsageWarning = consumedFromBatch > 0 || usedInServicesCount > 0;
+
+    setDeleteDialogState({
+      open: true,
+      batchId: batch.id,
+      productName: batch.clinicProduct.name,
+      hasUsageWarning,
+      consumedFromBatch,
+      unit: batch.clinicProduct.unit,
+    });
+  };
+
+  const handleConfirmDeleteBatch = async () => {
+    if (!deleteDialogState) return;
+    const target = deleteDialogState;
+    setDeleteDialogState(null);
+
+    setIsSaving(true);
+    const res = await deleteProductBatchAction(target.batchId, true);
+    setIsSaving(false);
+
+    if (res.success) {
+      toast.success("رکورد ورود کالا با موفقیت حذف شد");
+      router.refresh();
+    } else {
+      toast.error(res.error || "خطا در حذف رکورد");
+    }
+  };
+
+  const previewTotalUnits = useMemo(() => {
+    const q = parseFloat(normalizePersianDigits(quantity)) || 0;
+    if (
+      hasPackageOption &&
+      entryMode === "PACKAGE" &&
+      selectedProduct?.unitsPerPackage
+    ) {
+      return q * selectedProduct.unitsPerPackage;
+    }
+    return q;
+  }, [quantity, hasPackageOption, entryMode, selectedProduct]);
+
+  return (
+    <div className="space-y-5 pb-16" dir="rtl">
+      {/* هدر */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+            ورود کالا به انبار
+          </h1>
+          <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
+            لیست بچ‌های واردشده به انبار همراه با قیمت خرید، تاریخ انقضا و محدودیت مصرف
+          </p>
+        </div>
+
+        <ExportDataMenu
+          entity="INVENTORY_STOCK_IN"
+          canExport={canExport}
+          filters={filters}
+        />
+      </div>
+
+      {/* نوار فیلتر */}
+      <InventoryFilterBar
+        services={services}
+        staffs={staffs}
+        initialValues={filters}
+        disabled={isPending}
+        onApply={(vals) =>
+          updateUrlParams({
+            from: vals.from,
+            to: vals.to,
+            serviceId: vals.serviceId,
+            staffId: vals.staffId,
+            page: "1",
+          })
+        }
+      />
+
+      {/* جدول بچ‌ها */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <ArrowDownLeft className="size-4 text-primary" />
+            تاریخچه بچ‌های واردشده
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="overflow-hidden rounded-lg border">
+            {isPending ? (
+              <TableRowsSkeleton rows={pageSize > 10 ? 8 : pageSize} cols={7} />
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-muted/40">
+                    <TableHead className="text-right">کالا</TableHead>
+                    <TableHead className="text-right">موجودی بچ</TableHead>
+                    <TableHead className="text-right">قیمت خرید واحد</TableHead>
+                    <TableHead className="text-right">تاریخ ثبت</TableHead>
+                    <TableHead className="text-right">انقضا</TableHead>
+                    <TableHead className="text-right">تخصیص</TableHead>
+                    <TableHead className="w-24 text-left">عملیات</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {batches.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={7}
+                        className="py-10 text-center text-sm text-muted-foreground"
+                      >
+                        رکوردی مطابق فیلترهای انتخابی یافت نشد.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    batches.map((b) => (
+                      <TableRow key={b.id}>
+                        <TableCell className="font-medium">
+                          {b.clinicProduct.name}
+                        </TableCell>
+                        <TableCell className="tabular-nums">
+                          <span className="font-semibold">
+                            {b.quantity.toLocaleString("fa-IR")}
+                          </span>{" "}
+                          <span className="text-xs text-muted-foreground">
+                            {b.clinicProduct.unit}
+                          </span>
+                          {b.initialQuantity > 0 &&
+                            b.initialQuantity !== b.quantity && (
+                              <span className="block text-[11px] text-muted-foreground">
+                                از {b.initialQuantity.toLocaleString("fa-IR")}{" "}
+                                {b.clinicProduct.unit} اولیه
+                              </span>
+                            )}
+                        </TableCell>
+                        <TableCell className="tabular-nums">
+                          {b.purchasePrice.toLocaleString("fa-IR")}{" "}
+                          <span className="text-[11px] text-muted-foreground">
+                            تومان
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {formatJalaliNumeric(new Date(b.createdAt))}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {b.expirationDate
+                            ? formatJalaliNumeric(new Date(b.expirationDate))
+                            : "—"}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {b.exclusiveSubService || b.exclusiveTherapist ? (
+                            <Badge variant="outline">
+                              {b.exclusiveSubService?.title ||
+                                b.exclusiveTherapist?.user.fullName}
+                            </Badge>
+                          ) : (
+                            <span className="text-muted-foreground">عمومی</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-left">
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              disabled={isSaving}
+                              onClick={() => handleOpenEditForm(b)}
+                              title="ویرایش رکورد ورود"
+                              className="size-8"
+                            >
+                              <Pencil className="size-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              disabled={isSaving}
+                              onClick={() => handleRequestDeleteBatch(b)}
+                              title="حذف رکورد ورود"
+                              className="size-8 text-destructive hover:text-destructive"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            )}
+          </div>
+
+          <TablePaginationBar
+            page={page}
+            pageSize={pageSize}
+            totalCount={totalCount}
+            disabled={isPending}
+            onPageChange={(nextPage) =>
+              updateUrlParams({ page: String(nextPage) })
+            }
+            onPageSizeChange={(nextSize) =>
+              updateUrlParams({ pageSize: String(nextSize), page: "1" })
+            }
+          />
+        </CardContent>
+      </Card>
+
+      {/* دکمه شناور پایین سمت چپ برای باز کردن فرم ورود کالا */}
+      <Button
+        type="button"
+        size="icon"
+        onClick={handleOpenNewForm}
+        title="ثبت ورود کالا به انبار"
+        className="fixed bottom-6 left-6 z-40 size-13 rounded-full shadow-lg"
+      >
+        <Plus className="size-6" />
+      </Button>
+
+      {/* مودال فرم ثبت / ویرایش ورود کالا */}
+      <ResponsiveDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        drawerPosition="bottom"
+      >
+        <ResponsiveDialogTrigger
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+        />
+        <ResponsiveDialogPopup className="sm:max-w-lg">
+          <ResponsiveDialogHeader>
+            <ResponsiveDialogTitle>
+              {editingBatch
+                ? `ویرایش ورود کالا: ${editingBatch.clinicProduct.name}`
+                : "ثبت ورود بچ جدید به انبار"}
+            </ResponsiveDialogTitle>
+          </ResponsiveDialogHeader>
+
+          <form onSubmit={handleSubmit}>
+            <ResponsiveDialogPanel>
+              <FieldGroup>
+                <Field>
+                  <FieldLabel>انتخاب کالا *</FieldLabel>
+                  <Select
+                    items={productItems}
+                    value={productId}
+                    disabled={Boolean(editingBatch)}
+                    onValueChange={handleProductChange}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="انتخاب کالا..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {productItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+
+                  {!editingBatch &&
+                    selectedProduct &&
+                    selectedProduct.unsettledDeficit > 0 && (
+                      <div className="mt-1.5 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+                        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                        <span>
+                          این کالا دارای{" "}
+                          <strong>
+                            {selectedProduct.unsettledDeficit.toLocaleString("fa-IR")}{" "}
+                            {selectedProduct.unit}
+                          </strong>{" "}
+                          کسری ثبت‌شده از خدمات قبلی است که بلافاصله پس از ثبت ورود کالا از این بچ کسر و تسویه می‌شود.
+                        </span>
+                      </div>
+                    )}
+                </Field>
+
+                {hasPackageOption && selectedProduct && (
+                  <div className="grid grid-cols-2 gap-2 rounded-xl border bg-muted/20 p-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={entryMode === "PACKAGE" ? "default" : "ghost"}
+                      onClick={() => setEntryMode("PACKAGE")}
+                    >
+                      بر اساس {selectedProduct.packageUnit}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={entryMode === "UNIT" ? "default" : "ghost"}
+                      onClick={() => setEntryMode("UNIT")}
+                    >
+                      بر اساس {selectedProduct.unit}
+                    </Button>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel>
+                      {editingBatch ? "تعداد کل اولیه" : "تعداد"} (
+                      {hasPackageOption && entryMode === "PACKAGE"
+                        ? selectedProduct?.packageUnit
+                        : selectedProduct?.unit || "واحد"}
+                      ) *
+                    </FieldLabel>
+                    <Input
+                      type="number"
+                      step="any"
+                      min="0.1"
+                      placeholder="مثلاً: 5"
+                      value={quantity}
+                      onChange={(e) => setQuantity(e.target.value)}
+                      required
+                    />
+                    {hasPackageOption &&
+                      entryMode === "PACKAGE" &&
+                      previewTotalUnits > 0 && (
+                        <FieldDescription className="text-[11px] text-primary">
+                          معادل {previewTotalUnits.toLocaleString("fa-IR")}{" "}
+                          {selectedProduct?.unit} ثبت می‌شود.
+                        </FieldDescription>
+                      )}
+                  </Field>
+
+                  <Field>
+                    <FieldLabel className="flex items-center gap-1">
+                      <Calendar className="size-3.5 text-muted-foreground" />
+                      تاریخ انقضا (شمسی)
+                    </FieldLabel>
+                    <DatePicker
+                      calendarType="shamsi"
+                      value={expirationDate}
+                      onValueChange={setExpirationDate}
+                      placeholder="انتخاب تاریخ انقضا"
+                      className="w-full"
+                      calendarProps={{
+                        captionLayout: "dropdown",
+                        startMonth: EXPIRATION_START_MONTH,
+                        endMonth: EXPIRATION_END_MONTH,
+                      }}
+                    />
+                  </Field>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel className="flex items-center gap-1">
+                      قیمت خرید هر{" "}
+                      {hasPackageOption && entryMode === "PACKAGE"
+                        ? selectedProduct?.packageUnit
+                        : selectedProduct?.unit || "واحد"}{" "}
+                      *
+                      <TomanIcon className="size-3.5 text-muted-foreground" />
+                    </FieldLabel>
+                    <PriceInput
+                      value={purchasePrice}
+                      defaultValue={0}
+                      onValueChange={(v) => setPurchasePrice(Number(v) || 0)}
+                      required
+                    />
+                  </Field>
+
+                  <Field>
+                    <FieldLabel className="flex items-center gap-1">
+                      قیمت فروش (اختیاری)
+                      <TomanIcon className="size-3.5 text-muted-foreground" />
+                    </FieldLabel>
+                    <PriceInput
+                      value={sellingPrice}
+                      defaultValue={0}
+                      onValueChange={(v) => setSellingPrice(Number(v) || 0)}
+                    />
+                  </Field>
+                </div>
+
+                <Field>
+                  <FieldLabel>اختصاص به زیرسرویس خاص (اختیاری)</FieldLabel>
+                  <Select
+                    items={subServiceItems}
+                    value={exclusiveSubId}
+                    onValueChange={(v) => v && setExclusiveSubId(v)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {subServiceItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+
+                <Field>
+                  <FieldLabel>اختصاص به درمانگر خاص (اختیاری)</FieldLabel>
+                  <Select
+                    items={therapistItems}
+                    value={exclusiveTherapistId}
+                    onValueChange={(v) => v && setExclusiveTherapistId(v)}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {therapistItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </FieldGroup>
+            </ResponsiveDialogPanel>
+
+            <ResponsiveDialogFooter>
+              <Button type="submit" disabled={isSaving}>
+                {isSaving && <Loader2 className="ml-2 size-4 animate-spin" />}
+                {editingBatch ? "ذخیره تغییرات" : "ثبت ورود به انبار"}
+              </Button>
+              <ResponsiveDialogDesktopOnly>
+                <ResponsiveDialogClose
+                  render={
+                    <Button type="button" variant="outline">
+                      انصراف
+                    </Button>
+                  }
+                />
+              </ResponsiveDialogDesktopOnly>
+            </ResponsiveDialogFooter>
+          </form>
+        </ResponsiveDialogPopup>
+      </ResponsiveDialog>
+
+      {/* AlertDialog تایید حذف رکورد ورود کالا (با هشدار مصرفی در خدمات) */}
+      <AlertDialog
+        open={Boolean(deleteDialogState?.open)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteDialogState(null);
+        }}
+      >
+        <AlertDialogContent dir="rtl">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              {deleteDialogState?.hasUsageWarning && (
+                <AlertTriangle className="size-5 text-destructive" />
+              )}
+              حذف رکورد ورود کالا به انبار
+            </AlertDialogTitle>
+            <AlertDialogDescription className="space-y-2 leading-relaxed">
+              {deleteDialogState?.hasUsageWarning ? (
+                <>
+                  <span className="block font-semibold text-destructive">
+                    هشدار: کالای «{deleteDialogState.productName}» دارای مصرفی
+                    استفاده‌شده در خدمات یا انبار است
+                    {deleteDialogState.consumedFromBatch > 0 &&
+                      ` (${deleteDialogState.consumedFromBatch.toLocaleString("fa-IR")} ${deleteDialogState.unit} از این بچ مصرف شده است)`}
+                    .
+                  </span>
+                  <span className="block">
+                    در صورت حذف این رکورد، اطلاعات و موجودی این بچ به‌طور کامل
+                    از بین می‌رود و ممکن است در محاسبه موجودی انبار مغایرت ایجاد
+                    شود. آیا از حذف آن مطمئن هستید؟
+                  </span>
+                </>
+              ) : (
+                <span>
+                  آیا از حذف رکورد ورود کالای{" "}
+                  <strong>«{deleteDialogState?.productName}»</strong> مطمئن
+                  هستید؟ این عملیات قابل بازگشت نیست.
+                </span>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2 sm:justify-start">
+            <AlertDialogAction
+              onClick={handleConfirmDeleteBatch}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleteDialogState?.hasUsageWarning
+                ? "بله، با وجود مصرفی حذف شود"
+                : "تایید و حذف"}
+            </AlertDialogAction>
+            <AlertDialogCancel>انصراف</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+]]></file>
+
+<file path="prisma/seed.ts"><![CDATA[
+// prisma/seed.ts
+import "dotenv/config";
+import bcrypt from "bcryptjs";
+import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { ALL_PERMISSION_KEYS } from "../lib/permissions";
+
+const poolConnectionString = process.env.DATABASE_URL;
+if (!poolConnectionString) {
+  throw new Error("متغیر محیطی DATABASE_URL تنظیم نشده است.");
+}
+
+const adapter = new PrismaPg({ connectionString: poolConnectionString });
+const prisma = new PrismaClient({ adapter });
+
+async function seedPlans() {
+  const plans = [
+    {
+      id: "plan-free",
+      name: "پلن رایگان",
+      description: "پلن پایه آزمایشی",
+      durationDays: 30,
+      price: 0,
+      maxStaff: 2,
+      isActive: true,
+      sortOrder: 1,
+    },
+    {
+      id: "plan-office",
+      name: "پلن مطب",
+      description: "مناسب مطب‌ها و مراکز کوچک",
+      durationDays: 365,
+      price: 15_000_000,
+      maxStaff: 5,
+      isActive: true,
+      sortOrder: 2,
+    },
+    {
+      id: "plan-clinic",
+      name: "پلن کلینیک",
+      description: "مناسب کلینیک‌های چندبخشی",
+      durationDays: 365,
+      price: 35_000_000,
+      maxStaff: 50,
+      isActive: true,
+      sortOrder: 3,
+    },
+  ];
+
+  for (const plan of plans) {
+    await prisma.plan.upsert({
+      where: { id: plan.id },
+      update: {
+        name: plan.name,
+        description: plan.description,
+        durationDays: plan.durationDays,
+        price: plan.price,
+        maxStaff: plan.maxStaff,
+        isActive: plan.isActive,
+        sortOrder: plan.sortOrder,
+      },
+      create: plan,
+    });
+  }
+}
+
+async function seedSuperAdmin() {
+  const fullName = "پویان خیراندیش";
+  const phone = "09120085105";
+  const nationalId = "0520743563";
+  const hashedPassword = await bcrypt.hash("Po2224332", 10);
+
+  const existingByNationalId = await prisma.user.findUnique({
+    where: { nationalId },
+  });
+
+  const user = await prisma.user.upsert({
+    where: { phone },
+    update: {
+      fullName,
+      password: hashedPassword,
+      nationalId:
+        existingByNationalId && existingByNationalId.phone !== phone
+          ? undefined
+          : nationalId,
+    },
+    create: {
+      phone,
+      fullName,
+      password: hashedPassword,
+      nationalId: existingByNationalId ? null : nationalId,
+    },
+  });
+
+  const existingAdmin = await prisma.systemAdmin.findFirst({
+    where: { userId: user.id },
+  });
+
+  if (!existingAdmin) {
+    await prisma.systemAdmin.create({
+      data: {
+        userId: user.id,
+        level: "SUPER_ADMIN",
+      },
+    });
+  }
+
+  return user;
+}
+
+async function seedAramaClinic() {
+  const clinicId = "arama-clinic";
+  const clinicName = "آراما کلینیک";
+  const subdomain = "arama-clinic";
+  const ownerFullName = "نرگس کوششی";
+  const ownerPhone = "09185005195";
+  const ownerNationalId = "3920426770";
+  const hashedPassword = await bcrypt.hash("@$Nn1373", 10);
+
+  const clinicPlan = await prisma.plan.findUnique({
+    where: { id: "plan-clinic" },
+  });
+
+  const now = new Date();
+  const oneYearLater = new Date(now);
+  oneYearLater.setFullYear(oneYearLater.getFullYear() + 1);
+
+  const clinic = await prisma.clinic.upsert({
+    where: { subdomain },
+    update: {
+      name: clinicName,
+      activePlanId: clinicPlan?.id ?? null,
+      planExpiresAt: oneYearLater,
+    },
+    create: {
+      id: clinicId,
+      name: clinicName,
+      subdomain,
+      activePlanId: clinicPlan?.id ?? null,
+      planExpiresAt: oneYearLater,
+      smsBalance: 500,
+    },
+  });
+
+  const existingUserByPhone = await prisma.user.findUnique({
+    where: { phone: ownerPhone },
+  });
+
+  const existingUserByNationalId = await prisma.user.findUnique({
+    where: { nationalId: ownerNationalId },
+  });
+
+  const ownerUser = existingUserByPhone
+    ? await prisma.user.update({
+        where: { id: existingUserByPhone.id },
+        data: {
+          fullName: ownerFullName,
+          password: hashedPassword,
+          nationalId:
+            existingUserByNationalId &&
+            existingUserByNationalId.id !== existingUserByPhone.id
+              ? existingUserByPhone.nationalId
+              : ownerNationalId,
+        },
+      })
+    : await prisma.user.create({
+        data: {
+          phone: ownerPhone,
+          fullName: ownerFullName,
+          password: hashedPassword,
+          nationalId: existingUserByNationalId ? null : ownerNationalId,
+        },
+      });
+
+  const existingOwnerRole = await prisma.clinicRole.findFirst({
+    where: { clinicId: clinic.id, name: "مدیر کلینیک" },
+  });
+
+  const ownerRole = existingOwnerRole
+    ? await prisma.clinicRole.update({
+        where: { id: existingOwnerRole.id },
+        data: {
+          permissions: ALL_PERMISSION_KEYS,
+        },
+      })
+    : await prisma.clinicRole.create({
+        data: {
+          clinicId: clinic.id,
+          name: "مدیر کلینیک",
+          permissions: ALL_PERMISSION_KEYS,
+        },
+      });
+
+  await prisma.clinicUser.upsert({
+    where: {
+      userId_clinicId: {
+        userId: ownerUser.id,
+        clinicId: clinic.id,
+      },
+    },
+    update: {
+      roleId: ownerRole.id,
+      jobTitle: "مدیر کلینیک",
+      isOwner: true,
+      isActive: true,
+      canLogin: true,
+      deletedAt: null,
+      hasAllServicesAccess: true,
+      permissions: ALL_PERMISSION_KEYS,
+    },
+    create: {
+      userId: ownerUser.id,
+      clinicId: clinic.id,
+      roleId: ownerRole.id,
+      jobTitle: "مدیر کلینیک",
+      isOwner: true,
+      isActive: true,
+      canLogin: true,
+      hasAllServicesAccess: true,
+      permissions: ALL_PERMISSION_KEYS,
+    },
+  });
+
+  await prisma.clinicSmsSetting.upsert({
+    where: { clinicId: clinic.id },
+    update: {},
+    create: {
+      clinicId: clinic.id,
+    },
+  });
+
+  if (clinicPlan) {
+    const existingSub = await prisma.clinicSubscription.findFirst({
+      where: {
+        clinicId: clinic.id,
+        planId: clinicPlan.id,
+        status: "ACTIVE",
       },
     });
 
-    if (session && session.expiresAt > new Date()) {
-      const matched = clinicCookie
-        ? session.user.clinicUsers.find((cu) => cu.clinicId === clinicCookie)
-        : session.user.clinicUsers[0];
-      if (matched) {
-        return matched.clinicId;
-      }
+    if (!existingSub) {
+      await prisma.clinicSubscription.create({
+        data: {
+          clinicId: clinic.id,
+          planId: clinicPlan.id,
+          startDate: now,
+          endDate: oneYearLater,
+          paidAmount: clinicPlan.price,
+          paymentRef: "SEED-INITIAL-CLINIC",
+          status: "ACTIVE",
+        },
+      });
     }
   }
+}
 
-  if (clinicCookie) {
-    const clinic = await prisma.clinic.findUnique({
-      where: { id: clinicCookie },
-      select: { id: true },
-    });
-    if (clinic) return clinic.id;
-  }
+async function main() {
+  await seedPlans();
+  await seedSuperAdmin();
+  await seedAramaClinic();
+  console.log("Seed با موفقیت انجام شد (سوپر ادمین + آراما کلینیک).");
+}
 
-  const fallbackClinic = await prisma.clinic.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { id: true },
+main()
+  .catch((err) => {
+    console.error("خطا در اجرای Seed:", err);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
   });
-
-  if (!fallbackClinic) {
-    throw new Error("کلینیک فعالی برای دریافت خروجی یافت نشد.");
-  }
-
-  return fallbackClinic.id;
-}
-
-function parseDateRange(from?: string, to?: string) {
-  const createdAtFilter: { gte?: Date; lte?: Date } = {};
-  if (from) {
-    const start = new Date(from);
-    if (!Number.isNaN(start.getTime())) {
-      createdAtFilter.gte = start;
-    }
-  }
-  if (to) {
-    const end = new Date(to);
-    if (!Number.isNaN(end.getTime())) {
-      end.setHours(23, 59, 59, 999);
-      createdAtFilter.lte = end;
-    }
-  }
-  return Object.keys(createdAtFilter).length > 0 ? createdAtFilter : undefined;
-}
-
-export async function generateExportPayload(
-  entity: ExportEntityType,
-  _format: ExportFormat,
-  filters: ExportFilters = {}
-): Promise<ExportPayloadResult> {
-  const clinicId = await resolveAuthorizedClinicId();
-  const allowed = await checkClinicExportCapability(clinicId);
-  if (!allowed) {
-    throw new Error("دسترسی خروجی گرفتن برای این کلینیک فعال نیست.");
-  }
-
-  const dateFilter = parseDateRange(filters.from, filters.to);
-
-  switch (entity) {
-    case "CLIENTS": {
-      const clients = await prisma.client.findMany({
-        where: {
-          clinicId,
-          ...(dateFilter ? { createdAt: dateFilter } : {}),
-        },
-        include: {
-          user: {
-            select: { phone: true, nationalId: true, fullName: true },
-          },
-        },
-        orderBy: { createdAt: "desc" },
-      });
-
-      return {
-        fileNamePrefix: "clients",
-        rows: clients.map((c) => ({
-          شماره_پرونده: c.fileNumber ?? "",
-          نام_و_نام_خانوادگی: c.fullName || c.user?.fullName || "",
-          موبایل: c.user?.phone || "",
-          کد_ملی: c.user?.nationalId || "",
-          مانده_کیف_پول: c.walletBalance,
-          تاریخ_ثبت: c.createdAt.toISOString(),
-        })),
-      };
-    }
-
-    case "APPOINTMENTS": {
-      const appointments = await prisma.appointment.findMany({
-        where: {
-          clinicId,
-          ...(filters.serviceId ? { serviceId: filters.serviceId } : {}),
-          ...(filters.staffId ? { therapistId: filters.staffId } : {}),
-          ...(dateFilter ? { date: dateFilter } : {}),
-        },
-        include: {
-          client: { select: { fullName: true, fileNumber: true } },
-          service: { select: { title: true } },
-          subService: { select: { title: true } },
-          therapist: { include: { user: { select: { fullName: true } } } },
-        },
-        orderBy: { date: "desc" },
-      });
-
-      return {
-        fileNamePrefix: "appointments",
-        rows: appointments.map((a) => ({
-          مراجع: a.client?.fullName || "",
-          شماره_پرونده: a.client?.fileNumber ?? "",
-          خدمت: a.service?.title || "",
-          زیرخدمت: a.subService?.title || "",
-          درمانگر: a.therapist?.user?.fullName || "",
-          تاریخ: a.date.toISOString().slice(0, 10),
-          ساعت_شروع: a.startTime,
-          وضعیت: a.status,
-        })),
-      };
-    }
-
-    case "INVOICES": {
-      const invoices = await prisma.invoice.findMany({
-        where: {
-          clinicId,
-          ...(dateFilter ? { createdAt: dateFilter } : {}),
-        },
-        include: {
-          client: { select: { fullName: true, fileNumber: true } },
-        },
-        orderBy: { createdAt: "desc" },
-      });
-
-      return {
-        fileNamePrefix: "invoices",
-        rows: invoices.map((inv) => ({
-          شماره_فاکتور: inv.invoiceNumber ?? inv.id,
-          مراجع: inv.client?.fullName || "",
-          شماره_پرونده: inv.client?.fileNumber ?? "",
-          جمع_کل: inv.totalAmount,
-          پرداخت_شده: inv.paidAmount,
-          وضعیت: inv.status,
-          تاریخ_ثبت: inv.createdAt.toISOString(),
-        })),
-      };
-    }
-
-    case "INVENTORY_PRODUCTS": {
-      const products = await prisma.clinicProduct.findMany({
-        where: { clinicId },
-        include: { batches: true },
-        orderBy: { name: "asc" },
-      });
-
-      return {
-        fileNamePrefix: "inventory-products",
-        rows: products.map((p) => {
-          const totalQty = p.batches.reduce((acc, b) => acc + b.quantity, 0);
-          return {
-            نام_کالا: p.name,
-            کد_کالا: p.code || "",
-            واحد: p.unit,
-            موجودی_فعلی: totalQty,
-            حد_هشدار: p.alertThreshold,
-          };
-        }),
-      };
-    }
-
-    case "INVENTORY_STOCK_IN": {
-      const batches = await prisma.productBatch.findMany({
-        where: {
-          clinicProduct: { clinicId },
-          ...(dateFilter ? { createdAt: dateFilter } : {}),
-        },
-        include: {
-          clinicProduct: { select: { name: true, unit: true } },
-        },
-        orderBy: { createdAt: "desc" },
-      });
-
-      return {
-        fileNamePrefix: "inventory-stock-in",
-        rows: batches.map((b) => ({
-          نام_کالا: b.clinicProduct?.name || "",
-          واحد: b.clinicProduct?.unit || "",
-          مقدار_ورودی: b.initialQuantity || b.quantity,
-          موجودی_باقی_مانده: b.quantity,
-          قیمت_خرید: b.purchasePrice,
-          تاریخ_ثبت: b.createdAt.toISOString(),
-        })),
-      };
-    }
-
-    case "INVENTORY_STOCK_OUT":
-    case "INVENTORY_SALES": {
-      const stockOuts = await prisma.inventoryStockOut.findMany({
-        where: {
-          clinicId,
-          ...(filters.staffId ? { createdById: filters.staffId } : {}),
-          ...(dateFilter ? { createdAt: dateFilter } : {}),
-        },
-        include: {
-          clinicProduct: { select: { name: true, unit: true } },
-        },
-        orderBy: { createdAt: "desc" },
-      });
-
-      return {
-        fileNamePrefix:
-          entity === "INVENTORY_SALES"
-            ? "inventory-sales"
-            : "inventory-stock-out",
-        rows: stockOuts.map((s) => ({
-          نام_کالا: s.clinicProduct?.name || "",
-          واحد: s.clinicProduct?.unit || "",
-          مقدار: s.quantity,
-          بهای_تمام_شده: s.unitCost,
-          قیمت_فروش: s.sellingPrice ?? "",
-          بابت: s.reason || "",
-          تاریخ_ثبت: s.createdAt.toISOString(),
-        })),
-      };
-    }
-
-    default:
-      throw new Error("نوع خروجی پشتیبانی نمی‌شود.");
-  }
-}
 ]]></file>

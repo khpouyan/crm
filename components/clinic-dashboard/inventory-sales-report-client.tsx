@@ -103,7 +103,7 @@ export function InventorySalesReportClient({
         </div>
 
         <ExportDataMenu
-          entity="INVENTORY_SALES_REPORT"
+          entity="INVENTORY_SALES"
           canExport={canExport}
           filters={filters}
         />

@@ -1,7 +1,7 @@
 // prisma/seed.ts
 import "dotenv/config";
 import bcrypt from "bcryptjs";
-import { PrismaClient, PlanTier } from "@prisma/client";
+import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { ALL_PERMISSION_KEYS } from "../lib/permissions";
 
@@ -14,58 +14,52 @@ const adapter = new PrismaPg({ connectionString: poolConnectionString });
 const prisma = new PrismaClient({ adapter });
 
 async function seedPlans() {
-  const plans: Array<{
-    tier: PlanTier;
-    title: string;
-    monthlyPrice: number;
-    yearlyPrice: number;
-    maxStaff: number;
-    canExportData: boolean;
-  }> = [
+  const plans = [
     {
-      tier: PlanTier.FREE,
-      title: "پلن رایگان",
-      monthlyPrice: 0,
-      yearlyPrice: 0,
+      id: "plan-free",
+      name: "پلن رایگان",
+      description: "پلن پایه آزمایشی",
+      durationDays: 30,
+      price: 0,
       maxStaff: 2,
-      canExportData: false,
+      isActive: true,
+      sortOrder: 1,
     },
     {
-      tier: PlanTier.OFFICE,
-      title: "پلن مطب",
-      monthlyPrice: 1_500_000,
-      yearlyPrice: 15_000_000,
+      id: "plan-office",
+      name: "پلن مطب",
+      description: "مناسب مطب‌ها و مراکز کوچک",
+      durationDays: 365,
+      price: 15_000_000,
       maxStaff: 5,
-      canExportData: true,
+      isActive: true,
+      sortOrder: 2,
     },
     {
-      tier: PlanTier.CLINIC,
-      title: "پلن کلینیک",
-      monthlyPrice: 3_500_000,
-      yearlyPrice: 35_000_000,
+      id: "plan-clinic",
+      name: "پلن کلینیک",
+      description: "مناسب کلینیک‌های چندبخشی",
+      durationDays: 365,
+      price: 35_000_000,
       maxStaff: 50,
-      canExportData: true,
+      isActive: true,
+      sortOrder: 3,
     },
   ];
 
   for (const plan of plans) {
-    await prisma.subscriptionPlan.upsert({
-      where: { tier: plan.tier },
+    await prisma.plan.upsert({
+      where: { id: plan.id },
       update: {
-        title: plan.title,
-        monthlyPrice: plan.monthlyPrice,
-        yearlyPrice: plan.yearlyPrice,
+        name: plan.name,
+        description: plan.description,
+        durationDays: plan.durationDays,
+        price: plan.price,
         maxStaff: plan.maxStaff,
-        canExportData: plan.canExportData,
+        isActive: plan.isActive,
+        sortOrder: plan.sortOrder,
       },
-      create: {
-        tier: plan.tier,
-        title: plan.title,
-        monthlyPrice: plan.monthlyPrice,
-        yearlyPrice: plan.yearlyPrice,
-        maxStaff: plan.maxStaff,
-        canExportData: plan.canExportData,
-      },
+      create: plan,
     });
   }
 }
@@ -76,7 +70,6 @@ async function seedSuperAdmin() {
   const nationalId = "0520743563";
   const hashedPassword = await bcrypt.hash("Po2224332", 10);
 
-  // اگر کاربری با همین کد ملی وجود داشت و شماره متفاوتی داشت، به‌روزرسانی امن انجام شود
   const existingByNationalId = await prisma.user.findUnique({
     where: { nationalId },
   });
@@ -116,6 +109,7 @@ async function seedSuperAdmin() {
 }
 
 async function seedAramaClinic() {
+  const clinicId = "arama-clinic";
   const clinicName = "آراما کلینیک";
   const subdomain = "arama-clinic";
   const ownerFullName = "نرگس کوششی";
@@ -123,8 +117,8 @@ async function seedAramaClinic() {
   const ownerNationalId = "3920426770";
   const hashedPassword = await bcrypt.hash("@$Nn1373", 10);
 
-  const clinicPlan = await prisma.subscriptionPlan.findUnique({
-    where: { tier: PlanTier.CLINIC },
+  const clinicPlan = await prisma.plan.findUnique({
+    where: { id: "plan-clinic" },
   });
 
   const now = new Date();
@@ -135,20 +129,19 @@ async function seedAramaClinic() {
     where: { subdomain },
     update: {
       name: clinicName,
-      currentPlan: PlanTier.CLINIC,
+      activePlanId: clinicPlan?.id ?? null,
       planExpiresAt: oneYearLater,
     },
     create: {
+      id: clinicId,
       name: clinicName,
       subdomain,
-      currentPlan: PlanTier.CLINIC,
+      activePlanId: clinicPlan?.id ?? null,
       planExpiresAt: oneYearLater,
       smsBalance: 500,
     },
   });
 
-  // چون شماره 09120085105 در User یکتاست و قبلاً توسط سوپر ادمین استفاده شده،
-  // برای کاربر نرگس کوششی در صورت وجود کاربر پیشین روی همان شماره، اطلاعات را همگام می‌کنیم
   const existingUserByPhone = await prisma.user.findUnique({
     where: { phone: ownerPhone },
   });
@@ -252,7 +245,7 @@ async function seedAramaClinic() {
           planId: clinicPlan.id,
           startDate: now,
           endDate: oneYearLater,
-          paidAmount: clinicPlan.yearlyPrice,
+          paidAmount: clinicPlan.price,
           paymentRef: "SEED-INITIAL-CLINIC",
           status: "ACTIVE",
         },
