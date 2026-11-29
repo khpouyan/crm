@@ -10,6 +10,7 @@ export interface KavenegarRemoteTemplateDto {
   sendPriority?: string | null;
   switchTTL?: number | null;
   approvalStatus?: string | null;
+  raw?: Record<string, unknown>;
 }
 
 export interface UpsertKavenegarTemplateParams {
@@ -33,6 +34,112 @@ function getKavenegarApiKey(): string {
     throw new Error("KAVENEGAR_API_KEY در محیط سرور تنظیم نشده است.");
   }
   return key;
+}
+
+function pickStringField(
+  obj: Record<string, unknown>,
+  keys: string[]
+): string | null {
+  for (const k of keys) {
+    const val = obj[k];
+    if (typeof val === "string" && val.trim() !== "") {
+      return val;
+    }
+  }
+  const lowerEntries = Object.entries(obj);
+  for (const k of keys) {
+    const found = lowerEntries.find(
+      ([entryKey, val]) =>
+        entryKey.toLowerCase() === k.toLowerCase() &&
+        typeof val === "string" &&
+        val.trim() !== ""
+    );
+    if (found && typeof found[1] === "string") {
+      return found[1];
+    }
+  }
+  return null;
+}
+
+function pickNumberField(
+  obj: Record<string, unknown>,
+  keys: string[]
+): number | null {
+  for (const k of keys) {
+    const val = obj[k];
+    if (typeof val === "number" && Number.isFinite(val)) return val;
+    if (typeof val === "string" && val.trim() !== "" && !Number.isNaN(Number(val))) {
+      return Number(val);
+    }
+  }
+  return null;
+}
+
+function mapRawToTemplateDto(raw: unknown): KavenegarRemoteTemplateDto | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+
+  const idVal = obj.id ?? obj.ID ?? obj.templateid ?? obj.templateId ?? "";
+  const nameVal = pickStringField(obj, ["name", "Name", "templateName"]) || "";
+  if (!idVal && !nameVal) return null;
+
+  const smsMessage = pickStringField(obj, [
+    "smsMessage",
+    "smsmessage",
+    "textMessage",
+    "textmessage",
+    "message",
+  ]);
+
+  const callMessage = pickStringField(obj, [
+    "callMessage",
+    "callmessage",
+    "voiceMessage",
+    "voicemessage",
+  ]);
+
+  const primaryLineNumber = pickStringField(obj, [
+    "primaryLineNumber",
+    "primarylinenumber",
+  ]);
+
+  const secondaryLineNumber = pickStringField(obj, [
+    "secondaryLineNumber",
+    "secondarylinenumber",
+  ]);
+
+  const sendPriority = pickStringField(obj, [
+    "sendPriority",
+    "sendpriority",
+    "sendMethod",
+    "sendmethod",
+  ]);
+
+  const switchTTL = pickNumberField(obj, [
+    "switchTTL",
+    "switchttL",
+    "switchttl",
+  ]);
+
+  const approvalStatus = pickStringField(obj, [
+    "approvalStatus",
+    "approvalstatus",
+    "status",
+    "statustext",
+  ]);
+
+  return {
+    id: String(idVal),
+    name: nameVal,
+    smsMessage,
+    callMessage,
+    primaryLineNumber,
+    secondaryLineNumber,
+    sendPriority,
+    switchTTL,
+    approvalStatus,
+    raw: obj,
+  };
 }
 
 export function sanitizeKavenegarTemplateName(
@@ -128,9 +235,12 @@ export async function listKavenegarTemplates(page = 1): Promise<{
     );
   }
 
-  return {
-    entries: Array.isArray(data.entries) ? data.entries : [],
-  };
+  const rawList = Array.isArray(data.entries) ? data.entries : [];
+  const entries = rawList
+    .map(mapRawToTemplateDto)
+    .filter((item): item is KavenegarRemoteTemplateDto => Boolean(item));
+
+  return { entries };
 }
 
 export async function getKavenegarTemplateById(
@@ -151,7 +261,7 @@ export async function getKavenegarTemplateById(
     throw new Error(data.return?.message || "خطا در دریافت الگو از کاوه‌نگار");
   }
 
-  return data.entries || null;
+  return mapRawToTemplateDto(data.entries);
 }
 
 export async function syncTemplateToKavenegar(

@@ -109,7 +109,9 @@ export function TemplateRemoteListCard({
           </div>
         ) : (
           visible.map((tpl) => {
-            const breakdown = calculatePersianSmsBreakdown(tpl.patternText);
+            const fullText =
+              tpl.patternText || tpl.textMessage || tpl.voiceMessage || "";
+            const breakdown = calculatePersianSmsBreakdown(fullText);
             return (
               <div
                 key={tpl.id}
@@ -150,9 +152,14 @@ export function TemplateRemoteListCard({
                   </div>
                 </div>
 
-                <p className="text-xs rounded-lg bg-background border border-border/50 p-2.5 leading-relaxed">
-                  {tpl.patternText}
-                </p>
+                <div className="space-y-1 rounded-lg bg-background border border-border/50 p-2.5 text-xs leading-relaxed">
+                  <p>{fullText}</p>
+                  {tpl.voiceMessage && tpl.voiceMessage !== fullText && (
+                    <p className="text-[11px] text-muted-foreground border-t border-border/40 pt-1">
+                      متن صوتی: {tpl.voiceMessage}
+                    </p>
+                  )}
+                </div>
 
                 <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
                   <span>

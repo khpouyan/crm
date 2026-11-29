@@ -6,10 +6,12 @@ import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import {
   deleteKavenegarTemplateById,
+  getKavenegarTemplateById,
   listKavenegarTemplates,
   sanitizeKavenegarTemplateName,
   syncTemplateToKavenegar,
   validateKavenegarTemplatePayload,
+  type KavenegarRemoteTemplateDto,
 } from "@/lib/kavenegar/kavenegar-templates";
 import type { SmsApprovalStatus } from "@/components/admin-dashboard/sms/types";
 
@@ -44,9 +46,42 @@ function normalizeApprovalStatusFromKavenegar(
   raw?: string | null
 ): SmsApprovalStatus {
   const v = (raw || "").trim().toLowerCase();
-  if (v === "approved" || v === "تایید شده") return "Approved";
-  if (v === "rejected" || v === "رد شده") return "Rejected";
+  if (
+    v === "approved" ||
+    v === "تایید شده" ||
+    v === "تأیید شده" ||
+    v.includes("approv") ||
+    v.includes("تایید") ||
+    v.includes("تأیید")
+  ) {
+    return "Approved";
+  }
+  if (
+    v === "rejected" ||
+    v === "رد شده" ||
+    v.includes("reject") ||
+    v.includes("رد")
+  ) {
+    return "Rejected";
+  }
   return "PendingReview";
+}
+
+function pickBestTemplateMessage(
+  remote: KavenegarRemoteTemplateDto,
+  fallbackExisting?: string | null
+): string {
+  const smsMsg = (remote.smsMessage || "").trim();
+  const callMsg = (remote.callMessage || "").trim();
+
+  const chosen = smsMsg || callMsg;
+  if (chosen && chosen.toLowerCase() !== "token") {
+    return chosen;
+  }
+  if (fallbackExisting && fallbackExisting.trim() && fallbackExisting.trim().toLowerCase() !== "token") {
+    return fallbackExisting.trim();
+  }
+  return chosen || fallbackExisting || "";
 }
 
 export async function syncTemplatesFromKavenegarAction() {
@@ -54,19 +89,37 @@ export async function syncTemplatesFromKavenegarAction() {
     await requireSuperAdmin();
     const { entries } = await listKavenegarTemplates(1);
 
-    for (const remote of entries) {
+    for (const item of entries) {
+      let remote = item;
       const remoteId = String(remote.id ?? "").trim();
       const remoteName = String(remote.name ?? "").trim();
       if (!remoteName) continue;
 
-      const status = normalizeApprovalStatusFromKavenegar(remote.approvalStatus);
-      const sendMethod: 1 | 2 =
-        String(remote.sendPriority || "").toLowerCase() === "call" ? 2 : 1;
-      const patternText =
-        (sendMethod === 2 ? remote.callMessage : remote.smsMessage) ||
-        remote.smsMessage ||
-        remote.callMessage ||
-        "";
+      const hasFullText =
+        Boolean((remote.smsMessage || "").trim()) ||
+        Boolean((remote.callMessage || "").trim());
+
+      if (!hasFullText && remoteId) {
+        try {
+          const detailed = await getKavenegarTemplateById(remoteId);
+          if (detailed) {
+            remote = {
+              ...remote,
+              smsMessage: detailed.smsMessage ?? remote.smsMessage,
+              callMessage: detailed.callMessage ?? remote.callMessage,
+              approvalStatus: detailed.approvalStatus ?? remote.approvalStatus,
+              primaryLineNumber:
+                detailed.primaryLineNumber ?? remote.primaryLineNumber,
+              secondaryLineNumber:
+                detailed.secondaryLineNumber ?? remote.secondaryLineNumber,
+              switchTTL: detailed.switchTTL ?? remote.switchTTL,
+              sendPriority: detailed.sendPriority ?? remote.sendPriority,
+            };
+          }
+        } catch {
+          // اگر دریافت جزئیات تکی خطا داد، از داده‌های لیست استفاده می‌شود
+        }
+      }
 
       const existing = await prisma.platformSmsTemplate.findFirst({
         where: {
@@ -77,6 +130,21 @@ export async function syncTemplatesFromKavenegarAction() {
         },
       });
 
+      const status = normalizeApprovalStatusFromKavenegar(
+        remote.approvalStatus ?? existing?.approvalStatus
+      );
+      const sendMethod: 1 | 2 =
+        String(remote.sendPriority || "").toLowerCase() === "call"
+          ? 2
+          : existing?.sendMethod === 2
+          ? 2
+          : 1;
+
+      const fullPatternText = pickBestTemplateMessage(
+        remote,
+        existing?.patternText || existing?.textMessage || existing?.voiceMessage
+      );
+
       if (existing) {
         await prisma.platformSmsTemplate.update({
           where: { id: existing.id },
@@ -84,8 +152,16 @@ export async function syncTemplatesFromKavenegarAction() {
             kavenegarTemplateId: remoteId || existing.kavenegarTemplateId,
             templateName: remoteName,
             approvalStatus: status,
-            textMessage: remote.smsMessage ?? existing.textMessage,
-            voiceMessage: remote.callMessage ?? existing.voiceMessage,
+            patternText: fullPatternText || existing.patternText,
+            textMessage:
+              (remote.smsMessage && remote.smsMessage.trim()) ||
+              existing.textMessage ||
+              fullPatternText ||
+              null,
+            voiceMessage:
+              (remote.callMessage && remote.callMessage.trim()) ||
+              existing.voiceMessage ||
+              null,
             primaryLineNumber:
               remote.primaryLineNumber ?? existing.primaryLineNumber,
             secondaryLineNumber:
@@ -94,7 +170,9 @@ export async function syncTemplatesFromKavenegarAction() {
           },
         });
       } else {
-        const safeKey = `kv_${remoteName.toLowerCase().replace(/[^a-z0-9]/g, "")}_${Date.now().toString().slice(-4)}`;
+        const safeKey = `kv_${remoteName
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, "")}_${Date.now().toString().slice(-4)}`;
         await prisma.platformSmsTemplate.create({
           data: {
             key: safeKey,
@@ -103,8 +181,8 @@ export async function syncTemplatesFromKavenegarAction() {
             kavenegarTemplateId: remoteId || null,
             sendMethod,
             approvalStatus: status,
-            patternText: patternText || "%token",
-            textMessage: remote.smsMessage || null,
+            patternText: fullPatternText || "%token",
+            textMessage: remote.smsMessage || fullPatternText || null,
             voiceMessage: remote.callMessage || null,
             primaryLineNumber: remote.primaryLineNumber || null,
             secondaryLineNumber: remote.secondaryLineNumber || null,
