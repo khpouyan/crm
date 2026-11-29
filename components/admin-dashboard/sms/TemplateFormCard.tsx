@@ -88,7 +88,7 @@ export function TemplateFormCard({
   );
   const [patternText, setPatternText] = React.useState(
     initialTemplate?.patternText ||
-      "%token عزیز نوبت شما در کلینک %token2 در تاریخ %token3 درساعت $token10 ثبت شد شماره تماس: $token20"
+      "%token عزیز نوبت شما در کلینک %token2 در تاریخ %token3 درساعت %token10 ثبت شد شماره تماس: %token20"
   );
   const [tokenMapping, setTokenMapping] = React.useState<
     Partial<Record<KavenegarTokenSlot, string>>
@@ -116,7 +116,7 @@ export function TemplateFormCard({
     setSourceName(initialTemplate?.sourceName || "Clinito");
     setPatternText(
       initialTemplate?.patternText ||
-        "%token عزیز نوبت شما در کلینک %token2 در تاریخ %token3 درساعت $token10 ثبت شد شماره تماس: $token20"
+        "%token عزیز نوبت شما در کلینک %token2 در تاریخ %token3 درساعت %token10 ثبت شد شماره تماس: %token20"
     );
     setTokenMapping(initialTemplate?.tokenMapping || {});
   }, [initialTemplate]);
@@ -313,11 +313,22 @@ export function TemplateFormCard({
         </div>
 
         <div className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-2.5">
-          <div className="text-xs font-semibold">نگاشت پارامترهای سایت به توکن‌ها</div>
+          <div className="text-xs font-semibold">
+            {sendMethod === 1
+              ? "نگاشت پارامترهای سایت به توکن‌ها (در پیامک همه توکن‌ها % هستند)"
+              : "نگاشت پارامترهای سایت به توکن‌ها (در تماس صوتی مقادیر عددی مثل OTP، موبایل و شارژ کیف پول با $ هستند)"}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
             {TOKEN_SLOTS.map((slot) => {
               const selectedVarKey = tokenMapping[slot] || "";
-              const placeholder = formatTokenPlaceholder(slot, selectedVarKey);
+              const selectedVar = SITE_SMS_VARIABLES.find(
+                (v) => v.key === selectedVarKey
+              );
+              const placeholder = formatTokenPlaceholder(
+                slot,
+                selectedVarKey,
+                sendMethod
+              );
               return (
                 <div
                   key={slot}
@@ -352,10 +363,16 @@ export function TemplateFormCard({
                     <option value="">انتخاب متغیر...</option>
                     {SITE_SMS_VARIABLES.map((v) => (
                       <option key={v.key} value={v.key}>
-                        {v.label} ({v.isNumeric ? "$" : "%"})
+                        {v.label}
+                        {sendMethod === 2 && v.isNumeric ? " ($ عدد)" : " (%)"}
                       </option>
                     ))}
                   </select>
+                  {sendMethod === 2 && selectedVar?.isNumeric && (
+                    <p className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                      خوانش عددی توسط ربات صوتی ($)
+                    </p>
+                  )}
                 </div>
               );
             })}
@@ -385,7 +402,7 @@ export function TemplateFormCard({
             className="w-full rounded-xl border border-input bg-background p-3 text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <p className="text-[11px] text-muted-foreground">
-            هر پیام فارسی ۷۰ کاراکتر است که ۶ کاراکتر آن مربوط به عبارت «لغو11» می‌باشد. برای اعداد مثل شماره تماس از $token استفاده کنید.
+            هر پیام فارسی ۷۰ کاراکتر است که ۶ کاراکتر آن مربوط به عبارت «لغو11» می‌باشد. در پیام متنی همه توکن‌ها با % و در تماس صوتی توکن‌های عددی با $ نوشته می‌شوند.
           </p>
         </div>
       </CardContent>

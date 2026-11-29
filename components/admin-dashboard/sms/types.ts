@@ -143,14 +143,14 @@ export const SITE_SMS_VARIABLES: SiteSmsVariable[] = [
   },
   {
     key: "otpCode",
-    label: "کد یک‌بارمصرف (OTP ادمین)",
+    label: "کد OTP",
     group: "مالی و سیستم",
     isNumeric: true,
     sampleValue: "48291",
   },
   {
-    key: "invoiceAmount",
-    label: "مبلغ صورت‌حساب / شارژ",
+    key: "walletCharge",
+    label: "شارژ کیف پول / مبلغ",
     group: "مالی و سیستم",
     isNumeric: true,
     sampleValue: "1500000",
@@ -190,12 +190,13 @@ export const DEFAULT_ADMIN_SMS_TEMPLATES: AdminSmsTemplateItem[] = [
     fallBackMethod: 1,
     approvalStatus: "PendingReview",
     patternText:
-      "%token عزیز یادآوری نوبت شما در %token2 برای تاریخ %token3 ساعت %token10",
+      "%token عزیز یادآوری نوبت شما در %token2 برای تاریخ %token3 ساعت %token10 شماره تماس $token20",
     tokenMapping: {
       token: "clientName",
       token2: "clinicName",
       token3: "appointmentDate",
       token10: "appointmentTime",
+      token20: "contactPhone",
     },
     isActive: true,
   },
@@ -204,12 +205,13 @@ export const DEFAULT_ADMIN_SMS_TEMPLATES: AdminSmsTemplateItem[] = [
 export function formatTokenPlaceholder(
   slot: KavenegarTokenSlot,
   variableKey?: string,
-  options?: { allowDollarPrefix?: boolean }
+  sendMethod: 1 | 2 = 1
 ): string {
+  if (sendMethod === 1) {
+    return `%${slot}`;
+  }
   const variable = SITE_SMS_VARIABLES.find((v) => v.key === variableKey);
-  const useDollar =
-    Boolean(options?.allowDollarPrefix) && Boolean(variable?.isNumeric);
-  const prefix = useDollar ? "$" : "%";
+  const prefix = variable?.isNumeric ? "$" : "%";
   return `${prefix}${slot}`;
 }
 
