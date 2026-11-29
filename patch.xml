@@ -1,692 +1,567 @@
-<file path="components/admin-dashboard/sms/types.ts"><![CDATA[
-// components/admin-dashboard/sms/types.ts
-export type SmsApprovalStatus = "Rejected" | "PendingReview" | "Approved";
+<file path="lib/kavenegar/kavenegar-templates.ts"><![CDATA[
+// lib/kavenegar/kavenegar-templates.ts
 
-export type KavenegarTokenSlot =
-  | "token"
-  | "token2"
-  | "token3"
-  | "token10"
-  | "token20";
-
-export interface SiteSmsVariable {
-  key: string;
-  label: string;
-  group: "مرکز و نوبت" | "مراجع و تماس" | "مالی و سیستم";
-  isNumeric: boolean;
-  sampleValue: string;
-}
-
-export interface AdminSmsTemplateItem {
-  id: string;
-  key: string;
-  title: string;
-  templateName: string;
-  kavenegarTemplateId?: string | null;
-  clinicIdPrefix?: string | null;
-  eventCategory: string;
-  sourceType: 0 | 1;
-  sendMethod: 1 | 2;
-  fallBackMethod: 0 | 1 | 2 | 3;
-  switchTTL?: number | null;
-  sourceUrl?: string | null;
-  sourceName?: string | null;
+export interface KavenegarRemoteTemplateDto {
+  id: number | string;
+  name: string;
+  smsMessage?: string | null;
+  callMessage?: string | null;
   primaryLineNumber?: string | null;
   secondaryLineNumber?: string | null;
-  approvalStatus: SmsApprovalStatus;
-  patternText: string;
-  textMessage?: string | null;
-  voiceMessage?: string | null;
-  tokenMapping: Partial<Record<KavenegarTokenSlot, string>>;
-  isActive: boolean;
+  sendPriority?: string | null;
+  switchTTL?: number | null;
+  approvalStatus?: string | null;
+  raw?: Record<string, unknown>;
 }
 
-export interface SmsPackageItem {
-  id: string;
-  title: string;
-  description: string;
-  smsCount: number;
-  voiceCallCount: number;
-  priceRial: number;
-  isActive: boolean;
-  ordersCount: number;
+export interface UpsertKavenegarTemplateParams {
+  templateId?: string | number | null;
+  name: string;
+  sourceType: 0 | 1;
+  sendMethod: 1 | 2;
+  sourceUrl?: string;
+  sourceName?: string;
+  fallBackMethod?: 0 | 1 | 2 | 3;
+  primaryLineNumber?: string;
+  secondaryLineNumber?: string;
+  switchTTL?: number | null;
+  textMessage?: string;
+  voiceMessage?: string;
 }
 
-export interface SmsWebhookItem {
-  id: string;
-  title: string;
-  eventType: string;
-  url: string;
-  isActive: boolean;
-  notes: string;
-}
-
-export interface AdminSmsSettingsData {
-  defaultSourceType: 0 | 1;
-  defaultFallBackMethod: 0 | 1 | 2 | 3;
-  clinicSmsUnitPriceRial: number;
-  clinicVoicePriceRial: number;
-  webhookSecret: string;
-}
-
-export interface AdminSmsFinancialStats {
-  totalSmsSent: number;
-  totalVoiceSent: number;
-  platformOtpSmsCount: number;
-  platformOtpVoiceCount: number;
-  totalPackageRevenueRial: number;
-  kavenegarSmsUnitCostRial: number;
-  kavenegarVoiceUnitCostRial: number;
-  totalKavenegarCostRial: number;
-  netProfitRial: number;
-}
-
-export interface KavenegarAccountSummary {
-  connected: boolean;
-  errorMessage?: string | null;
-  remainCreditRial: number;
-  remainCreditToman: number;
-  accountType: string;
-  expireDateUnix?: number;
-  maxSmsPartsAvailable: number;
-  maxVoiceCallsAvailable: number;
-}
-
-export const KAVENEGAR_SMS_COST_WITH_TAX = 1738 * 1.1; // 1911.8 ریال با 10% مالیات
-export const KAVENEGAR_VOICE_COST_WITH_TAX = 2500 * 1.1; // 2750 ریال با 10% مالیات
-export const PERSIAN_SMS_TOTAL_CAPACITY = 70;
-export const PERSIAN_LAGHV_11_RESERVED_CHARS = 6;
-export const PERSIAN_SMS_USABLE_FIRST_PART =
-  PERSIAN_SMS_TOTAL_CAPACITY - PERSIAN_LAGHV_11_RESERVED_CHARS; // 64 کاراکتر
-
-export const SITE_SMS_VARIABLES: SiteSmsVariable[] = [
-  {
-    key: "clinicName",
-    label: "نام کلینیک",
-    group: "مرکز و نوبت",
-    isNumeric: false,
-    sampleValue: "کلینیک آراما",
-  },
-  {
-    key: "appointmentDate",
-    label: "تاریخ نوبت",
-    group: "مرکز و نوبت",
-    isNumeric: false,
-    sampleValue: "1405/08/02",
-  },
-  {
-    key: "appointmentTime",
-    label: "ساعت نوبت",
-    group: "مرکز و نوبت",
-    isNumeric: false,
-    sampleValue: "16:05",
-  },
-  {
-    key: "serviceTitle",
-    label: "سرویس یا زیرسرویس در بخش خاص",
-    group: "مرکز و نوبت",
-    isNumeric: false,
-    sampleValue: "پوست - لیزر موهای زائد",
-  },
-  {
-    key: "clientName",
-    label: "نام کلاینت",
-    group: "مراجع و تماس",
-    isNumeric: false,
-    sampleValue: "پویان خیراندیش",
-  },
-  {
-    key: "contactPhone",
-    label: "شماره تماس",
-    group: "مراجع و تماس",
-    isNumeric: true,
-    sampleValue: "09186975090",
-  },
-  {
-    key: "otpCode",
-    label: "کد OTP",
-    group: "مالی و سیستم",
-    isNumeric: true,
-    sampleValue: "48291",
-  },
-  {
-    key: "walletCharge",
-    label: "شارژ کیف پول / مبلغ",
-    group: "مالی و سیستم",
-    isNumeric: true,
-    sampleValue: "1500000",
-  },
-];
-
-export const DEFAULT_ADMIN_SMS_TEMPLATES: AdminSmsTemplateItem[] = [
-  {
-    id: "default-tpl-appointment",
-    key: "appointment_booked",
-    title: "ثبت نوبت جدید در کلینیک",
-    templateName: "appointment-booked",
-    eventCategory: "APPOINTMENT",
-    sourceType: 0,
-    sendMethod: 1,
-    fallBackMethod: 0,
-    approvalStatus: "Approved",
-    patternText:
-      "%token عزیز نوبت شما در کلینک %token2 در تاریخ %token3 درساعت %token10 ثبت شد شماره تماس: %token20",
-    tokenMapping: {
-      token: "clientName",
-      token2: "clinicName",
-      token3: "appointmentDate",
-      token10: "appointmentTime",
-      token20: "contactPhone",
-    },
-    isActive: true,
-  },
-  {
-    id: "default-tpl-voice-reminder",
-    key: "appointment_voice_reminder",
-    title: "یادآوری صوتی نوبت کلینیک",
-    templateName: "appointment-voice",
-    eventCategory: "APPOINTMENT",
-    sourceType: 0,
-    sendMethod: 2,
-    fallBackMethod: 1,
-    approvalStatus: "PendingReview",
-    patternText:
-      "%token عزیز یادآوری نوبت شما در %token2 برای تاریخ %token3 ساعت %token10 شماره تماس $token20",
-    tokenMapping: {
-      token: "clientName",
-      token2: "clinicName",
-      token3: "appointmentDate",
-      token10: "appointmentTime",
-      token20: "contactPhone",
-    },
-    isActive: true,
-  },
-];
-
-export function formatTokenPlaceholder(
-  slot: KavenegarTokenSlot,
-  variableKey?: string,
-  sendMethod: 1 | 2 = 1
-): string {
-  if (sendMethod === 1) {
-    return `%${slot}`;
+function getKavenegarApiKey(): string {
+  const key = process.env.KAVENEGAR_API_KEY?.trim();
+  if (!key) {
+    throw new Error("KAVENEGAR_API_KEY در محیط سرور تنظیم نشده است.");
   }
-  const variable = SITE_SMS_VARIABLES.find((v) => v.key === variableKey);
-  const prefix = variable?.isNumeric ? "$" : "%";
-  return `${prefix}${slot}`;
+  return key;
 }
 
-export function calculatePersianSmsBreakdown(text: string): {
-  resolvedLength: number;
-  partsCount: number;
-  firstPartCapacity: number;
-  laghv11Chars: number;
-} {
-  const sampleReplaced = text
-    .replace(/[$%]token20\b/g, "09186975090")
-    .replace(/[$%]token10\b/g, "16:05")
-    .replace(/[$%]token3\b/g, "1405/08/02")
-    .replace(/[$%]token2\b/g, "کلینیک آراما")
-    .replace(/[$%]token\b/g, "پویان خیراندیش");
+async function parseKavenegarJsonSafely(
+  res: Response
+): Promise<Record<string, unknown>> {
+  const rawText = await res.text();
+  if (!rawText || !rawText.trim()) {
+    throw new Error(
+      `پاسخ خالی از کاوه‌نگار دریافت شد (کد وضعیت ${res.status}).`
+    );
+  }
+  try {
+    return JSON.parse(rawText) as Record<string, unknown>;
+  } catch {
+    throw new Error(
+      `پاسخ نامعتبر از کاوه‌نگار دریافت شد (کد وضعیت ${res.status}).`
+    );
+  }
+}
 
-  const resolvedLength = sampleReplaced.length;
-  const laghv11Chars = PERSIAN_LAGHV_11_RESERVED_CHARS;
-  const effectiveLength = resolvedLength + laghv11Chars;
+function pickStringField(
+  obj: Record<string, unknown>,
+  keys: string[]
+): string | null {
+  for (const k of keys) {
+    const val = obj[k];
+    if (typeof val === "string" && val.trim() !== "") {
+      return val;
+    }
+  }
+  const lowerEntries = Object.entries(obj);
+  for (const k of keys) {
+    const found = lowerEntries.find(
+      ([entryKey, val]) =>
+        entryKey.toLowerCase() === k.toLowerCase() &&
+        typeof val === "string" &&
+        val.trim() !== ""
+    );
+    if (found && typeof found[1] === "string") {
+      return found[1];
+    }
+  }
+  return null;
+}
 
-  if (effectiveLength <= PERSIAN_SMS_TOTAL_CAPACITY) {
+function pickNumberField(
+  obj: Record<string, unknown>,
+  keys: string[]
+): number | null {
+  for (const k of keys) {
+    const val = obj[k];
+    if (typeof val === "number" && Number.isFinite(val)) return val;
+    if (
+      typeof val === "string" &&
+      val.trim() !== "" &&
+      !Number.isNaN(Number(val))
+    ) {
+      return Number(val);
+    }
+  }
+  return null;
+}
+
+function mapRawToTemplateDto(raw: unknown): KavenegarRemoteTemplateDto | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+
+  const idVal = obj.id ?? obj.ID ?? obj.templateid ?? obj.templateId ?? "";
+  const nameVal = pickStringField(obj, ["name", "Name", "templateName"]) || "";
+  if (!idVal && !nameVal) return null;
+
+  const smsMessage = pickStringField(obj, [
+    "smsMessage",
+    "smsmessage",
+    "textMessage",
+    "textmessage",
+    "message",
+  ]);
+
+  const callMessage = pickStringField(obj, [
+    "callMessage",
+    "callmessage",
+    "voiceMessage",
+    "voicemessage",
+  ]);
+
+  const primaryLineNumber = pickStringField(obj, [
+    "primaryLineNumber",
+    "primarylinenumber",
+  ]);
+
+  const secondaryLineNumber = pickStringField(obj, [
+    "secondaryLineNumber",
+    "secondarylinenumber",
+  ]);
+
+  const sendPriority = pickStringField(obj, [
+    "sendPriority",
+    "sendpriority",
+    "sendMethod",
+    "sendmethod",
+  ]);
+
+  const switchTTL = pickNumberField(obj, [
+    "switchTTL",
+    "switchttL",
+    "switchttl",
+  ]);
+
+  const approvalStatus = pickStringField(obj, [
+    "approvalStatus",
+    "approvalstatus",
+    "status",
+    "statustext",
+  ]);
+
+  return {
+    id: String(idVal),
+    name: nameVal,
+    smsMessage,
+    callMessage,
+    primaryLineNumber,
+    secondaryLineNumber,
+    sendPriority,
+    switchTTL,
+    approvalStatus,
+    raw: obj,
+  };
+}
+
+export function sanitizeKavenegarTemplateName(
+  rawName: string,
+  clinicIdPrefix?: string | null
+): string {
+  const cleanPrefix = (clinicIdPrefix || "").replace(/[^a-zA-Z0-9]/g, "");
+  const cleanBase = (rawName || "").replace(/[^a-zA-Z0-9]/g, "");
+
+  if (!cleanBase) return "";
+  if (
+    cleanPrefix &&
+    !cleanBase.toLowerCase().startsWith(cleanPrefix.toLowerCase())
+  ) {
+    return `${cleanPrefix}${cleanBase}`;
+  }
+  return cleanBase;
+}
+
+export function validateKavenegarTemplatePayload(params: {
+  name: string;
+  sendMethod: 1 | 2;
+  fallBackMethod?: 0 | 1 | 2 | 3;
+  switchTTL?: number | null;
+  textMessage?: string;
+  voiceMessage?: string;
+}): { valid: boolean; error?: string } {
+  if (!/^[A-Za-z0-9]+$/.test(params.name)) {
     return {
-      resolvedLength,
-      partsCount: 1,
-      firstPartCapacity: PERSIAN_SMS_USABLE_FIRST_PART,
-      laghv11Chars,
+      valid: false,
+      error:
+        "نام الگو در کاوه‌نگار باید فقط انگلیسی و بدون فاصله یا کاراکتر (_) باشد.",
     };
   }
 
-  const multiPartUnit = 67;
-  const partsCount = Math.max(2, Math.ceil(effectiveLength / multiPartUnit));
+  const textMsg = (params.textMessage || "").trim();
+  const voiceMsg = (params.voiceMessage || "").trim();
+  const fb = params.fallBackMethod ?? 3;
+
+  const needsSmsText = params.sendMethod === 1 || fb === 1;
+  const needsVoiceText = params.sendMethod === 2 || fb === 2;
+
+  if (needsSmsText && !textMsg.includes("%token")) {
+    return {
+      valid: false,
+      error: "متن پیامک باید شامل توکن %token باشد.",
+    };
+  }
+
+  if (
+    needsVoiceText &&
+    !voiceMsg.includes("%token") &&
+    !voiceMsg.includes("$token")
+  ) {
+    return {
+      valid: false,
+      error: "متن پیام صوتی باید شامل توکن %token یا $token باشد.",
+    };
+  }
+
+  if (fb === 1 || fb === 2) {
+    const ttl = Number(params.switchTTL);
+    if (!Number.isFinite(ttl) || ttl < 1 || ttl > 5) {
+      return {
+        valid: false,
+        error:
+          "در صورت فعال بودن روش جایگزین، مقدار switchTTL باید بین ۱ تا ۵ باشد.",
+      };
+    }
+  }
+
+  return { valid: true };
+}
+
+export async function listKavenegarTemplates(page = 1): Promise<{
+  entries: KavenegarRemoteTemplateDto[];
+}> {
+  const apiKey = getKavenegarApiKey();
+  const url = `https://api.kavenegar.com/v1/${apiKey}/verify/templatelist.json?page=${Math.max(
+    1,
+    page
+  )}`;
+
+  const res = await fetch(url, { method: "GET", cache: "no-store" });
+  const data = await parseKavenegarJsonSafely(res);
+
+  const ret = (data.return || {}) as { status?: number; message?: string };
+  if (ret.status !== 200) {
+    throw new Error(ret.message || "خطا در دریافت لیست الگوها از کاوه‌نگار");
+  }
+
+  const rawList: unknown[] = Array.isArray(data.entries) ? data.entries : [];
+  const entries = rawList
+    .map((item: unknown) => mapRawToTemplateDto(item))
+    .filter((item): item is KavenegarRemoteTemplateDto => Boolean(item));
+
+  return { entries };
+}
+
+export async function getKavenegarTemplateById(
+  id: string | number
+): Promise<KavenegarRemoteTemplateDto | null> {
+  const apiKey = getKavenegarApiKey();
+  const url = `https://api.kavenegar.com/v1/${apiKey}/verify/gettemplate.json?id=${encodeURIComponent(
+    String(id)
+  )}`;
+
+  const res = await fetch(url, { method: "GET", cache: "no-store" });
+  const data = await parseKavenegarJsonSafely(res);
+
+  const ret = (data.return || {}) as { status?: number; message?: string };
+  if (ret.status !== 200) {
+    throw new Error(ret.message || "خطا در دریافت الگو از کاوه‌نگار");
+  }
+
+  const single = Array.isArray(data.entries) ? data.entries[0] : data.entries;
+  return mapRawToTemplateDto(single);
+}
+
+export async function syncTemplateToKavenegar(
+  params: UpsertKavenegarTemplateParams
+): Promise<{ templateId: string; rawEntry: Record<string, unknown> }> {
+  const apiKey = getKavenegarApiKey();
+  const cleanTemplateId =
+    params.templateId !== undefined && params.templateId !== null
+      ? String(params.templateId).trim()
+      : "";
+  const isUpdate = cleanTemplateId.length > 0;
+  const endpoint = isUpdate ? "updatetemplate.json" : "addtemplate.json";
+
+  const searchParams = new URLSearchParams({
+    name: params.name,
+    sourceType: String(params.sourceType === 1 ? 1 : 0),
+    sendMethod: String(params.sendMethod === 2 ? 2 : 1),
+  });
+
+  if (isUpdate) {
+    searchParams.set("templateId", cleanTemplateId);
+  }
+
+  if (params.sourceUrl && params.sourceUrl.trim()) {
+    searchParams.set("sourceUrl", params.sourceUrl.trim());
+  }
+  if (params.sourceName && params.sourceName.trim()) {
+    searchParams.set("sourceName", params.sourceName.trim());
+  }
+  if (params.fallBackMethod !== undefined) {
+    searchParams.set("fallBackMethod", String(params.fallBackMethod));
+  }
+  if (params.primaryLineNumber && params.primaryLineNumber.trim()) {
+    searchParams.set("primaryLineNumber", params.primaryLineNumber.trim());
+  }
+  if (params.secondaryLineNumber && params.secondaryLineNumber.trim()) {
+    searchParams.set("secondaryLineNumber", params.secondaryLineNumber.trim());
+  }
+  if (
+    params.switchTTL !== undefined &&
+    params.switchTTL !== null &&
+    params.switchTTL >= 1 &&
+    params.switchTTL <= 5
+  ) {
+    searchParams.set("switchTTL", String(params.switchTTL));
+  }
+  if (params.textMessage && params.textMessage.trim()) {
+    searchParams.set("textMessage", params.textMessage.trim());
+  }
+  if (params.voiceMessage && params.voiceMessage.trim()) {
+    searchParams.set("voiceMessage", params.voiceMessage.trim());
+  }
+
+  const url = `https://api.kavenegar.com/v1/${apiKey}/verify/${endpoint}?${searchParams.toString()}`;
+  const res = await fetch(url, { method: "GET", cache: "no-store" });
+  const data = await parseKavenegarJsonSafely(res);
+
+  const ret = (data.return || {}) as { status?: number; message?: string };
+  if (ret.status !== 200) {
+    throw new Error(
+      ret.message || "کاوه‌نگار درخواست ثبت/ویرایش الگو را رد کرد"
+    );
+  }
+
+  const rawEntries = Array.isArray(data.entries)
+    ? data.entries[0]
+    : data.entries;
+  const entry =
+    rawEntries && typeof rawEntries === "object"
+      ? (rawEntries as Record<string, unknown>)
+      : {};
+  const resolvedId = String(
+    entry.templateid ??
+      entry.templateId ??
+      entry.id ??
+      entry.ID ??
+      cleanTemplateId ??
+      ""
+  ).trim();
+
   return {
-    resolvedLength,
-    partsCount,
-    firstPartCapacity: PERSIAN_SMS_USABLE_FIRST_PART,
-    laghv11Chars,
+    templateId: resolvedId,
+    rawEntry: entry,
   };
+}
+
+export async function deleteKavenegarTemplateById(
+  id: string | number
+): Promise<{ notFoundInKavenegar?: boolean }> {
+  const apiKey = getKavenegarApiKey();
+  const cleanId = String(id ?? "").trim();
+  if (!cleanId) {
+    return { notFoundInKavenegar: true };
+  }
+
+  const url = `https://api.kavenegar.com/v1/${apiKey}/verify/deletetemplate.json?id=${encodeURIComponent(
+    cleanId
+  )}`;
+
+  const res = await fetch(url, { method: "GET", cache: "no-store" });
+  if (res.status === 404) {
+    return { notFoundInKavenegar: true };
+  }
+
+  const data = await parseKavenegarJsonSafely(res);
+  const ret = (data.return || {}) as { status?: number; message?: string };
+  const returnStatus = Number(ret.status);
+  if (returnStatus === 404 || returnStatus === 411) {
+    return { notFoundInKavenegar: true };
+  }
+  if (returnStatus !== 200) {
+    throw new Error(ret.message || "خطا در حذف الگو از پنل کاوه‌نگار");
+  }
+
+  return { notFoundInKavenegar: false };
 }
 ]]></file>
 
-<file path="components/admin-dashboard/sms/TemplateFormCard.tsx"><![CDATA[
-// components/admin-dashboard/sms/TemplateFormCard.tsx
+<file path="components/admin-dashboard/sms/TemplateManagerClient.tsx"><![CDATA[
+// components/admin-dashboard/sms/TemplateManagerClient.tsx
 "use client";
 
 import * as React from "react";
-import { Send, Save, RotateCcw, Hash } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { useRouter } from "next/navigation";
+import { toastManager } from "@/components/ui/toast";
 import {
-  SITE_SMS_VARIABLES,
-  calculatePersianSmsBreakdown,
-  formatTokenPlaceholder,
-  type AdminSmsTemplateItem,
-  type KavenegarTokenSlot,
-} from "./types";
+  deleteTemplateAction,
+  saveAndSendTemplateToKavenegarAction,
+  syncTemplatesFromKavenegarAction,
+} from "@/app/admin-dashboard/(dashboard)/sms/templates/actions";
+import { TemplateFormCard, type TemplateFormValues } from "./TemplateFormCard";
+import { TemplateRemoteListCard } from "./TemplateRemoteListCard";
+import type { AdminSmsTemplateItem } from "./types";
 
-export interface TemplateFormValues {
-  id?: string;
-  key: string;
-  title: string;
-  templateName: string;
-  kavenegarTemplateId?: string | null;
-  clinicIdPrefix?: string | null;
-  eventCategory: string;
-  sourceType: 0 | 1;
-  sendMethod: 1 | 2;
-  fallBackMethod: 0 | 1 | 2 | 3;
-  switchTTL?: number | null;
-  sourceUrl?: string | null;
-  sourceName?: string | null;
-  primaryLineNumber?: string | null;
-  secondaryLineNumber?: string | null;
-  patternText: string;
-  textMessage?: string | null;
-  voiceMessage?: string | null;
-  tokenMapping: Partial<Record<KavenegarTokenSlot, string>>;
-  isActive: boolean;
-}
-
-interface TemplateFormCardProps {
-  initialTemplate: AdminSmsTemplateItem | null;
+interface TemplateManagerClientProps {
+  initialTemplates: AdminSmsTemplateItem[];
   clinicOptions: { id: string; name: string }[];
-  onSubmitForm: (values: TemplateFormValues, sendToKavenegar: boolean) => Promise<void>;
-  onReset: () => void;
-  isSubmitting: boolean;
 }
 
-const TOKEN_SLOTS: KavenegarTokenSlot[] = [
-  "token",
-  "token2",
-  "token3",
-  "token10",
-  "token20",
-];
-
-export function TemplateFormCard({
-  initialTemplate,
+export function TemplateManagerClient({
+  initialTemplates,
   clinicOptions,
-  onSubmitForm,
-  onReset,
-  isSubmitting,
-}: TemplateFormCardProps) {
-  const [title, setTitle] = React.useState(initialTemplate?.title || "");
-  const [templateName, setTemplateName] = React.useState(
-    initialTemplate?.templateName || ""
+}: TemplateManagerClientProps) {
+  const router = useRouter();
+  const [dismissedDefaultIds, setDismissedDefaultIds] = React.useState<
+    string[]
+  >([]);
+  const [editingTemplate, setEditingTemplate] =
+    React.useState<AdminSmsTemplateItem | null>(null);
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [isSyncing, setIsSyncing] = React.useState(false);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
+
+  const visibleTemplates = React.useMemo(
+    () =>
+      initialTemplates.filter((tpl) => !dismissedDefaultIds.includes(tpl.id)),
+    [initialTemplates, dismissedDefaultIds]
   );
-  const [clinicIdPrefix, setClinicIdPrefix] = React.useState(
-    initialTemplate?.clinicIdPrefix || ""
-  );
-  const [sourceType, setSourceType] = React.useState<0 | 1>(
-    initialTemplate?.sourceType ?? 0
-  );
-  const [sendMethod, setSendMethod] = React.useState<1 | 2>(
-    initialTemplate?.sendMethod ?? 1
-  );
-  const [fallBackMethod, setFallBackMethod] = React.useState<0 | 1 | 2 | 3>(
-    initialTemplate?.fallBackMethod ?? 3
-  );
-  const [switchTTL, setSwitchTTL] = React.useState(
-    initialTemplate?.switchTTL ? String(initialTemplate.switchTTL) : "2"
-  );
-  const [sourceUrl, setSourceUrl] = React.useState(
-    initialTemplate?.sourceUrl || "https://clinito.ir"
-  );
-  const [sourceName, setSourceName] = React.useState(
-    initialTemplate?.sourceName || "Clinito"
-  );
-  const [patternText, setPatternText] = React.useState(
-    initialTemplate?.patternText ||
-      "%token عزیز نوبت شما در کلینک %token2 در تاریخ %token3 درساعت %token10 ثبت شد شماره تماس: %token20"
-  );
-  const [tokenMapping, setTokenMapping] = React.useState<
-    Partial<Record<KavenegarTokenSlot, string>>
-  >(
-    initialTemplate?.tokenMapping || {
-      token: "clientName",
-      token2: "clinicName",
-      token3: "appointmentDate",
-      token10: "appointmentTime",
-      token20: "contactPhone",
+
+  async function handleSubmit(
+    values: TemplateFormValues,
+    sendToKavenegar: boolean
+  ) {
+    setIsSubmitting(true);
+    try {
+      const res = await saveAndSendTemplateToKavenegarAction({
+        ...values,
+        sendToKavenegar,
+      });
+
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در ثبت الگو",
+          description: res.error || "عملیات انجام نشد.",
+        });
+        return;
+      }
+
+      toastManager.add({
+        type: "success",
+        title: sendToKavenegar
+          ? "الگو به کاوه‌نگار ارسال شد"
+          : "پیش‌نویس ذخیره شد",
+        description: sendToKavenegar
+          ? `الگوی ${res.templateName} برای بررسی و تایید در کاوه‌نگار ثبت شد.`
+          : "الگو به‌صورت محلی ذخیره شد.",
+      });
+
+      setEditingTemplate(null);
+      router.refresh();
+    } finally {
+      setIsSubmitting(false);
     }
-  );
+  }
 
-  React.useEffect(() => {
-    setTitle(initialTemplate?.title || "");
-    setTemplateName(initialTemplate?.templateName || "");
-    setClinicIdPrefix(initialTemplate?.clinicIdPrefix || "");
-    setSourceType(initialTemplate?.sourceType ?? 0);
-    setSendMethod(initialTemplate?.sendMethod ?? 1);
-    setFallBackMethod(initialTemplate?.fallBackMethod ?? 3);
-    setSwitchTTL(
-      initialTemplate?.switchTTL ? String(initialTemplate.switchTTL) : "2"
-    );
-    setSourceUrl(initialTemplate?.sourceUrl || "https://clinito.ir");
-    setSourceName(initialTemplate?.sourceName || "Clinito");
-    setPatternText(
-      initialTemplate?.patternText ||
-        "%token عزیز نوبت شما در کلینک %token2 در تاریخ %token3 درساعت %token10 ثبت شد شماره تماس: %token20"
-    );
-    setTokenMapping(initialTemplate?.tokenMapping || {});
-  }, [initialTemplate]);
+  async function handleSync() {
+    setIsSyncing(true);
+    try {
+      const res = await syncTemplatesFromKavenegarAction();
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در دریافت از کاوه‌نگار",
+          description: res.error || "لیست الگوها دریافت نشد.",
+        });
+        return;
+      }
 
-  const metrics = React.useMemo(
-    () => calculatePersianSmsBreakdown(patternText),
-    [patternText]
-  );
-
-  const previewFinalName = React.useMemo(() => {
-    const cleanPrefix = (clinicIdPrefix || "").replace(/[^a-zA-Z0-9]/g, "");
-    const cleanName = (templateName || "").replace(/[^a-zA-Z0-9]/g, "");
-    if (!cleanName) return "";
-    if (cleanPrefix && !cleanName.toLowerCase().startsWith(cleanPrefix.toLowerCase())) {
-      return `${cleanPrefix}${cleanName}`;
+      toastManager.add({
+        type: "success",
+        title: "وضعیت الگوها به‌روز شد",
+        description: `${(res.syncedCount || 0).toLocaleString("fa-IR")} الگو از کاوه‌نگار دریافت و همگام شد.`,
+      });
+      router.refresh();
+    } finally {
+      setIsSyncing(false);
     }
-    return cleanName;
-  }, [clinicIdPrefix, templateName]);
+  }
 
-  function buildPayload(): TemplateFormValues {
-    return {
-      id:
-        initialTemplate?.id && !initialTemplate.id.startsWith("default-tpl-")
-          ? initialTemplate.id
-          : undefined,
-      key:
-        initialTemplate?.key ||
-        (previewFinalName || "template").toLowerCase(),
-      title: title.trim(),
-      templateName: previewFinalName,
-      kavenegarTemplateId: initialTemplate?.kavenegarTemplateId || null,
-      clinicIdPrefix: clinicIdPrefix || null,
-      eventCategory: initialTemplate?.eventCategory || "APPOINTMENT",
-      sourceType,
-      sendMethod,
-      fallBackMethod,
-      switchTTL:
-        fallBackMethod === 1 || fallBackMethod === 2
-          ? Math.max(1, Math.min(5, Number(switchTTL) || 2))
-          : null,
-      sourceUrl: sourceUrl.trim() || null,
-      sourceName: sourceName.trim() || null,
-      patternText: patternText.trim(),
-      textMessage:
-        sendMethod === 1 || fallBackMethod === 1 ? patternText.trim() : null,
-      voiceMessage:
-        sendMethod === 2 || fallBackMethod === 2 ? patternText.trim() : null,
-      tokenMapping,
-      isActive: initialTemplate?.isActive ?? true,
-    };
+  async function handleDelete(id: string, kavenegarTemplateId?: string | null) {
+    setDeletingId(id);
+    try {
+      const res = await deleteTemplateAction(id, kavenegarTemplateId);
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در حذف الگو",
+          description: res.error || "حذف انجام نشد.",
+        });
+        return;
+      }
+
+      if (id.startsWith("default-tpl-")) {
+        setDismissedDefaultIds((prev) =>
+          prev.includes(id) ? prev : [...prev, id]
+        );
+      }
+
+      toastManager.add({
+        type: "success",
+        title: "الگو حذف شد",
+        description: "الگو با موفقیت از سیستم حذف شد.",
+      });
+
+      if (editingTemplate?.id === id) {
+        setEditingTemplate(null);
+      }
+      router.refresh();
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   return (
-    <Card className="border-border/60 shadow-xs">
-      <CardHeader className="pb-3 border-b border-border/40 flex flex-row items-center justify-between gap-2">
-        <div>
-          <CardTitle className="text-base font-semibold">
-            {initialTemplate ? "ویرایش الگو" : "ساخت الگوی جدید و ارسال به کاوه‌نگار"}
-          </CardTitle>
-          <CardDescription className="text-xs">
-            تایید نهایی الگو توسط کاوه‌نگار انجام می‌شود؛ نام الگو انگلیسی و بدون فاصله یا _ است
-          </CardDescription>
-        </div>
-        {initialTemplate && (
-          <Button type="button" variant="ghost" size="sm" onClick={onReset} className="text-xs gap-1">
-            <RotateCcw className="size-3.5" />
-            الگوی جدید
-          </Button>
-        )}
-      </CardHeader>
+    <div className="space-y-6 max-w-6xl mx-auto w-full" dir="rtl">
+      <div>
+        <h1 className="text-xl font-bold tracking-tight">
+          مدیریت الگوهای اعتبارسنجی و پیام کاوه‌نگار
+        </h1>
+        <p className="text-xs text-muted-foreground mt-1">
+          ایجاد، ارسال و دریافت لیست الگوها از کاوه‌نگار به همراه وضعیت تایید (Approved / PendingReview / Rejected)
+        </p>
+      </div>
 
-      <CardContent className="space-y-4 pt-4">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium">عنوان فارسی الگو *</label>
-            <Input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="مثلاً: ثبت نوبت"
-              className="text-xs"
-            />
-          </div>
+      <TemplateFormCard
+        initialTemplate={editingTemplate}
+        clinicOptions={clinicOptions}
+        onSubmitForm={handleSubmit}
+        onReset={() => setEditingTemplate(null)}
+        isSubmitting={isSubmitting}
+      />
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium">کلینیک مرتبط (اختیاری)</label>
-            <select
-              value={clinicIdPrefix}
-              onChange={(e) => setClinicIdPrefix(e.target.value)}
-              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-            >
-              <option value="">سراسری (بدون پیشوند کلینیک)</option>
-              {clinicOptions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.id})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium">نام انگلیسی الگو (بدون فاصله و _) *</label>
-            <Input
-              dir="ltr"
-              value={templateName}
-              onChange={(e) =>
-                setTemplateName(e.target.value.replace(/[^A-Za-z0-9]/g, ""))
-              }
-              placeholder="AppointmentBooked"
-              className="text-xs font-mono"
-            />
-            {previewFinalName && (
-              <p className="text-[11px] font-mono text-muted-foreground" dir="ltr">
-                name: {previewFinalName}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium">sourceType</label>
-            <select
-              value={sourceType}
-              onChange={(e) => setSourceType(Number(e.target.value) as 0 | 1)}
-              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-            >
-              <option value={0}>0 — وب‌سایت</option>
-              <option value={1}>1 — اپلیکیشن موبایل</option>
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium">sendMethod</label>
-            <select
-              value={sendMethod}
-              onChange={(e) => setSendMethod(Number(e.target.value) as 1 | 2)}
-              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-            >
-              <option value={1}>1 — پیامک</option>
-              <option value={2}>2 — تماس صوتی</option>
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium">fallBackMethod</label>
-            <select
-              value={fallBackMethod}
-              onChange={(e) =>
-                setFallBackMethod(Number(e.target.value) as 0 | 1 | 2 | 3)
-              }
-              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-            >
-              <option value={3}>3 — غیرفعال</option>
-              <option value={0}>0 — پیش‌فرض سیستم</option>
-              <option value={1}>1 — پیامک</option>
-              <option value={2}>2 — تماس صوتی</option>
-            </select>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium">switchTTL (۱ تا ۵)</label>
-            <Input
-              type="number"
-              min={1}
-              max={5}
-              dir="ltr"
-              disabled={fallBackMethod !== 1 && fallBackMethod !== 2}
-              value={switchTTL}
-              onChange={(e) => setSwitchTTL(e.target.value)}
-              className="text-xs"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium">sourceUrl *</label>
-            <Input
-              dir="ltr"
-              value={sourceUrl}
-              onChange={(e) => setSourceUrl(e.target.value)}
-              className="text-xs font-mono"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium">sourceName *</label>
-            <Input
-              dir="ltr"
-              value={sourceName}
-              onChange={(e) => setSourceName(e.target.value)}
-              className="text-xs"
-            />
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-2.5">
-          <div className="text-xs font-semibold">
-            {sendMethod === 1
-              ? "نگاشت پارامترهای سایت به توکن‌ها (در پیامک همه توکن‌ها % هستند)"
-              : "نگاشت پارامترهای سایت به توکن‌ها (در تماس صوتی مقادیر عددی مثل OTP، موبایل و شارژ کیف پول با $ هستند)"}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-            {TOKEN_SLOTS.map((slot) => {
-              const selectedVarKey = tokenMapping[slot] || "";
-              const selectedVar = SITE_SMS_VARIABLES.find(
-                (v) => v.key === selectedVarKey
-              );
-              const placeholder = formatTokenPlaceholder(
-                slot,
-                selectedVarKey,
-                sendMethod
-              );
-              return (
-                <div
-                  key={slot}
-                  className="rounded-lg border border-border/60 bg-background p-2.5 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="font-mono text-[11px] font-bold text-primary">
-                      {placeholder}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPatternText((prev) =>
-                          prev ? `${prev} ${placeholder}` : placeholder
-                        )
-                      }
-                      className="text-[10px] underline text-muted-foreground hover:text-foreground"
-                    >
-                      درج
-                    </button>
-                  </div>
-                  <select
-                    value={selectedVarKey}
-                    onChange={(e) =>
-                      setTokenMapping((prev) => ({
-                        ...prev,
-                        [slot]: e.target.value,
-                      }))
-                    }
-                    className="h-8 w-full rounded border border-input bg-muted/30 px-1.5 text-[11px]"
-                  >
-                    <option value="">انتخاب متغیر...</option>
-                    {SITE_SMS_VARIABLES.map((v) => (
-                      <option key={v.key} value={v.key}>
-                        {v.label}
-                        {sendMethod === 2 && v.isNumeric ? " ($ عدد)" : " (%)"}
-                      </option>
-                    ))}
-                  </select>
-                  {sendMethod === 2 && selectedVar?.isNumeric && (
-                    <p className="text-[10px] text-emerald-600 dark:text-emerald-400">
-                      خوانش عددی توسط ربات صوتی ($)
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="text-xs font-medium flex items-center gap-1.5">
-              <Hash className="size-3.5 text-primary" />
-              متن الگو (Text Input)
-            </label>
-            <div className="flex items-center gap-2 text-xs">
-              <Badge variant="outline" className="tabular-nums">
-                {metrics.resolvedLength.toLocaleString("fa-IR")} کاراکتر
-              </Badge>
-              <Badge variant="secondary" className="tabular-nums">
-                {metrics.partsCount.toLocaleString("fa-IR")} پیام حساب می‌شود
-              </Badge>
-            </div>
-          </div>
-
-          <textarea
-            rows={4}
-            value={patternText}
-            onChange={(e) => setPatternText(e.target.value)}
-            className="w-full rounded-xl border border-input bg-background p-3 text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-          <p className="text-[11px] text-muted-foreground">
-            هر پیام فارسی ۷۰ کاراکتر است که ۶ کاراکتر آن مربوط به عبارت «لغو11» می‌باشد. در پیام متنی همه توکن‌ها با % و در تماس صوتی توکن‌های عددی با $ نوشته می‌شوند.
-          </p>
-        </div>
-      </CardContent>
-
-      <CardFooter className="border-t border-border/40 pt-3 flex flex-wrap justify-end gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={isSubmitting}
-          onClick={() => onSubmitForm(buildPayload(), false)}
-          className="gap-1.5 text-xs"
-        >
-          <Save className="size-3.5" />
-          ذخیره پیش‌نویس محلی
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          disabled={isSubmitting}
-          onClick={() => onSubmitForm(buildPayload(), true)}
-          className="gap-1.5 text-xs"
-        >
-          <Send className="size-3.5" />
-          {isSubmitting ? "در حال ارسال به کاوه‌نگار..." : "ذخیره و ارسال به کاوه‌نگار"}
-        </Button>
-      </CardFooter>
-    </Card>
+      <TemplateRemoteListCard
+        templates={visibleTemplates}
+        onSyncFromKavenegar={handleSync}
+        onEditTemplate={(tpl) => setEditingTemplate(tpl)}
+        onDeleteTemplate={handleDelete}
+        isSyncing={isSyncing}
+        deletingId={deletingId}
+      />
+    </div>
   );
 }
 ]]></file>

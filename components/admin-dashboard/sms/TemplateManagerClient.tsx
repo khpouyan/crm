@@ -60,7 +60,9 @@ export function TemplateManagerClient({
 
       toastManager.add({
         type: "success",
-        title: sendToKavenegar ? "الگو به کاوه‌نگار ارسال شد" : "پیش‌نویس ذخیره شد",
+        title: sendToKavenegar
+          ? "الگو به کاوه‌نگار ارسال شد"
+          : "پیش‌نویس ذخیره شد",
         description: sendToKavenegar
           ? `الگوی ${res.templateName} برای بررسی و تایید در کاوه‌نگار ثبت شد.`
           : "الگو به‌صورت محلی ذخیره شد.",
@@ -111,15 +113,15 @@ export function TemplateManagerClient({
       }
 
       if (id.startsWith("default-tpl-")) {
-        setDismissedDefaultIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+        setDismissedDefaultIds((prev) =>
+          prev.includes(id) ? prev : [...prev, id]
+        );
       }
 
       toastManager.add({
         type: "success",
         title: "الگو حذف شد",
-        description: res.notFoundInKavenegar
-          ? "الگو در کاوه‌نگار یافت نشد و از لیست محلی پاک شد."
-          : "الگو با موفقیت حذف شد.",
+        description: "الگو با موفقیت از سیستم حذف شد.",
       });
 
       if (editingTemplate?.id === id) {

@@ -29,11 +29,29 @@ export interface UpsertKavenegarTemplateParams {
 }
 
 function getKavenegarApiKey(): string {
-  const key = process.env.KAVENEGAR_API_KEY;
+  const key = process.env.KAVENEGAR_API_KEY?.trim();
   if (!key) {
     throw new Error("KAVENEGAR_API_KEY در محیط سرور تنظیم نشده است.");
   }
   return key;
+}
+
+async function parseKavenegarJsonSafely(
+  res: Response
+): Promise<Record<string, unknown>> {
+  const rawText = await res.text();
+  if (!rawText || !rawText.trim()) {
+    throw new Error(
+      `پاسخ خالی از کاوه‌نگار دریافت شد (کد وضعیت ${res.status}).`
+    );
+  }
+  try {
+    return JSON.parse(rawText) as Record<string, unknown>;
+  } catch {
+    throw new Error(
+      `پاسخ نامعتبر از کاوه‌نگار دریافت شد (کد وضعیت ${res.status}).`
+    );
+  }
 }
 
 function pickStringField(
@@ -228,15 +246,11 @@ export async function listKavenegarTemplates(page = 1): Promise<{
   )}`;
 
   const res = await fetch(url, { method: "GET", cache: "no-store" });
-  if (!res.ok) {
-    throw new Error(`خطای HTTP کاوه‌نگار: ${res.status}`);
-  }
+  const data = await parseKavenegarJsonSafely(res);
 
-  const data = await res.json();
-  if (data.return?.status !== 200) {
-    throw new Error(
-      data.return?.message || "خطا در دریافت لیست الگوها از کاوه‌نگار"
-    );
+  const ret = (data.return || {}) as { status?: number; message?: string };
+  if (ret.status !== 200) {
+    throw new Error(ret.message || "خطا در دریافت لیست الگوها از کاوه‌نگار");
   }
 
   const rawList: unknown[] = Array.isArray(data.entries) ? data.entries : [];
@@ -256,49 +270,52 @@ export async function getKavenegarTemplateById(
   )}`;
 
   const res = await fetch(url, { method: "GET", cache: "no-store" });
-  if (!res.ok) {
-    throw new Error(`خطای HTTP کاوه‌نگار: ${res.status}`);
+  const data = await parseKavenegarJsonSafely(res);
+
+  const ret = (data.return || {}) as { status?: number; message?: string };
+  if (ret.status !== 200) {
+    throw new Error(ret.message || "خطا در دریافت الگو از کاوه‌نگار");
   }
 
-  const data = await res.json();
-  if (data.return?.status !== 200) {
-    throw new Error(data.return?.message || "خطا در دریافت الگو از کاوه‌نگار");
-  }
-
-  return mapRawToTemplateDto(data.entries);
+  const single = Array.isArray(data.entries) ? data.entries[0] : data.entries;
+  return mapRawToTemplateDto(single);
 }
 
 export async function syncTemplateToKavenegar(
   params: UpsertKavenegarTemplateParams
 ): Promise<{ templateId: string; rawEntry: Record<string, unknown> }> {
   const apiKey = getKavenegarApiKey();
-  const isUpdate = Boolean(params.templateId);
+  const cleanTemplateId =
+    params.templateId !== undefined && params.templateId !== null
+      ? String(params.templateId).trim()
+      : "";
+  const isUpdate = cleanTemplateId.length > 0;
   const endpoint = isUpdate ? "updatetemplate.json" : "addtemplate.json";
 
   const searchParams = new URLSearchParams({
     name: params.name,
-    sourceType: String(params.sourceType),
-    sendMethod: String(params.sendMethod),
+    sourceType: String(params.sourceType === 1 ? 1 : 0),
+    sendMethod: String(params.sendMethod === 2 ? 2 : 1),
   });
 
-  if (isUpdate && params.templateId) {
-    searchParams.set("templateId", String(params.templateId));
+  if (isUpdate) {
+    searchParams.set("templateId", cleanTemplateId);
   }
 
-  if (params.sourceUrl) {
-    searchParams.set("sourceUrl", params.sourceUrl);
+  if (params.sourceUrl && params.sourceUrl.trim()) {
+    searchParams.set("sourceUrl", params.sourceUrl.trim());
   }
-  if (params.sourceName) {
-    searchParams.set("sourceName", params.sourceName);
+  if (params.sourceName && params.sourceName.trim()) {
+    searchParams.set("sourceName", params.sourceName.trim());
   }
   if (params.fallBackMethod !== undefined) {
     searchParams.set("fallBackMethod", String(params.fallBackMethod));
   }
-  if (params.primaryLineNumber) {
-    searchParams.set("primaryLineNumber", params.primaryLineNumber);
+  if (params.primaryLineNumber && params.primaryLineNumber.trim()) {
+    searchParams.set("primaryLineNumber", params.primaryLineNumber.trim());
   }
-  if (params.secondaryLineNumber) {
-    searchParams.set("secondaryLineNumber", params.secondaryLineNumber);
+  if (params.secondaryLineNumber && params.secondaryLineNumber.trim()) {
+    searchParams.set("secondaryLineNumber", params.secondaryLineNumber.trim());
   }
   if (
     params.switchTTL !== undefined &&
@@ -308,31 +325,39 @@ export async function syncTemplateToKavenegar(
   ) {
     searchParams.set("switchTTL", String(params.switchTTL));
   }
-  if (params.textMessage) {
-    searchParams.set("textMessage", params.textMessage);
+  if (params.textMessage && params.textMessage.trim()) {
+    searchParams.set("textMessage", params.textMessage.trim());
   }
-  if (params.voiceMessage) {
-    searchParams.set("voiceMessage", params.voiceMessage);
+  if (params.voiceMessage && params.voiceMessage.trim()) {
+    searchParams.set("voiceMessage", params.voiceMessage.trim());
   }
 
   const url = `https://api.kavenegar.com/v1/${apiKey}/verify/${endpoint}?${searchParams.toString()}`;
   const res = await fetch(url, { method: "GET", cache: "no-store" });
+  const data = await parseKavenegarJsonSafely(res);
 
-  if (!res.ok) {
-    throw new Error(`خطای HTTP کاوه‌نگار: ${res.status}`);
-  }
-
-  const data = await res.json();
-  if (data.return?.status !== 200) {
+  const ret = (data.return || {}) as { status?: number; message?: string };
+  if (ret.status !== 200) {
     throw new Error(
-      data.return?.message || "کاوه‌نگار درخواست ثبت/ویرایش الگو را رد کرد"
+      ret.message || "کاوه‌نگار درخواست ثبت/ویرایش الگو را رد کرد"
     );
   }
 
-  const entry = (data.entries || {}) as Record<string, unknown>;
+  const rawEntries = Array.isArray(data.entries)
+    ? data.entries[0]
+    : data.entries;
+  const entry =
+    rawEntries && typeof rawEntries === "object"
+      ? (rawEntries as Record<string, unknown>)
+      : {};
   const resolvedId = String(
-    entry.templateid ?? entry.id ?? params.templateId ?? ""
-  );
+    entry.templateid ??
+      entry.templateId ??
+      entry.id ??
+      entry.ID ??
+      cleanTemplateId ??
+      ""
+  ).trim();
 
   return {
     templateId: resolvedId,
@@ -357,19 +382,15 @@ export async function deleteKavenegarTemplateById(
   if (res.status === 404) {
     return { notFoundInKavenegar: true };
   }
-  if (!res.ok) {
-    throw new Error(`خطای HTTP کاوه‌نگار: ${res.status}`);
-  }
 
-  const data = await res.json();
-  const returnStatus = Number(data.return?.status);
+  const data = await parseKavenegarJsonSafely(res);
+  const ret = (data.return || {}) as { status?: number; message?: string };
+  const returnStatus = Number(ret.status);
   if (returnStatus === 404 || returnStatus === 411) {
     return { notFoundInKavenegar: true };
   }
   if (returnStatus !== 200) {
-    throw new Error(
-      data.return?.message || "خطا در حذف الگو از پنل کاوه‌نگار"
-    );
+    throw new Error(ret.message || "خطا در حذف الگو از پنل کاوه‌نگار");
   }
 
   return { notFoundInKavenegar: false };
