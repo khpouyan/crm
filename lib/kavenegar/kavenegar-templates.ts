@@ -1,5 +1,4 @@
 // lib/kavenegar/kavenegar-templates.ts
-"use server";
 
 export interface KavenegarRemoteTemplateDto {
   id: number | string;
@@ -40,13 +39,14 @@ export function sanitizeKavenegarTemplateName(
   rawName: string,
   clinicIdPrefix?: string | null
 ): string {
-  const cleanPrefix = (clinicIdPrefix || "")
-    .replace(/[^a-zA-Z0-9]/g, "");
-  const cleanBase = (rawName || "")
-    .replace(/[^a-zA-Z0-9]/g, "");
+  const cleanPrefix = (clinicIdPrefix || "").replace(/[^a-zA-Z0-9]/g, "");
+  const cleanBase = (rawName || "").replace(/[^a-zA-Z0-9]/g, "");
 
   if (!cleanBase) return "";
-  if (cleanPrefix && !cleanBase.toLowerCase().startsWith(cleanPrefix.toLowerCase())) {
+  if (
+    cleanPrefix &&
+    !cleanBase.toLowerCase().startsWith(cleanPrefix.toLowerCase())
+  ) {
     return `${cleanPrefix}${cleanBase}`;
   }
   return cleanBase;
