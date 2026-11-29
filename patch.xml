@@ -1,249 +1,291 @@
-<file path="components/admin-dashboard/sms/TemplateManagerClient.tsx"><![CDATA[
-// components/admin-dashboard/sms/TemplateManagerClient.tsx
-"use client";
+<file path="lib/export/data-export.ts"><![CDATA[
+// lib/export/data-export.ts
+import { cookies } from "next/headers";
+import { prisma } from "@/lib/prisma";
+import { hasClinicModuleAccess } from "@/lib/clinic-permissions";
 
-import * as React from "react";
-import { useRouter } from "next/navigation";
-import { Unlink } from "lucide-react";
-import { toastManager } from "@/components/ui/toast";
-import { Button } from "@/components/ui/button";
-import {
-  deleteTemplateAction,
-  saveAndSendTemplateToKavenegarAction,
-  syncTemplatesFromKavenegarAction,
-} from "@/app/admin-dashboard/(dashboard)/sms/templates/actions";
-import { unassignTemplateFromCategoryAction } from "@/app/admin-dashboard/(dashboard)/sms/categories/actions";
-import { TemplateFormCard, type TemplateFormValues } from "./TemplateFormCard";
-import { TemplateRemoteListCard } from "./TemplateRemoteListCard";
-import {
-  DEFAULT_SMS_CATEGORIES,
-  type AdminSmsTemplateItem,
-  type SmsMessageCategoryItem,
-} from "./types";
+export type ExportEntityType =
+  | "CLIENTS"
+  | "APPOINTMENTS"
+  | "INVOICES"
+  | "INVENTORY_PRODUCTS"
+  | "INVENTORY_STOCK_IN"
+  | "INVENTORY_STOCK_OUT"
+  | "INVENTORY_SALES";
 
-interface TemplateManagerClientProps {
-  initialTemplates: AdminSmsTemplateItem[];
-  clinicOptions: { id: string; name: string }[];
-  categories?: SmsMessageCategoryItem[];
-  lockedCategoryKey?: string;
-  pageTitle?: string;
-  pageDescription?: string;
+export type ExportFormat = "XLSX" | "JSON";
+
+export interface ExportFilters {
+  from?: string;
+  to?: string;
+  serviceId?: string;
+  staffId?: string;
 }
 
-function extractActionError(res: unknown, fallback: string): string {
-  if (
-    res &&
-    typeof res === "object" &&
-    "error" in res &&
-    typeof (res as { error?: unknown }).error === "string" &&
-    (res as { error: string }).error.trim()
-  ) {
-    return (res as { error: string }).error;
-  }
-  return fallback;
+export interface ExportPayloadResult {
+  rows: Record<string, unknown>[];
+  fileNamePrefix: string;
 }
 
-export function TemplateManagerClient({
-  initialTemplates,
-  clinicOptions,
-  categories = DEFAULT_SMS_CATEGORIES,
-  lockedCategoryKey,
-  pageTitle = "مدیریت الگوهای اعتبارسنجی و پیام کاوه‌نگار",
-  pageDescription = "ایجاد، ارسال و دریافت لیست الگوها از کاوه‌نگار به همراه وضعیت تایید (Approved / PendingReview / Rejected)",
-}: TemplateManagerClientProps) {
-  const router = useRouter();
-  const [dismissedDefaultIds, setDismissedDefaultIds] = React.useState<
-    string[]
-  >([]);
-  const [editingTemplate, setEditingTemplate] =
-    React.useState<AdminSmsTemplateItem | null>(null);
-  const [isSubmitting, setIsSubmitting] = React.useState(false);
-  const [isSyncing, setIsSyncing] = React.useState(false);
-  const [deletingId, setDeletingId] = React.useState<string | null>(null);
-  const [unassigningId, setUnassigningId] = React.useState<string | null>(null);
+export async function checkClinicExportCapability(
+  clinicId: string
+): Promise<boolean> {
+  if (!clinicId) return false;
+  return hasClinicModuleAccess(clinicId, "data_export");
+}
 
-  const visibleTemplates = React.useMemo(
-    () =>
-      initialTemplates.filter((tpl) => !dismissedDefaultIds.includes(tpl.id)),
-    [initialTemplates, dismissedDefaultIds]
-  );
+async function resolveAuthorizedClinicId(): Promise<string> {
+  const cookieStore = await cookies();
+  const clinicCookie =
+    cookieStore.get("clinic_id")?.value ||
+    cookieStore.get("active_clinic_id")?.value ||
+    "";
+  const sessionToken =
+    cookieStore.get("clinic_session_token")?.value ||
+    cookieStore.get("session_token")?.value ||
+    "";
 
-  async function handleSubmit(
-    values: TemplateFormValues,
-    sendToKavenegar: boolean
-  ) {
-    setIsSubmitting(true);
-    try {
-      const res = await saveAndSendTemplateToKavenegarAction({
-        ...values,
-        eventCategory: lockedCategoryKey || values.eventCategory,
-        sendToKavenegar,
-      });
+  if (sessionToken) {
+    const session = await prisma.session.findUnique({
+      where: { token: sessionToken },
+      include: {
+        user: {
+          include: {
+            clinicUsers: {
+              where: { isActive: true, deletedAt: null },
+            },
+          },
+        },
+      },
+    });
 
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در ثبت الگو",
-          description: extractActionError(res, "عملیات انجام نشد."),
-        });
-        return;
+    if (session && session.expiresAt > new Date()) {
+      const matched = clinicCookie
+        ? session.user.clinicUsers.find((cu) => cu.clinicId === clinicCookie)
+        : session.user.clinicUsers[0];
+      if (matched) {
+        return matched.clinicId;
       }
-
-      toastManager.add({
-        type: "success",
-        title: sendToKavenegar
-          ? "الگو به کاوه‌نگار ارسال شد"
-          : "پیش‌نویس ذخیره شد",
-        description: sendToKavenegar
-          ? `الگوی ${res.templateName} برای بررسی و تایید در کاوه‌نگار ثبت شد.`
-          : "الگو به‌صورت محلی ذخیره شد.",
-      });
-
-      setEditingTemplate(null);
-      router.refresh();
-    } finally {
-      setIsSubmitting(false);
     }
   }
 
-  async function handleSync() {
-    setIsSyncing(true);
-    try {
-      const res = await syncTemplatesFromKavenegarAction();
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در دریافت از کاوه‌نگار",
-          description: extractActionError(res, "لیست الگوها دریافت نشد."),
-        });
-        return;
-      }
-
-      toastManager.add({
-        type: "success",
-        title: "وضعیت الگوها به‌روز شد",
-        description: `${(res.syncedCount || 0).toLocaleString("fa-IR")} الگو از کاوه‌نگار دریافت و همگام شد.`,
-      });
-      router.refresh();
-    } finally {
-      setIsSyncing(false);
-    }
+  if (clinicCookie) {
+    const clinic = await prisma.clinic.findUnique({
+      where: { id: clinicCookie },
+      select: { id: true },
+    });
+    if (clinic) return clinic.id;
   }
 
-  async function handleDelete(id: string, kavenegarTemplateId?: string | null) {
-    setDeletingId(id);
-    try {
-      const res = await deleteTemplateAction(id, kavenegarTemplateId);
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در حذف الگو",
-          description: extractActionError(res, "حذف انجام نشد."),
-        });
-        return;
-      }
+  const fallbackClinic = await prisma.clinic.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
 
-      if (id.startsWith("default-tpl-")) {
-        setDismissedDefaultIds((prev) =>
-          prev.includes(id) ? prev : [...prev, id]
-        );
-      }
-
-      toastManager.add({
-        type: "success",
-        title: "الگو حذف شد",
-        description: "الگو با موفقیت از سیستم حذف شد.",
-      });
-
-      if (editingTemplate?.id === id) {
-        setEditingTemplate(null);
-      }
-      router.refresh();
-    } finally {
-      setDeletingId(null);
-    }
+  if (!fallbackClinic) {
+    throw new Error("کلینیک فعالی برای دریافت خروجی یافت نشد.");
   }
 
-  async function handleUnassign(tpl: AdminSmsTemplateItem) {
-    if (!lockedCategoryKey) return;
-    setUnassigningId(tpl.id);
-    try {
-      const res = await unassignTemplateFromCategoryAction({
-        templateId: tpl.id,
-        templateName: tpl.templateName,
-        categoryKey: lockedCategoryKey,
-      });
+  return fallbackClinic.id;
+}
 
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در حذف الگو از دسته",
-          description: extractActionError(res, "عملیات انجام نشد."),
-        });
-        return;
-      }
-
-      toastManager.add({
-        type: "success",
-        title: "الگو از دسته‌بندی جدا شد",
-        description: `الگوی «${tpl.title}» از این دسته‌بندی حذف شد.`,
-      });
-      router.refresh();
-    } finally {
-      setUnassigningId(null);
+function parseDateRange(from?: string, to?: string) {
+  const createdAtFilter: { gte?: Date; lte?: Date } = {};
+  if (from) {
+    const start = new Date(from);
+    if (!Number.isNaN(start.getTime())) {
+      createdAtFilter.gte = start;
     }
   }
+  if (to) {
+    const end = new Date(to);
+    if (!Number.isNaN(end.getTime())) {
+      end.setHours(23, 59, 59, 999);
+      createdAtFilter.lte = end;
+    }
+  }
+  return Object.keys(createdAtFilter).length > 0 ? createdAtFilter : undefined;
+}
 
-  return (
-    <div className="space-y-6 max-w-6xl mx-auto w-full" dir="rtl">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">{pageTitle}</h1>
-        <p className="text-xs text-muted-foreground mt-1">{pageDescription}</p>
-      </div>
+export async function generateExportPayload(
+  entity: ExportEntityType,
+  _format: ExportFormat,
+  filters: ExportFilters = {}
+): Promise<ExportPayloadResult> {
+  const clinicId = await resolveAuthorizedClinicId();
+  const allowed = await checkClinicExportCapability(clinicId);
+  if (!allowed) {
+    throw new Error("دسترسی خروجی گرفتن برای این کلینیک فعال نیست.");
+  }
 
-      <TemplateFormCard
-        initialTemplate={editingTemplate}
-        clinicOptions={clinicOptions}
-        categories={categories}
-        lockedCategoryKey={lockedCategoryKey}
-        onSubmitForm={handleSubmit}
-        onReset={() => setEditingTemplate(null)}
-        isSubmitting={isSubmitting}
-      />
+  const dateFilter = parseDateRange(filters.from, filters.to);
 
-      {lockedCategoryKey && visibleTemplates.length > 0 && (
-        <div className="rounded-xl border border-border/60 bg-muted/20 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-medium">
-            حذف سریع اتصال الگوها از این دسته‌بندی:
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {visibleTemplates.map((tpl) => (
-              <Button
-                key={tpl.id}
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={unassigningId === tpl.id}
-                onClick={() => handleUnassign(tpl)}
-                className="h-7 text-xs gap-1 bg-background text-destructive hover:text-destructive"
-              >
-                <Unlink className="size-3" />
-                <span>جدا کردن «{tpl.title}»</span>
-              </Button>
-            ))}
-          </div>
-        </div>
-      )}
+  switch (entity) {
+    case "CLIENTS": {
+      const clients = await prisma.client.findMany({
+        where: {
+          clinicId,
+          ...(dateFilter ? { createdAt: dateFilter } : {}),
+        },
+        include: {
+          user: {
+            select: { phone: true, nationalId: true, fullName: true },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+      });
 
-      <TemplateRemoteListCard
-        templates={visibleTemplates}
-        onSyncFromKavenegar={handleSync}
-        onEditTemplate={(tpl) => setEditingTemplate(tpl)}
-        onDeleteTemplate={handleDelete}
-        isSyncing={isSyncing}
-        deletingId={deletingId}
-      />
-    </div>
-  );
+      return {
+        fileNamePrefix: "clients",
+        rows: clients.map((c) => ({
+          شماره_پرونده: c.fileNumber ?? "",
+          نام_و_نام_خانوادگی: c.fullName || c.user?.fullName || "",
+          موبایل: c.user?.phone || "",
+          کد_ملی: c.user?.nationalId || "",
+          مانده_کیف_پول: c.walletBalance,
+          تاریخ_ثبت: c.createdAt.toISOString(),
+        })),
+      };
+    }
+
+    case "APPOINTMENTS": {
+      const appointments = await prisma.appointment.findMany({
+        where: {
+          clinicId,
+          ...(filters.serviceId ? { serviceId: filters.serviceId } : {}),
+          ...(filters.staffId ? { therapistId: filters.staffId } : {}),
+          ...(dateFilter ? { date: dateFilter } : {}),
+        },
+        include: {
+          client: { select: { fullName: true, fileNumber: true } },
+          service: { select: { title: true } },
+          subService: { select: { title: true } },
+          therapist: { include: { user: { select: { fullName: true } } } },
+        },
+        orderBy: { date: "desc" },
+      });
+
+      return {
+        fileNamePrefix: "appointments",
+        rows: appointments.map((a) => ({
+          مراجع: a.client?.fullName || "",
+          شماره_پرونده: a.client?.fileNumber ?? "",
+          خدمت: a.service?.title || "",
+          زیرخدمت: a.subService?.title || "",
+          درمانگر: a.therapist?.user?.fullName || "",
+          تاریخ: a.date.toISOString().slice(0, 10),
+          ساعت_شروع: a.startTime,
+          وضعیت: a.status,
+        })),
+      };
+    }
+
+    case "INVOICES": {
+      const invoices = await prisma.invoice.findMany({
+        where: {
+          clinicId,
+          ...(dateFilter ? { createdAt: dateFilter } : {}),
+        },
+        include: {
+          client: { select: { fullName: true, fileNumber: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      });
+
+      return {
+        fileNamePrefix: "invoices",
+        rows: invoices.map((inv) => ({
+          شماره_فاکتور: inv.invoiceNumber ?? inv.id,
+          مراجع: inv.client?.fullName || "",
+          شماره_پرونده: inv.client?.fileNumber ?? "",
+          جمع_کل: inv.totalAmount,
+          پرداخت_شده: inv.paidAmount,
+          وضعیت: inv.status,
+          تاریخ_ثبت: inv.createdAt.toISOString(),
+        })),
+      };
+    }
+
+    case "INVENTORY_PRODUCTS": {
+      const products = await prisma.clinicProduct.findMany({
+        where: { clinicId },
+        include: { batches: true },
+        orderBy: { name: "asc" },
+      });
+
+      return {
+        fileNamePrefix: "inventory-products",
+        rows: products.map((p) => {
+          const totalQty = p.batches.reduce((acc, b) => acc + b.quantity, 0);
+          return {
+            نام_کالا: p.name,
+            کد_کالا: p.code || "",
+            واحد: p.unit,
+            موجودی_فعلی: totalQty,
+            حد_هشدار: p.alertThreshold,
+          };
+        }),
+      };
+    }
+
+    case "INVENTORY_STOCK_IN": {
+      const batches = await prisma.productBatch.findMany({
+        where: {
+          clinicProduct: { clinicId },
+          ...(dateFilter ? { createdAt: dateFilter } : {}),
+        },
+        include: {
+          clinicProduct: { select: { name: true, unit: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      });
+
+      return {
+        fileNamePrefix: "inventory-stock-in",
+        rows: batches.map((b) => ({
+          نام_کالا: b.clinicProduct?.name || "",
+          واحد: b.clinicProduct?.unit || "",
+          مقدار_ورودی: b.initialQuantity || b.quantity,
+          موجودی_باقی_مانده: b.quantity,
+          قیمت_خرید: b.purchasePrice,
+          تاریخ_ثبت: b.createdAt.toISOString(),
+        })),
+      };
+    }
+
+    case "INVENTORY_STOCK_OUT":
+    case "INVENTORY_SALES": {
+      const stockOuts = await prisma.inventoryStockOut.findMany({
+        where: {
+          clinicId,
+          ...(filters.staffId ? { createdById: filters.staffId } : {}),
+          ...(dateFilter ? { createdAt: dateFilter } : {}),
+        },
+        include: {
+          clinicProduct: { select: { name: true, unit: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      });
+
+      return {
+        fileNamePrefix:
+          entity === "INVENTORY_SALES"
+            ? "inventory-sales"
+            : "inventory-stock-out",
+        rows: stockOuts.map((s) => ({
+          نام_کالا: s.clinicProduct?.name || "",
+          واحد: s.clinicProduct?.unit || "",
+          مقدار: s.quantity,
+          بهای_تمام_شده: s.unitCost,
+          قیمت_فروش: s.sellingPrice ?? "",
+          بابت: s.reason || "",
+          تاریخ_ثبت: s.createdAt.toISOString(),
+        })),
+      };
+    }
+
+    default:
+      throw new Error("نوع خروجی پشتیبانی نمی‌شود.");
+  }
 }
 ]]></file>
