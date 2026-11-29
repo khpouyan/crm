@@ -1,0 +1,147 @@
+// app/admin-dashboard/(dashboard)/sms/categories/actions.ts
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
+import { prisma } from "@/lib/prisma";
+import type {
+  CategoryVariableButton,
+  KavenegarTokenSlot,
+} from "@/components/admin-dashboard/sms/types";
+
+async function requireSuperAdmin() {
+  const cookieStore = await cookies();
+  const token = cookieStore.get("admin_session_token")?.value;
+  if (!token) {
+    throw new Error("[خطای سیستم] نشست سوپرادمین معتبر نیست.");
+  }
+
+  const session = await prisma.session.findUnique({
+    where: { token },
+    include: {
+      user: {
+        include: { systemAdmins: true },
+      },
+    },
+  });
+
+  if (
+    !session ||
+    session.expiresAt < new Date() ||
+    !session.user?.systemAdmins?.length
+  ) {
+    throw new Error("[خطای سیستم] دسترسی سوپرادمین تایید نشد.");
+  }
+
+  return session.user;
+}
+
+const VALID_SLOTS: KavenegarTokenSlot[] = [
+  "token",
+  "token2",
+  "token3",
+  "token10",
+  "token20",
+];
+
+export async function upsertSmsCategoryAction(input: {
+  id?: string;
+  key: string;
+  title: string;
+  description?: string | null;
+  buttons: CategoryVariableButton[];
+  isActive: boolean;
+  sortOrder?: number;
+}) {
+  try {
+    await requireSuperAdmin();
+
+    const cleanTitle = String(input.title || "").trim();
+    const cleanKey = String(input.key || "")
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_]/g, "_");
+
+    if (!cleanTitle || !cleanKey) {
+      return {
+        success: false,
+        error: "[خطای سیستم] عنوان فارسی و کلید انگلیسی دسته‌بندی الزامی است.",
+      };
+    }
+
+    const sanitizedButtons: CategoryVariableButton[] = Array.isArray(
+      input.buttons
+    )
+      ? input.buttons
+          .map((btn, index) => ({
+            id: String(btn.id || `btn-${index + 1}`),
+            label: String(btn.label || "").trim(),
+            variableKey: String(btn.variableKey || "").trim(),
+            tokenSlot: VALID_SLOTS.includes(btn.tokenSlot)
+              ? btn.tokenSlot
+              : "token",
+            isNumeric: Boolean(btn.isNumeric),
+            sampleValue: String(btn.sampleValue || "").trim(),
+          }))
+          .filter((btn) => btn.label.length > 0 && btn.variableKey.length > 0)
+      : [];
+
+    const payload = {
+      key: cleanKey,
+      title: cleanTitle,
+      description: String(input.description || "").trim() || null,
+      buttons: sanitizedButtons as never,
+      isActive: Boolean(input.isActive),
+      sortOrder: Number.isFinite(Number(input.sortOrder))
+        ? Number(input.sortOrder)
+        : 0,
+    };
+
+    if (input.id && !input.id.startsWith("default-cat-")) {
+      await prisma.smsMessageCategory.update({
+        where: { id: input.id },
+        data: payload,
+      });
+    } else {
+      await prisma.smsMessageCategory.upsert({
+        where: { key: cleanKey },
+        update: payload,
+        create: payload,
+      });
+    }
+
+    revalidatePath("/admin-dashboard/sms/categories");
+    revalidatePath("/admin-dashboard/sms/templates");
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "[خطای سیستم] خطا در ذخیره دسته‌بندی پیام.",
+    };
+  }
+}
+
+export async function deleteSmsCategoryAction(id: string) {
+  try {
+    await requireSuperAdmin();
+
+    if (!id.startsWith("default-cat-")) {
+      await prisma.smsMessageCategory.deleteMany({ where: { id } });
+    }
+
+    revalidatePath("/admin-dashboard/sms/categories");
+    revalidatePath("/admin-dashboard/sms/templates");
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "[خطای سیستم] خطا در حذف دسته‌بندی پیام.",
+    };
+  }
+}

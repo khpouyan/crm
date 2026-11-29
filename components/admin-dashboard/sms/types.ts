@@ -16,6 +16,25 @@ export interface SiteSmsVariable {
   sampleValue: string;
 }
 
+export interface CategoryVariableButton {
+  id: string;
+  label: string;
+  variableKey: string;
+  tokenSlot: KavenegarTokenSlot;
+  isNumeric: boolean;
+  sampleValue: string;
+}
+
+export interface SmsMessageCategoryItem {
+  id: string;
+  key: string;
+  title: string;
+  description?: string | null;
+  buttons: CategoryVariableButton[];
+  isActive: boolean;
+  sortOrder: number;
+}
+
 export interface AdminSmsTemplateItem {
   id: string;
   key: string;
@@ -121,6 +140,20 @@ export const SITE_SMS_VARIABLES: SiteSmsVariable[] = [
     sampleValue: "16:05",
   },
   {
+    key: "newAppointmentDate",
+    label: "تاریخ نوبت جدید",
+    group: "مرکز و نوبت",
+    isNumeric: false,
+    sampleValue: "1405/08/05",
+  },
+  {
+    key: "newAppointmentTime",
+    label: "ساعت نوبت جدید",
+    group: "مرکز و نوبت",
+    isNumeric: false,
+    sampleValue: "18:30",
+  },
+  {
     key: "serviceTitle",
     label: "سرویس یا زیرسرویس در بخش خاص",
     group: "مرکز و نوبت",
@@ -142,6 +175,20 @@ export const SITE_SMS_VARIABLES: SiteSmsVariable[] = [
     sampleValue: "09186975090",
   },
   {
+    key: "discountCode",
+    label: "کد تخفیف",
+    group: "مالی و سیستم",
+    isNumeric: false,
+    sampleValue: "BIRTH20",
+  },
+  {
+    key: "surveyLink",
+    label: "لینک نظرسنجی",
+    group: "مالی و سیستم",
+    isNumeric: false,
+    sampleValue: "https://clinito.ir/s/abc",
+  },
+  {
     key: "otpCode",
     label: "کد OTP",
     group: "مالی و سیستم",
@@ -154,6 +201,169 @@ export const SITE_SMS_VARIABLES: SiteSmsVariable[] = [
     group: "مالی و سیستم",
     isNumeric: true,
     sampleValue: "1500000",
+  },
+];
+
+export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
+  {
+    id: "default-cat-appointment",
+    key: "APPOINTMENT",
+    title: "نوبت‌دهی و یادآوری",
+    description: "اطلاعات کلی، سرویس و زیرسرویس‌ها، تاریخ و ساعت نوبت",
+    isActive: true,
+    sortOrder: 1,
+    buttons: [
+      {
+        id: "btn-app-client",
+        label: "نام مراجع",
+        variableKey: "clientName",
+        tokenSlot: "token",
+        isNumeric: false,
+        sampleValue: "پویان خیراندیش",
+      },
+      {
+        id: "btn-app-clinic",
+        label: "نام کلینیک",
+        variableKey: "clinicName",
+        tokenSlot: "token2",
+        isNumeric: false,
+        sampleValue: "کلینیک آراما",
+      },
+      {
+        id: "btn-app-date",
+        label: "تاریخ نوبت",
+        variableKey: "appointmentDate",
+        tokenSlot: "token3",
+        isNumeric: false,
+        sampleValue: "1405/08/02",
+      },
+      {
+        id: "btn-app-time",
+        label: "ساعت نوبت",
+        variableKey: "appointmentTime",
+        tokenSlot: "token10",
+        isNumeric: false,
+        sampleValue: "16:05",
+      },
+      {
+        id: "btn-app-service",
+        label: "سرویس و زیرسرویس",
+        variableKey: "serviceTitle",
+        tokenSlot: "token20",
+        isNumeric: false,
+        sampleValue: "لیزر موهای زائد",
+      },
+    ],
+  },
+  {
+    id: "default-cat-reschedule",
+    key: "APPOINTMENT_RESCHEDULE",
+    title: "جابه‌جایی / ویرایش نوبت",
+    description: "دکمه‌های اختصاصی تاریخ و ساعت نوبت جدید همراه با اطلاعات مرکز و مراجع",
+    isActive: true,
+    sortOrder: 2,
+    buttons: [
+      {
+        id: "btn-resch-client",
+        label: "نام مراجع",
+        variableKey: "clientName",
+        tokenSlot: "token",
+        isNumeric: false,
+        sampleValue: "پویان خیراندیش",
+      },
+      {
+        id: "btn-resch-clinic",
+        label: "نام کلینیک",
+        variableKey: "clinicName",
+        tokenSlot: "token2",
+        isNumeric: false,
+        sampleValue: "کلینیک آراما",
+      },
+      {
+        id: "btn-resch-new-date",
+        label: "تاریخ نوبت جدید",
+        variableKey: "newAppointmentDate",
+        tokenSlot: "token3",
+        isNumeric: false,
+        sampleValue: "1405/08/05",
+      },
+      {
+        id: "btn-resch-new-time",
+        label: "ساعت نوبت جدید",
+        variableKey: "newAppointmentTime",
+        tokenSlot: "token10",
+        isNumeric: false,
+        sampleValue: "18:30",
+      },
+    ],
+  },
+  {
+    id: "default-cat-birthday",
+    key: "BIRTHDAY",
+    title: "تبریک تولد",
+    description: "پیام تولد همراه با دکمه اختصاصی کد تخفیف",
+    isActive: true,
+    sortOrder: 3,
+    buttons: [
+      {
+        id: "btn-bday-client",
+        label: "نام مراجع",
+        variableKey: "clientName",
+        tokenSlot: "token",
+        isNumeric: false,
+        sampleValue: "پویان خیراندیش",
+      },
+      {
+        id: "btn-bday-clinic",
+        label: "نام کلینیک",
+        variableKey: "clinicName",
+        tokenSlot: "token2",
+        isNumeric: false,
+        sampleValue: "کلینیک آراما",
+      },
+      {
+        id: "btn-bday-discount",
+        label: "کد تخفیف",
+        variableKey: "discountCode",
+        tokenSlot: "token3",
+        isNumeric: false,
+        sampleValue: "BIRTH20",
+      },
+    ],
+  },
+  {
+    id: "default-cat-survey",
+    key: "SURVEY",
+    title: "نظرسنجی پس از مراجعه",
+    description: "دکمه اختصاصی لینک نظرسنجی همراه با اطلاعات کلینیک و مراجع",
+    isActive: true,
+    sortOrder: 4,
+    buttons: [
+      {
+        id: "btn-srv-client",
+        label: "نام مراجع",
+        variableKey: "clientName",
+        tokenSlot: "token",
+        isNumeric: false,
+        sampleValue: "پویان خیراندیش",
+      },
+      {
+        id: "btn-srv-clinic",
+        label: "نام کلینیک",
+        variableKey: "clinicName",
+        tokenSlot: "token2",
+        isNumeric: false,
+        sampleValue: "کلینیک آراما",
+      },
+      {
+        id: "btn-srv-link",
+        label: "لینک نظرسنجی",
+        variableKey: "surveyLink",
+        tokenSlot: "token3",
+        isNumeric: false,
+        sampleValue: "https://clinito.ir/s/abc",
+      },
+    ],
   },
 ];
 

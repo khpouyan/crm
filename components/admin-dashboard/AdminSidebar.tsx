@@ -82,6 +82,7 @@ export const adminSidebarData = {
       items: [
         { title: "موجودی و حساب", href: "/admin-dashboard/sms" },
         { title: "مدیریت الگوها", href: "/admin-dashboard/sms/templates" },
+        { title: "دسته‌بندی و دکمه‌ها", href: "/admin-dashboard/sms/categories" },
       ],
     },
     {

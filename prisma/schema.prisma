@@ -1015,6 +1015,18 @@ model AdminSmsSetting {
   updatedAt              DateTime @default(now()) @updatedAt
 }
 
+model SmsMessageCategory {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  title       String
+  description String?  @db.Text
+  buttons     Json     @default("[]")
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+}
+
 model PlatformSmsTemplate {
   id                  String                    @id @default(uuid())
   key                 String                    @unique
