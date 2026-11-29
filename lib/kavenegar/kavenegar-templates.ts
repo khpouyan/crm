@@ -68,7 +68,11 @@ function pickNumberField(
   for (const k of keys) {
     const val = obj[k];
     if (typeof val === "number" && Number.isFinite(val)) return val;
-    if (typeof val === "string" && val.trim() !== "" && !Number.isNaN(Number(val))) {
+    if (
+      typeof val === "string" &&
+      val.trim() !== "" &&
+      !Number.isNaN(Number(val))
+    ) {
       return Number(val);
     }
   }
@@ -235,9 +239,9 @@ export async function listKavenegarTemplates(page = 1): Promise<{
     );
   }
 
-  const rawList = Array.isArray(data.entries) ? data.entries : [];
+  const rawList: unknown[] = Array.isArray(data.entries) ? data.entries : [];
   const entries = rawList
-    .map(mapRawToTemplateDto)
+    .map((item: unknown) => mapRawToTemplateDto(item))
     .filter((item): item is KavenegarRemoteTemplateDto => Boolean(item));
 
   return { entries };
