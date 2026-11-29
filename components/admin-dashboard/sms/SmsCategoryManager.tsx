@@ -2,6 +2,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   FolderPlus,
@@ -10,6 +11,8 @@ import {
   Save,
   RotateCcw,
   Sparkles,
+  ArrowUpLeft,
+  Link2,
 } from "lucide-react";
 import { toastManager } from "@/components/ui/toast";
 import {
@@ -25,11 +28,13 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { FieldGroup } from "@/components/ui/field";
 import {
+  assignTemplateToCategoryAction,
   deleteSmsCategoryAction,
   upsertSmsCategoryAction,
 } from "@/app/admin-dashboard/(dashboard)/sms/categories/actions";
 import {
   SITE_SMS_VARIABLES,
+  type AdminSmsTemplateItem,
   type CategoryVariableButton,
   type KavenegarTokenSlot,
   type SmsMessageCategoryItem,
@@ -37,6 +42,7 @@ import {
 
 interface SmsCategoryManagerProps {
   initialCategories: SmsMessageCategoryItem[];
+  templates?: AdminSmsTemplateItem[];
 }
 
 const TOKEN_SLOTS: KavenegarTokenSlot[] = [
@@ -49,6 +55,7 @@ const TOKEN_SLOTS: KavenegarTokenSlot[] = [
 
 export function SmsCategoryManager({
   initialCategories,
+  templates = [],
 }: SmsCategoryManagerProps) {
   const router = useRouter();
   const [dismissedDefaultIds, setDismissedDefaultIds] = React.useState<
@@ -82,8 +89,15 @@ export function SmsCategoryManager({
 
   const [newBtnLabel, setNewBtnLabel] = React.useState("");
   const [newBtnVarKey, setNewBtnVarKey] = React.useState("appointmentDate");
-  const [newBtnSlot, setNewBtnSlot] = React.useState<KavenegarTokenSlot>("token3");
+  const [newBtnSlot, setNewBtnSlot] =
+    React.useState<KavenegarTokenSlot>("token3");
   const [newBtnNumeric, setNewBtnNumeric] = React.useState(false);
+
+  const [selectedTemplateId, setSelectedTemplateId] = React.useState("");
+  const [targetCategoryKey, setTargetCategoryKey] = React.useState(
+    initialCategories[0]?.key || "APPOINTMENT"
+  );
+  const [isLinking, setIsLinking] = React.useState(false);
 
   const [isSaving, setIsSaving] = React.useState(false);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
@@ -93,6 +107,12 @@ export function SmsCategoryManager({
       initialCategories.filter((cat) => !dismissedDefaultIds.includes(cat.id)),
     [initialCategories, dismissedDefaultIds]
   );
+
+  React.useEffect(() => {
+    if (visibleCategories.length > 0 && !targetCategoryKey) {
+      setTargetCategoryKey(visibleCategories[0].key);
+    }
+  }, [visibleCategories, targetCategoryKey]);
 
   function resetForm() {
     setEditingCategory(null);
@@ -240,16 +260,107 @@ export function SmsCategoryManager({
     }
   }
 
+  async function handleAssignTemplate(e: React.FormEvent) {
+    e.preventDefault();
+    const tpl = templates.find(
+      (t) => t.id === selectedTemplateId || t.templateName === selectedTemplateId
+    );
+    if (!tpl || !targetCategoryKey) return;
+
+    setIsLinking(true);
+    try {
+      const res = await assignTemplateToCategoryAction({
+        templateId: tpl.id.startsWith("default-tpl-") ? null : tpl.id,
+        templateName: tpl.templateName,
+        kavenegarTemplateId: tpl.kavenegarTemplateId,
+        patternText: tpl.patternText,
+        sendMethod: tpl.sendMethod,
+        categoryKey: targetCategoryKey,
+      });
+
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در اتصال الگو",
+          description: res.error || "اتصال انجام نشد.",
+        });
+        return;
+      }
+
+      toastManager.add({
+        type: "success",
+        title: "الگو به دسته‌بندی متصل شد",
+        description: `الگوی «${tpl.title}» در دسته‌بندی انتخاب‌شده قرار گرفت.`,
+      });
+      setSelectedTemplateId("");
+      router.refresh();
+    } finally {
+      setIsLinking(false);
+    }
+  }
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto w-full" dir="rtl">
       <div>
         <h1 className="text-xl font-bold tracking-tight">
-          دسته‌بندی پیام‌ها و دکمه‌های متغیر اختصاصی
+          دسته‌بندی پیام‌ها، الگوها و دکمه‌های متغیر اختصاصی
         </h1>
         <p className="text-xs text-muted-foreground mt-1">
-          برای هر دسته‌بندی (مثل نوبت‌دهی، جابه‌جایی نوبت، تولد یا نظرسنجی) دکمه‌های درج متغیر اختصاصی همان بخش را تعریف کنید
+          برای هر دسته‌بندی دکمه‌های متغیر اختصاصی تعریف کنید، الگوهای کاوه‌نگار را به دسته‌ها متصل کنید و وارد صفحه اختصاصی هر دسته شوید
         </p>
       </div>
+
+      {templates.length > 0 && (
+        <Card className="border-border/60 shadow-xs">
+          <CardHeader className="pb-3 border-b border-border/40">
+            <CardTitle className="text-base font-semibold flex items-center gap-2">
+              <Link2 className="size-4 text-primary" />
+              اتصال الگوی موجود / دریافت‌شده از کاوه‌نگار به دسته‌بندی
+            </CardTitle>
+            <CardDescription className="text-xs">
+              هر الگو را به یک دسته‌بندی وصل کنید تا در مسیر اختصاصی همان دسته برای ادمین و کلینیک قابل استفاده باشد
+            </CardDescription>
+          </CardHeader>
+          <form onSubmit={handleAssignTemplate}>
+            <CardContent className="pt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <select
+                value={selectedTemplateId}
+                onChange={(e) => setSelectedTemplateId(e.target.value)}
+                className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
+              >
+                <option value="">انتخاب الگو...</option>
+                {templates.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {tpl.title} ({tpl.templateName})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={targetCategoryKey}
+                onChange={(e) => setTargetCategoryKey(e.target.value)}
+                className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
+              >
+                {visibleCategories.map((cat) => (
+                  <option key={cat.key} value={cat.key}>
+                    {cat.title} ({cat.key})
+                  </option>
+                ))}
+              </select>
+
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isLinking || !selectedTemplateId}
+                className="h-9 text-xs gap-1.5"
+              >
+                <Link2 className="size-3.5" />
+                {isLinking ? "در حال اتصال..." : "اتصال الگو به دسته"}
+              </Button>
+            </CardContent>
+          </form>
+        </Card>
+      )}
 
       <Card className="border-border/60 shadow-xs">
         <CardHeader className="pb-3 border-b border-border/40 flex flex-row items-center justify-between gap-2">
@@ -444,70 +555,93 @@ export function SmsCategoryManager({
       </Card>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {visibleCategories.map((cat) => (
-          <Card key={cat.id} className="border-border/60 shadow-xs">
-            <CardHeader className="pb-2 flex flex-row items-start justify-between gap-2">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <CardTitle className="text-sm font-bold">{cat.title}</CardTitle>
-                  <Badge variant="outline" className="font-mono text-[10px]">
-                    {cat.key}
-                  </Badge>
-                  <Badge
-                    variant={cat.isActive ? "default" : "secondary"}
-                    className="text-[10px]"
-                  >
-                    {cat.isActive ? "فعال" : "غیرفعال"}
-                  </Badge>
+        {visibleCategories.map((cat) => {
+          const catTemplatesCount = templates.filter(
+            (t) => t.eventCategory === cat.key
+          ).length;
+
+          return (
+            <Card key={cat.id} className="border-border/60 shadow-xs">
+              <CardHeader className="pb-2 flex flex-row items-start justify-between gap-2">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle className="text-sm font-bold">
+                      {cat.title}
+                    </CardTitle>
+                    <Badge variant="outline" className="font-mono text-[10px]">
+                      {cat.key}
+                    </Badge>
+                    <Badge variant="secondary" className="text-[10px] tabular-nums">
+                      {catTemplatesCount.toLocaleString("fa-IR")} الگو
+                    </Badge>
+                  </div>
+                  {cat.description && (
+                    <CardDescription className="text-xs">
+                      {cat.description}
+                    </CardDescription>
+                  )}
                 </div>
-                {cat.description && (
-                  <CardDescription className="text-xs">
-                    {cat.description}
-                  </CardDescription>
-                )}
-              </div>
 
-              <div className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 text-xs"
-                  onClick={() => startEdit(cat)}
-                >
-                  ویرایش
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 text-xs text-destructive hover:text-destructive"
-                  disabled={deletingId === cat.id}
-                  onClick={() => handleDeleteCategory(cat.id)}
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              </div>
-            </CardHeader>
-
-            <CardContent className="pt-2">
-              <div className="flex flex-wrap gap-1.5">
-                {cat.buttons.map((btn) => (
-                  <Badge
-                    key={btn.id}
+                <div className="flex items-center gap-1">
+                  <Button
+                    render={
+                      <Link
+                        href={`/admin-dashboard/sms/categories/${encodeURIComponent(
+                          cat.key
+                        )}`}
+                      />
+                    }
+                    nativeButton={false}
+                    size="sm"
                     variant="secondary"
-                    className="text-[11px] font-normal gap-1"
+                    className="h-7 text-xs gap-1"
                   >
-                    <span>+ {btn.label}</span>
-                    <span className="font-mono text-[10px] opacity-75">
-                      {btn.isNumeric ? `$${btn.tokenSlot}` : `%${btn.tokenSlot}`}
-                    </span>
-                  </Badge>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+                    <span>الگوها</span>
+                    <ArrowUpLeft className="size-3" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs"
+                    onClick={() => startEdit(cat)}
+                  >
+                    ویرایش
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 text-xs text-destructive hover:text-destructive"
+                    disabled={deletingId === cat.id}
+                    onClick={() => handleDeleteCategory(cat.id)}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
+              </CardHeader>
+
+              <CardContent className="pt-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {cat.buttons.map((btn) => (
+                    <Badge
+                      key={btn.id}
+                      variant="secondary"
+                      className="text-[11px] font-normal gap-1"
+                    >
+                      <span>+ {btn.label}</span>
+                      <span className="font-mono text-[10px] opacity-75">
+                        {btn.isNumeric
+                          ? `$${btn.tokenSlot}`
+                          : `%${btn.tokenSlot}`}
+                      </span>
+                    </Badge>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
       </div>
     </div>
   );

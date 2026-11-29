@@ -2,17 +2,27 @@
 "use client";
 
 import * as React from "react";
-import { Send, Save, RotateCcw, Hash } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
+import { Send, Save, RotateCcw, Hash, Sparkles } from "lucide-react";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardFooter,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
+  DEFAULT_SMS_CATEGORIES,
   SITE_SMS_VARIABLES,
   calculatePersianSmsBreakdown,
   formatTokenPlaceholder,
   type AdminSmsTemplateItem,
+  type CategoryVariableButton,
   type KavenegarTokenSlot,
+  type SmsMessageCategoryItem,
 } from "./types";
 
 export interface TemplateFormValues {
@@ -41,7 +51,12 @@ export interface TemplateFormValues {
 interface TemplateFormCardProps {
   initialTemplate: AdminSmsTemplateItem | null;
   clinicOptions: { id: string; name: string }[];
-  onSubmitForm: (values: TemplateFormValues, sendToKavenegar: boolean) => Promise<void>;
+  categories?: SmsMessageCategoryItem[];
+  lockedCategoryKey?: string;
+  onSubmitForm: (
+    values: TemplateFormValues,
+    sendToKavenegar: boolean
+  ) => Promise<void>;
   onReset: () => void;
   isSubmitting: boolean;
 }
@@ -57,14 +72,24 @@ const TOKEN_SLOTS: KavenegarTokenSlot[] = [
 export function TemplateFormCard({
   initialTemplate,
   clinicOptions,
+  categories = DEFAULT_SMS_CATEGORIES,
+  lockedCategoryKey,
   onSubmitForm,
   onReset,
   isSubmitting,
 }: TemplateFormCardProps) {
+  const defaultCategory =
+    lockedCategoryKey ||
+    initialTemplate?.eventCategory ||
+    categories[0]?.key ||
+    "APPOINTMENT";
+
   const [title, setTitle] = React.useState(initialTemplate?.title || "");
   const [templateName, setTemplateName] = React.useState(
     initialTemplate?.templateName || ""
   );
+  const [eventCategory, setEventCategory] =
+    React.useState(defaultCategory);
   const [clinicIdPrefix, setClinicIdPrefix] = React.useState(
     initialTemplate?.clinicIdPrefix || ""
   );
@@ -105,6 +130,12 @@ export function TemplateFormCard({
   React.useEffect(() => {
     setTitle(initialTemplate?.title || "");
     setTemplateName(initialTemplate?.templateName || "");
+    setEventCategory(
+      lockedCategoryKey ||
+        initialTemplate?.eventCategory ||
+        categories[0]?.key ||
+        "APPOINTMENT"
+    );
     setClinicIdPrefix(initialTemplate?.clinicIdPrefix || "");
     setSourceType(initialTemplate?.sourceType ?? 0);
     setSendMethod(initialTemplate?.sendMethod ?? 1);
@@ -119,7 +150,12 @@ export function TemplateFormCard({
         "%token عزیز نوبت شما در کلینک %token2 در تاریخ %token3 درساعت %token10 ثبت شد شماره تماس: %token20"
     );
     setTokenMapping(initialTemplate?.tokenMapping || {});
-  }, [initialTemplate]);
+  }, [initialTemplate, lockedCategoryKey, categories]);
+
+  const activeCategory = React.useMemo(
+    () => categories.find((c) => c.key === eventCategory) || categories[0],
+    [categories, eventCategory]
+  );
 
   const metrics = React.useMemo(
     () => calculatePersianSmsBreakdown(patternText),
@@ -130,11 +166,27 @@ export function TemplateFormCard({
     const cleanPrefix = (clinicIdPrefix || "").replace(/[^a-zA-Z0-9]/g, "");
     const cleanName = (templateName || "").replace(/[^a-zA-Z0-9]/g, "");
     if (!cleanName) return "";
-    if (cleanPrefix && !cleanName.toLowerCase().startsWith(cleanPrefix.toLowerCase())) {
+    if (
+      cleanPrefix &&
+      !cleanName.toLowerCase().startsWith(cleanPrefix.toLowerCase())
+    ) {
       return `${cleanPrefix}${cleanName}`;
     }
     return cleanName;
   }, [clinicIdPrefix, templateName]);
+
+  function handleInsertCategoryButton(btn: CategoryVariableButton) {
+    const placeholder =
+      sendMethod === 1
+        ? `%${btn.tokenSlot}`
+        : `${btn.isNumeric ? "$" : "%"}` + btn.tokenSlot;
+
+    setTokenMapping((prev) => ({
+      ...prev,
+      [btn.tokenSlot]: btn.variableKey,
+    }));
+    setPatternText((prev) => (prev ? `${prev} ${placeholder}` : placeholder));
+  }
 
   function buildPayload(): TemplateFormValues {
     return {
@@ -149,7 +201,7 @@ export function TemplateFormCard({
       templateName: previewFinalName,
       kavenegarTemplateId: initialTemplate?.kavenegarTemplateId || null,
       clinicIdPrefix: clinicIdPrefix || null,
-      eventCategory: initialTemplate?.eventCategory || "APPOINTMENT",
+      eventCategory: lockedCategoryKey || eventCategory || "APPOINTMENT",
       sourceType,
       sendMethod,
       fallBackMethod,
@@ -174,14 +226,24 @@ export function TemplateFormCard({
       <CardHeader className="pb-3 border-b border-border/40 flex flex-row items-center justify-between gap-2">
         <div>
           <CardTitle className="text-base font-semibold">
-            {initialTemplate ? "ویرایش الگو" : "ساخت الگوی جدید و ارسال به کاوه‌نگار"}
+            {initialTemplate
+              ? "ویرایش الگو"
+              : activeCategory
+              ? `ساخت الگو در دسته‌بندی «${activeCategory.title}»`
+              : "ساخت الگوی جدید و ارسال به کاوه‌نگار"}
           </CardTitle>
           <CardDescription className="text-xs">
             تایید نهایی الگو توسط کاوه‌نگار انجام می‌شود؛ نام الگو انگلیسی و بدون فاصله یا _ است
           </CardDescription>
         </div>
         {initialTemplate && (
-          <Button type="button" variant="ghost" size="sm" onClick={onReset} className="text-xs gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onReset}
+            className="text-xs gap-1"
+          >
             <RotateCcw className="size-3.5" />
             الگوی جدید
           </Button>
@@ -189,7 +251,7 @@ export function TemplateFormCard({
       </CardHeader>
 
       <CardContent className="space-y-4 pt-4">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="space-y-1.5">
             <label className="text-xs font-medium">عنوان فارسی الگو *</label>
             <Input
@@ -198,6 +260,22 @@ export function TemplateFormCard({
               placeholder="مثلاً: ثبت نوبت"
               className="text-xs"
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium">دسته‌بندی الگو *</label>
+            <select
+              disabled={Boolean(lockedCategoryKey)}
+              value={eventCategory}
+              onChange={(e) => setEventCategory(e.target.value)}
+              className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs disabled:opacity-70"
+            >
+              {categories.map((cat) => (
+                <option key={cat.key} value={cat.key}>
+                  {cat.title} ({cat.key})
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="space-y-1.5">
@@ -217,7 +295,9 @@ export function TemplateFormCard({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium">نام انگلیسی الگو (بدون فاصله و _) *</label>
+            <label className="text-xs font-medium">
+              نام انگلیسی الگو (بدون فاصله و _) *
+            </label>
             <Input
               dir="ltr"
               value={templateName}
@@ -228,7 +308,10 @@ export function TemplateFormCard({
               className="text-xs font-mono"
             />
             {previewFinalName && (
-              <p className="text-[11px] font-mono text-muted-foreground" dir="ltr">
+              <p
+                className="text-[11px] font-mono text-muted-foreground"
+                dir="ltr"
+              >
                 name: {previewFinalName}
               </p>
             )}
@@ -311,6 +394,34 @@ export function TemplateFormCard({
             />
           </div>
         </div>
+
+        {activeCategory && activeCategory.buttons.length > 0 && (
+          <div className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-2">
+            <div className="text-xs font-semibold flex items-center gap-1.5">
+              <Sparkles className="size-3.5 text-primary" />
+              دکمه‌های درج متغیر اختصاصی دسته‌بندی «{activeCategory.title}»
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {activeCategory.buttons.map((btn) => (
+                <Button
+                  key={btn.id}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleInsertCategoryButton(btn)}
+                  className="h-7 text-xs gap-1 rounded-full bg-background"
+                >
+                  <span>+ {btn.label}</span>
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    {sendMethod === 1
+                      ? `%${btn.tokenSlot}`
+                      : `${btn.isNumeric ? "$" : "%"}` + btn.tokenSlot}
+                  </span>
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-2.5">
           <div className="text-xs font-semibold">
@@ -427,7 +538,9 @@ export function TemplateFormCard({
           className="gap-1.5 text-xs"
         >
           <Send className="size-3.5" />
-          {isSubmitting ? "در حال ارسال به کاوه‌نگار..." : "ذخیره و ارسال به کاوه‌نگار"}
+          {isSubmitting
+            ? "در حال ارسال به کاوه‌نگار..."
+            : "ذخیره و ارسال به کاوه‌نگار"}
         </Button>
       </CardFooter>
     </Card>

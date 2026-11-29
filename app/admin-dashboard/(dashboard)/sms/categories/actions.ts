@@ -111,6 +111,7 @@ export async function upsertSmsCategoryAction(input: {
     }
 
     revalidatePath("/admin-dashboard/sms/categories");
+    revalidatePath(`/admin-dashboard/sms/categories/${cleanKey}`);
     revalidatePath("/admin-dashboard/sms/templates");
     return { success: true };
   } catch (err: unknown) {
@@ -142,6 +143,77 @@ export async function deleteSmsCategoryAction(id: string) {
         err instanceof Error
           ? err.message
           : "[خطای سیستم] خطا در حذف دسته‌بندی پیام.",
+    };
+  }
+}
+
+export async function assignTemplateToCategoryAction(input: {
+  templateId?: string | null;
+  templateName: string;
+  kavenegarTemplateId?: string | null;
+  patternText?: string | null;
+  sendMethod?: 1 | 2;
+  categoryKey: string;
+}) {
+  try {
+    await requireSuperAdmin();
+
+    const cleanCategoryKey = String(input.categoryKey || "").trim();
+    const cleanTemplateName = String(input.templateName || "").trim();
+    if (!cleanCategoryKey || !cleanTemplateName) {
+      return {
+        success: false,
+        error: "[خطای سیستم] انتخاب دسته‌بندی و نام الگو الزامی است.",
+      };
+    }
+
+    const existing = input.templateId
+      ? await prisma.platformSmsTemplate.findUnique({
+          where: { id: input.templateId },
+        })
+      : await prisma.platformSmsTemplate.findFirst({
+          where: { templateName: cleanTemplateName },
+        });
+
+    if (existing) {
+      await prisma.platformSmsTemplate.update({
+        where: { id: existing.id },
+        data: {
+          eventCategory: cleanCategoryKey,
+          kavenegarTemplateId:
+            input.kavenegarTemplateId ?? existing.kavenegarTemplateId,
+        },
+      });
+    } else {
+      const safeKey = `kv_${cleanTemplateName
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "")}_${Date.now().toString().slice(-4)}`;
+      await prisma.platformSmsTemplate.create({
+        data: {
+          key: safeKey,
+          title: cleanTemplateName,
+          templateName: cleanTemplateName,
+          kavenegarTemplateId: input.kavenegarTemplateId || null,
+          eventCategory: cleanCategoryKey,
+          sendMethod: input.sendMethod === 2 ? 2 : 1,
+          approvalStatus: "Approved",
+          patternText: (input.patternText || "%token").trim(),
+          isActive: true,
+        },
+      });
+    }
+
+    revalidatePath("/admin-dashboard/sms/categories");
+    revalidatePath(`/admin-dashboard/sms/categories/${cleanCategoryKey}`);
+    revalidatePath("/admin-dashboard/sms/templates");
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "[خطای سیستم] خطا در اتصال الگو به دسته‌بندی.",
     };
   }
 }

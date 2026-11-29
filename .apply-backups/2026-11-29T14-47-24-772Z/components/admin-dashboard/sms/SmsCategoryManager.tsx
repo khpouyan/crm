@@ -1,0 +1,514 @@
+// components/admin-dashboard/sms/SmsCategoryManager.tsx
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import {
+  FolderPlus,
+  Plus,
+  Trash2,
+  Save,
+  RotateCcw,
+  Sparkles,
+} from "lucide-react";
+import { toastManager } from "@/components/ui/toast";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardFooter,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { FieldGroup } from "@/components/ui/field";
+import {
+  deleteSmsCategoryAction,
+  upsertSmsCategoryAction,
+} from "@/app/admin-dashboard/(dashboard)/sms/categories/actions";
+import {
+  SITE_SMS_VARIABLES,
+  type CategoryVariableButton,
+  type KavenegarTokenSlot,
+  type SmsMessageCategoryItem,
+} from "./types";
+
+interface SmsCategoryManagerProps {
+  initialCategories: SmsMessageCategoryItem[];
+}
+
+const TOKEN_SLOTS: KavenegarTokenSlot[] = [
+  "token",
+  "token2",
+  "token3",
+  "token10",
+  "token20",
+];
+
+export function SmsCategoryManager({
+  initialCategories,
+}: SmsCategoryManagerProps) {
+  const router = useRouter();
+  const [dismissedDefaultIds, setDismissedDefaultIds] = React.useState<
+    string[]
+  >([]);
+  const [editingCategory, setEditingCategory] =
+    React.useState<SmsMessageCategoryItem | null>(null);
+
+  const [title, setTitle] = React.useState("");
+  const [key, setKey] = React.useState("");
+  const [description, setDescription] = React.useState("");
+  const [isActive, setIsActive] = React.useState(true);
+  const [buttons, setButtons] = React.useState<CategoryVariableButton[]>([
+    {
+      id: "btn-1",
+      label: "نام مراجع",
+      variableKey: "clientName",
+      tokenSlot: "token",
+      isNumeric: false,
+      sampleValue: "پویان خیراندیش",
+    },
+    {
+      id: "btn-2",
+      label: "نام کلینیک",
+      variableKey: "clinicName",
+      tokenSlot: "token2",
+      isNumeric: false,
+      sampleValue: "کلینیک آراما",
+    },
+  ]);
+
+  const [newBtnLabel, setNewBtnLabel] = React.useState("");
+  const [newBtnVarKey, setNewBtnVarKey] = React.useState("appointmentDate");
+  const [newBtnSlot, setNewBtnSlot] = React.useState<KavenegarTokenSlot>("token3");
+  const [newBtnNumeric, setNewBtnNumeric] = React.useState(false);
+
+  const [isSaving, setIsSaving] = React.useState(false);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
+
+  const visibleCategories = React.useMemo(
+    () =>
+      initialCategories.filter((cat) => !dismissedDefaultIds.includes(cat.id)),
+    [initialCategories, dismissedDefaultIds]
+  );
+
+  function resetForm() {
+    setEditingCategory(null);
+    setTitle("");
+    setKey("");
+    setDescription("");
+    setIsActive(true);
+    setButtons([
+      {
+        id: `btn-${Date.now()}-1`,
+        label: "نام مراجع",
+        variableKey: "clientName",
+        tokenSlot: "token",
+        isNumeric: false,
+        sampleValue: "پویان خیراندیش",
+      },
+      {
+        id: `btn-${Date.now()}-2`,
+        label: "نام کلینیک",
+        variableKey: "clinicName",
+        tokenSlot: "token2",
+        isNumeric: false,
+        sampleValue: "کلینیک آراما",
+      },
+    ]);
+  }
+
+  function startEdit(cat: SmsMessageCategoryItem) {
+    setEditingCategory(cat);
+    setTitle(cat.title);
+    setKey(cat.key);
+    setDescription(cat.description || "");
+    setIsActive(cat.isActive);
+    setButtons(cat.buttons || []);
+  }
+
+  function handleSelectPresetVariable(varKey: string) {
+    setNewBtnVarKey(varKey);
+    const found = SITE_SMS_VARIABLES.find((v) => v.key === varKey);
+    if (found) {
+      setNewBtnLabel(found.label);
+      setNewBtnNumeric(found.isNumeric);
+    }
+  }
+
+  function handleAddButton() {
+    const cleanLabel = newBtnLabel.trim();
+    if (!cleanLabel || !newBtnVarKey.trim()) return;
+    const foundVar = SITE_SMS_VARIABLES.find((v) => v.key === newBtnVarKey);
+
+    setButtons((prev) => [
+      ...prev,
+      {
+        id: `btn-${Date.now()}-${prev.length + 1}`,
+        label: cleanLabel,
+        variableKey: newBtnVarKey.trim(),
+        tokenSlot: newBtnSlot,
+        isNumeric: newBtnNumeric,
+        sampleValue: foundVar?.sampleValue || "",
+      },
+    ]);
+    setNewBtnLabel("");
+  }
+
+  function handleRemoveButton(btnId: string) {
+    setButtons((prev) => prev.filter((b) => b.id !== btnId));
+  }
+
+  async function handleSaveCategory(e: React.FormEvent) {
+    e.preventDefault();
+    if (!title.trim()) return;
+
+    setIsSaving(true);
+    try {
+      const normalizedKey =
+        key.trim() ||
+        title
+          .trim()
+          .replace(/\s+/g, "_")
+          .replace(/[^A-Za-z0-9_]/g, "")
+          .toUpperCase() ||
+        `CAT_${Date.now().toString().slice(-4)}`;
+
+      const res = await upsertSmsCategoryAction({
+        id: editingCategory?.id,
+        key: normalizedKey,
+        title: title.trim(),
+        description: description.trim() || null,
+        buttons,
+        isActive,
+        sortOrder: editingCategory?.sortOrder ?? visibleCategories.length + 1,
+      });
+
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در ذخیره دسته‌بندی",
+          description: res.error || "ذخیره انجام نشد.",
+        });
+        return;
+      }
+
+      toastManager.add({
+        type: "success",
+        title: "دسته‌بندی ذخیره شد",
+        description: `دسته‌بندی «${title.trim()}» و دکمه‌های اختصاصی آن ثبت شد.`,
+      });
+      resetForm();
+      router.refresh();
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleDeleteCategory(id: string) {
+    setDeletingId(id);
+    try {
+      const res = await deleteSmsCategoryAction(id);
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در حذف دسته‌بندی",
+          description: res.error || "حذف انجام نشد.",
+        });
+        return;
+      }
+
+      if (id.startsWith("default-cat-")) {
+        setDismissedDefaultIds((prev) =>
+          prev.includes(id) ? prev : [...prev, id]
+        );
+      }
+
+      toastManager.add({
+        type: "success",
+        title: "دسته‌بندی حذف شد",
+      });
+
+      if (editingCategory?.id === id) {
+        resetForm();
+      }
+      router.refresh();
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6 max-w-6xl mx-auto w-full" dir="rtl">
+      <div>
+        <h1 className="text-xl font-bold tracking-tight">
+          دسته‌بندی پیام‌ها و دکمه‌های متغیر اختصاصی
+        </h1>
+        <p className="text-xs text-muted-foreground mt-1">
+          برای هر دسته‌بندی (مثل نوبت‌دهی، جابه‌جایی نوبت، تولد یا نظرسنجی) دکمه‌های درج متغیر اختصاصی همان بخش را تعریف کنید
+        </p>
+      </div>
+
+      <Card className="border-border/60 shadow-xs">
+        <CardHeader className="pb-3 border-b border-border/40 flex flex-row items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-base font-semibold flex items-center gap-2">
+              <FolderPlus className="size-4 text-primary" />
+              {editingCategory
+                ? `ویرایش دسته‌بندی «${editingCategory.title}»`
+                : "ایجاد دسته‌بندی جدید و تعریف دکمه‌های اختصاصی"}
+            </CardTitle>
+            <CardDescription className="text-xs">
+              هر دکمه به یک متغیر سیستم و اسلات توکن کاوه‌نگار متصل می‌شود تا هنگام ساخت پیام متنی یا صوتی فقط دکمه‌های مرتبط نمایش داده شوند
+            </CardDescription>
+          </div>
+          {editingCategory && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={resetForm}
+              className="text-xs gap-1"
+            >
+              <RotateCcw className="size-3.5" />
+              دسته‌بندی جدید
+            </Button>
+          )}
+        </CardHeader>
+
+        <form onSubmit={handleSaveCategory}>
+          <CardContent className="space-y-5 pt-4">
+            <FieldGroup className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">عنوان دسته‌بندی *</label>
+                <Input
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="مثلاً: جابه‌جایی نوبت"
+                  className="text-xs"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">کلید سیستمی انگلیسی *</label>
+                <Input
+                  dir="ltr"
+                  value={key}
+                  onChange={(e) =>
+                    setKey(e.target.value.replace(/[^A-Za-z0-9_]/g, ""))
+                  }
+                  placeholder="APPOINTMENT_RESCHEDULE"
+                  className="text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">توضیح کوتاه</label>
+                <Input
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="مثلاً: دکمه‌های تاریخ و ساعت نوبت جدید"
+                  className="text-xs"
+                />
+              </div>
+            </FieldGroup>
+
+            <div className="rounded-xl border border-border/60 bg-muted/20 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold flex items-center gap-1.5">
+                  <Sparkles className="size-3.5 text-primary" />
+                  دکمه‌های درج متغیر اختصاصی این دسته‌بندی
+                </span>
+                <Badge variant="outline" className="text-[11px] tabular-nums">
+                  {buttons.length.toLocaleString("fa-IR")} دکمه
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <select
+                  value={newBtnVarKey}
+                  onChange={(e) => handleSelectPresetVariable(e.target.value)}
+                  className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+                >
+                  {SITE_SMS_VARIABLES.map((v) => (
+                    <option key={v.key} value={v.key}>
+                      {v.label} ({v.key})
+                    </option>
+                  ))}
+                </select>
+
+                <Input
+                  value={newBtnLabel}
+                  onChange={(e) => setNewBtnLabel(e.target.value)}
+                  placeholder="عنوان دکمه (مثلاً: نوبت جدید)"
+                  className="text-xs bg-background"
+                />
+
+                <select
+                  value={newBtnSlot}
+                  onChange={(e) =>
+                    setNewBtnSlot(e.target.value as KavenegarTokenSlot)
+                  }
+                  className="h-9 rounded-md border border-input bg-background px-2 text-xs font-mono"
+                >
+                  {TOKEN_SLOTS.map((slot) => (
+                    <option key={slot} value={slot}>
+                      {slot}
+                    </option>
+                  ))}
+                </select>
+
+                <label className="flex items-center gap-2 rounded-md border border-input bg-background px-2.5 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newBtnNumeric}
+                    onChange={(e) => setNewBtnNumeric(e.target.checked)}
+                  />
+                  <span>مقدار عددی ($ در صوت)</span>
+                </label>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={handleAddButton}
+                  className="h-9 text-xs gap-1"
+                >
+                  <Plus className="size-3.5" />
+                  افزودن دکمه
+                </Button>
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                {buttons.length === 0 ? (
+                  <span className="text-xs text-muted-foreground">
+                    هنوز دکمه‌ای برای این دسته تعریف نشده است.
+                  </span>
+                ) : (
+                  buttons.map((btn) => (
+                    <div
+                      key={btn.id}
+                      className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-background px-3 py-1.5 text-xs"
+                    >
+                      <span className="font-medium">+ {btn.label}</span>
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        ({btn.tokenSlot})
+                      </span>
+                      {btn.isNumeric && (
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] px-1.5 py-0"
+                        >
+                          $ عدد
+                        </Badge>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveButton(btn.id)}
+                        className="text-destructive hover:opacity-80"
+                        aria-label={`حذف دکمه ${btn.label}`}
+                      >
+                        <Trash2 className="size-3" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </CardContent>
+
+          <CardFooter className="border-t border-border/40 pt-3 flex items-center justify-between">
+            <label className="flex items-center gap-2 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isActive}
+                onChange={(e) => setIsActive(e.target.checked)}
+              />
+              <span>دسته‌بندی فعال باشد</span>
+            </label>
+
+            <Button
+              type="submit"
+              size="sm"
+              disabled={isSaving}
+              className="gap-1.5 text-xs"
+            >
+              <Save className="size-3.5" />
+              {isSaving ? "در حال ذخیره..." : "ذخیره دسته‌بندی"}
+            </Button>
+          </CardFooter>
+        </form>
+      </Card>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {visibleCategories.map((cat) => (
+          <Card key={cat.id} className="border-border/60 shadow-xs">
+            <CardHeader className="pb-2 flex flex-row items-start justify-between gap-2">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <CardTitle className="text-sm font-bold">{cat.title}</CardTitle>
+                  <Badge variant="outline" className="font-mono text-[10px]">
+                    {cat.key}
+                  </Badge>
+                  <Badge
+                    variant={cat.isActive ? "default" : "secondary"}
+                    className="text-[10px]"
+                  >
+                    {cat.isActive ? "فعال" : "غیرفعال"}
+                  </Badge>
+                </div>
+                {cat.description && (
+                  <CardDescription className="text-xs">
+                    {cat.description}
+                  </CardDescription>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs"
+                  onClick={() => startEdit(cat)}
+                >
+                  ویرایش
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-xs text-destructive hover:text-destructive"
+                  disabled={deletingId === cat.id}
+                  onClick={() => handleDeleteCategory(cat.id)}
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </div>
+            </CardHeader>
+
+            <CardContent className="pt-2">
+              <div className="flex flex-wrap gap-1.5">
+                {cat.buttons.map((btn) => (
+                  <Badge
+                    key={btn.id}
+                    variant="secondary"
+                    className="text-[11px] font-normal gap-1"
+                  >
+                    <span>+ {btn.label}</span>
+                    <span className="font-mono text-[10px] opacity-75">
+                      {btn.isNumeric ? `$${btn.tokenSlot}` : `%${btn.tokenSlot}`}
+                    </span>
+                  </Badge>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </div>
+  );
+}

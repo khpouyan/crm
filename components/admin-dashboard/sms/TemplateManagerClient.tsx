@@ -11,16 +11,28 @@ import {
 } from "@/app/admin-dashboard/(dashboard)/sms/templates/actions";
 import { TemplateFormCard, type TemplateFormValues } from "./TemplateFormCard";
 import { TemplateRemoteListCard } from "./TemplateRemoteListCard";
-import type { AdminSmsTemplateItem } from "./types";
+import {
+  DEFAULT_SMS_CATEGORIES,
+  type AdminSmsTemplateItem,
+  type SmsMessageCategoryItem,
+} from "./types";
 
 interface TemplateManagerClientProps {
   initialTemplates: AdminSmsTemplateItem[];
   clinicOptions: { id: string; name: string }[];
+  categories?: SmsMessageCategoryItem[];
+  lockedCategoryKey?: string;
+  pageTitle?: string;
+  pageDescription?: string;
 }
 
 export function TemplateManagerClient({
   initialTemplates,
   clinicOptions,
+  categories = DEFAULT_SMS_CATEGORIES,
+  lockedCategoryKey,
+  pageTitle = "مدیریت الگوهای اعتبارسنجی و پیام کاوه‌نگار",
+  pageDescription = "ایجاد، ارسال و دریافت لیست الگوها از کاوه‌نگار به همراه وضعیت تایید (Approved / PendingReview / Rejected)",
 }: TemplateManagerClientProps) {
   const router = useRouter();
   const [dismissedDefaultIds, setDismissedDefaultIds] = React.useState<
@@ -46,6 +58,7 @@ export function TemplateManagerClient({
     try {
       const res = await saveAndSendTemplateToKavenegarAction({
         ...values,
+        eventCategory: lockedCategoryKey || values.eventCategory,
         sendToKavenegar,
       });
 
@@ -136,17 +149,15 @@ export function TemplateManagerClient({
   return (
     <div className="space-y-6 max-w-6xl mx-auto w-full" dir="rtl">
       <div>
-        <h1 className="text-xl font-bold tracking-tight">
-          مدیریت الگوهای اعتبارسنجی و پیام کاوه‌نگار
-        </h1>
-        <p className="text-xs text-muted-foreground mt-1">
-          ایجاد، ارسال و دریافت لیست الگوها از کاوه‌نگار به همراه وضعیت تایید (Approved / PendingReview / Rejected)
-        </p>
+        <h1 className="text-xl font-bold tracking-tight">{pageTitle}</h1>
+        <p className="text-xs text-muted-foreground mt-1">{pageDescription}</p>
       </div>
 
       <TemplateFormCard
         initialTemplate={editingTemplate}
         clinicOptions={clinicOptions}
+        categories={categories}
+        lockedCategoryKey={lockedCategoryKey}
         onSubmitForm={handleSubmit}
         onReset={() => setEditingTemplate(null)}
         isSubmitting={isSubmitting}
