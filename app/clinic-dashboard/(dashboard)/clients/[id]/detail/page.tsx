@@ -70,7 +70,7 @@ export default async function ClientDetailReportPage({
       managerName={ctx.fullName || "اپراتور سیستم"}
       client={{
         fileNumber: client.fileNumber,
-        fullName: client.user.fullName || "بدون نام",
+        fullName: client.fullName || client.user.fullName || "بدون نام",
         phone: client.user.phone.startsWith("NO_PHONE_")
           ? "—"
           : client.user.phone,

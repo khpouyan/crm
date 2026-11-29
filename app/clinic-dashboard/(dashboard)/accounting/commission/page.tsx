@@ -57,7 +57,7 @@ export default async function CommissionPage() {
           id: ps.id,
           clientId: ps.clientId,
           performedAtIso: ps.performedAt.toISOString(),
-          clientName: ps.client.user.fullName || "بدون نام",
+          clientName: ps.client.fullName || ps.client.user.fullName || "بدون نام",
           serviceId: ps.subService.service.id,
           serviceTitle: `${ps.subService.service.title} — ${ps.subService.title}`,
           therapistId: ps.therapistId || "NONE",
@@ -65,6 +65,7 @@ export default async function CommissionPage() {
           personName:
             ps.therapist?.user.fullName ||
             ps.referrer?.user.fullName ||
+            ps.referrerClient?.fullName ||
             ps.referrerClient?.user.fullName ||
             "—",
           finalPrice: ps.finalPrice,

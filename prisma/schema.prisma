@@ -400,6 +400,7 @@ model Client {
   id            String   @id @default(uuid())
   userId        String
   clinicId      String
+  fullName      String?
   fileNumber    Int?
   nickname      String?
   walletBalance Int      @default(0)

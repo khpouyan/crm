@@ -43,7 +43,7 @@ export default async function ClaimsPage() {
         invoiceNumber: inv.invoiceNumber,
         createdAtIso: inv.createdAt.toISOString(),
         nextDueDateIso: nextDue ? nextDue.toISOString() : null,
-        clientName: inv.client.user.fullName || "بدون نام",
+        clientName: inv.client.fullName || inv.client.user.fullName || "بدون نام",
         clientPhone: isNoPhone ? "—" : inv.client.user.phone,
         fileNumber: inv.client.fileNumber,
         nationalId: inv.client.user.nationalId || "—",

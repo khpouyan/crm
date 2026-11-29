@@ -111,7 +111,7 @@ export default async function ClientReferralsPage({
                       href={`/clinic-dashboard/clients/${rc.id}`}
                       className="font-medium text-primary hover:underline"
                     >
-                      {rc.user.fullName || "بدون نام"}
+                      {rc.fullName || rc.user.fullName || "بدون نام"}
                     </Link>
                   </TableCell>
                   <TableCell dir="ltr" className="font-mono">

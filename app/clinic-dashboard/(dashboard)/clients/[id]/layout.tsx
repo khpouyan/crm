@@ -48,7 +48,7 @@ export default async function ClientProfileLayout({
       client={{
         id: client.id,
         fileNumber: client.fileNumber,
-        fullName: client.user.fullName || "بدون نام",
+        fullName: client.fullName || client.user.fullName || "بدون نام",
         phone: isNoPhone ? null : client.user.phone,
         nationalId: client.user.nationalId,
         walletBalance: client.walletBalance,

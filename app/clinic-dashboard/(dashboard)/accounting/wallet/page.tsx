@@ -28,7 +28,7 @@ export default async function AccountingWalletPage() {
     id: tx.id,
     clientId: tx.clientId,
     createdAtIso: tx.createdAt.toISOString(),
-    clientName: tx.client.user.fullName || "بدون نام",
+    clientName: tx.client.fullName || tx.client.user.fullName || "بدون نام",
     type: tx.type,
     paymentMethod: tx.paymentMethod || "—",
     amount: tx.amount,

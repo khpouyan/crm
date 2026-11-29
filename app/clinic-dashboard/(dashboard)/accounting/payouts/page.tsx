@@ -75,7 +75,7 @@ export default async function PayoutsPage() {
         therapistId: e.therapistId || "NONE",
         therapistName: e.therapist?.user.fullName || "—",
         clientId: e.clientId,
-        clientName: e.client?.user.fullName || "—",
+        clientName: e.client?.fullName || e.client?.user.fullName || "—",
         paymentMethod: e.paymentMethod || "—",
         descriptionText: e.descriptionText || "—",
         amount: e.amount,
@@ -96,7 +96,7 @@ export default async function PayoutsPage() {
       }))}
       clients={clients.map((c) => ({
         value: c.id,
-        label: c.user.fullName || "بدون نام",
+        label: c.fullName || c.user.fullName || "بدون نام",
       }))}
       descriptions={descriptions.map((d) => ({ id: d.id, title: d.title }))}
     />

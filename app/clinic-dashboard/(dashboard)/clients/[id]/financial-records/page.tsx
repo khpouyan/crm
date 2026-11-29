@@ -70,7 +70,7 @@ export default async function ClientFinancialRecordsPage({
     <ClientFinancialRecordsClient
       client={{
         id: client.id,
-        fullName: client.user.fullName || "مراجعه‌کننده",
+        fullName: client.fullName || client.user.fullName || "مراجعه‌کننده",
         walletBalance: client.walletBalance,
       }}
       totalDebt={totalDebt}

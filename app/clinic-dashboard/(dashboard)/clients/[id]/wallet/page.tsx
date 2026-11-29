@@ -52,7 +52,7 @@ export default async function ClientWalletPage({
     <ClientWalletClient
       client={{
         id: client.id,
-        fullName: client.user.fullName || "مراجعه‌کننده",
+        fullName: client.fullName || client.user.fullName || "مراجعه‌کننده",
         walletBalance: client.walletBalance,
       }}
       stats={{

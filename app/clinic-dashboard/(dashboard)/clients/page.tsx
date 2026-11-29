@@ -143,6 +143,7 @@ export default async function ClientsPage({
     ...(query
       ? {
           OR: [
+            { fullName: { contains: query, mode: "insensitive" as const } },
             {
               user: {
                 fullName: { contains: query, mode: "insensitive" as const },
@@ -233,10 +234,11 @@ export default async function ClientsPage({
     : fileNumberStartFrom;
 
   const evaluatedAll: ClientListItem[] = matchingClientsRows.map((c) => {
+    const displayFullName = c.fullName || c.user.fullName || "بدون نام";
     const isNoPhone = c.user.phone.startsWith("NO_PHONE_");
     const evalResult = evaluateClientCompleteness(
       {
-        fullName: c.user.fullName,
+        fullName: c.fullName || c.user.fullName,
         phone: c.user.phone,
         nationalId: c.user.nationalId,
         gender: c.gender,
@@ -251,7 +253,7 @@ export default async function ClientsPage({
     return {
       id: c.id,
       fileNumber: c.fileNumber,
-      fullName: c.user.fullName || "بدون نام",
+      fullName: displayFullName,
       nickname: c.nickname,
       phone: isNoPhone ? null : c.user.phone,
       nationalId: c.user.nationalId,
@@ -279,7 +281,7 @@ export default async function ClientsPage({
 
   const existingClientsSummary = allClinicClients.map((c) => ({
     id: c.id,
-    fullName: c.user.fullName || "",
+    fullName: c.fullName || c.user.fullName || "",
     nickname: c.nickname,
     fileNumber: c.fileNumber,
     phone: c.user.phone.startsWith("NO_PHONE_") ? null : c.user.phone,
@@ -304,7 +306,7 @@ export default async function ClientsPage({
       }))}
       clientReferrers={allClinicClients.slice(0, 200).map((c) => ({
         id: c.id,
-        label: `${c.user.fullName || "بدون نام"}${
+        label: `${c.fullName || c.user.fullName || "بدون نام"}${
           c.nickname ? ` (${c.nickname})` : ""
         }${c.fileNumber ? ` (پرونده ${c.fileNumber})` : ""}`,
       }))}

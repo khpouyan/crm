@@ -83,13 +83,18 @@ export async function createClientAction(input: CreateClientInput) {
           },
           select: {
             id: true,
+            fullName: true,
             fileNumber: true,
             user: { select: { fullName: true } },
           },
         });
         if (duplicatePhoneClient) {
+          const displayDupName =
+            duplicatePhoneClient.fullName ||
+            duplicatePhoneClient.user.fullName ||
+            "بدون نام";
           throw new Error(
-            `این شماره تماس قبلاً در پرونده «${duplicatePhoneClient.user.fullName || "بدون نام"}»${
+            `این شماره تماس قبلاً در پرونده «${displayDupName}»${
               duplicatePhoneClient.fileNumber
                 ? ` (شماره پرونده ${duplicatePhoneClient.fileNumber})`
                 : ""
@@ -106,13 +111,18 @@ export async function createClientAction(input: CreateClientInput) {
           },
           select: {
             id: true,
+            fullName: true,
             fileNumber: true,
             user: { select: { fullName: true } },
           },
         });
         if (duplicateNationalIdClient) {
+          const displayDupName =
+            duplicateNationalIdClient.fullName ||
+            duplicateNationalIdClient.user.fullName ||
+            "بدون نام";
           throw new Error(
-            `این کد ملی قبلاً در پرونده «${duplicateNationalIdClient.user.fullName || "بدون نام"}»${
+            `این کد ملی قبلاً در پرونده «${displayDupName}»${
               duplicateNationalIdClient.fileNumber
                 ? ` (شماره پرونده ${duplicateNationalIdClient.fileNumber})`
                 : ""
@@ -190,6 +200,7 @@ export async function createClientAction(input: CreateClientInput) {
         data: {
           userId: user.id,
           clinicId: ctx.clinicId,
+          fullName,
           fileNumber: targetFileNumber,
           nickname: cleanNickname,
           gender: input.gender,
@@ -1100,7 +1111,7 @@ export async function updateClientAdditionalInfoAction(
       await tx.user.update({
         where: { id: client.userId },
         data: {
-          fullName,
+          fullName: client.user.fullName || fullName,
           phone: updatedPhone,
           nationalId: rawNationalId || null,
         },
@@ -1109,6 +1120,7 @@ export async function updateClientAdditionalInfoAction(
       await tx.client.update({
         where: { id: client.id },
         data: {
+          fullName,
           gender: input.gender || null,
           birthDate: input.birthDate ? new Date(input.birthDate) : null,
           tag: input.tag === "NONE" ? null : input.tag || null,
@@ -1377,7 +1389,7 @@ export async function quickUpdateClientAction(input: QuickUpdateClientInput) {
       await tx.user.update({
         where: { id: client.userId },
         data: {
-          fullName,
+          fullName: client.user.fullName || fullName,
           phone: updatedPhone,
           nationalId: cleanNationalId,
         },
@@ -1386,6 +1398,7 @@ export async function quickUpdateClientAction(input: QuickUpdateClientInput) {
       await tx.client.update({
         where: { id: client.id },
         data: {
+          fullName,
           fileNumber: input.fileNumber ?? client.fileNumber,
           nickname: cleanNickname,
           gender: input.gender || client.gender,
@@ -1403,6 +1416,7 @@ export async function quickUpdateClientAction(input: QuickUpdateClientInput) {
   }
 }
 
+// حذف پرونده فقط در کلینیک فعلی؛ رکورد User و پرونده‌های سایر کلینیک‌ها دست‌نخورده می‌مانند
 export async function deleteClientAction(clientId: string) {
   const ctx = await getCurrentClinicContext();
   if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };

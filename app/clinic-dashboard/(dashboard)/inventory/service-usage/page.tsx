@@ -52,7 +52,10 @@ export default async function InventoryServiceUsagePage({
             select: { title: true, service: { select: { title: true } } },
           },
           client: {
-            select: { user: { select: { fullName: true, phone: true } } },
+            select: {
+              fullName: true,
+              user: { select: { fullName: true, phone: true } },
+            },
           },
         },
       },
@@ -142,7 +145,8 @@ export default async function InventoryServiceUsagePage({
                             href={`/clinic-dashboard/clients/${clientId}`}
                             className="font-medium text-primary hover:underline"
                           >
-                            {u.providedService.client.user.fullName ||
+                            {u.providedService.client.fullName ||
+                              u.providedService.client.user.fullName ||
                               u.providedService.client.user.phone}
                           </Link>
                         </TableCell>

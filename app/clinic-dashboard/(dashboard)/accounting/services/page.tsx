@@ -92,7 +92,7 @@ export default async function AccountingServicesPage() {
       operatorName: ps.createdById
         ? creatorMap.get(ps.createdById) || "اپراتور"
         : "اپراتور",
-      clientName: ps.client.user.fullName || "بدون نام",
+      clientName: ps.client.fullName || ps.client.user.fullName || "بدون نام",
       clientPhone: isNoPhone ? "—" : ps.client.user.phone,
       fileNumber: ps.client.fileNumber,
       nationalId: ps.client.user.nationalId || "—",
@@ -139,7 +139,7 @@ export default async function AccountingServicesPage() {
       }))}
       clients={clients.map((c) => ({
         value: c.id,
-        label: `${c.user.fullName || "بدون نام"}${c.fileNumber ? ` (#${c.fileNumber})` : ""}`,
+        label: `${c.fullName || c.user.fullName || "بدون نام"}${c.fileNumber ? ` (#${c.fileNumber})` : ""}`,
       }))}
     />
   );

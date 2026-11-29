@@ -156,7 +156,7 @@ export default async function NewClientInvoicePage({
       vatPercent={clinic.vatPercent ?? 0}
       client={{
         id: client.id,
-        fullName: client.user.fullName || "مراجعه‌کننده",
+        fullName: client.fullName || client.user.fullName || "مراجعه‌کننده",
         phone: isNoPhone ? null : client.user.phone,
         nationalId: client.user.nationalId,
         gender: client.gender,
@@ -224,7 +224,7 @@ export default async function NewClientInvoicePage({
         }))}
       clientReferrers={clientReferrers.map((c) => ({
         value: c.id,
-        label: `${c.user.fullName || "بدون نام"}${
+        label: `${c.fullName || c.user.fullName || "بدون نام"}${
           c.fileNumber ? ` (پرونده ${c.fileNumber})` : ""
         }`,
       }))}

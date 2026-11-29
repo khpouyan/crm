@@ -260,7 +260,7 @@ export default async function CalendarPage({
   const appointments: AppointmentRecord[] = appointmentsRows.map((a) => ({
     id: a.id,
     clientId: a.clientId,
-    clientName: a.client.user.fullName || "مراجع بدون نام",
+    clientName: a.client.fullName || a.client.user.fullName || "مراجع بدون نام",
     clientPhone: a.client.user.phone.startsWith("NO_PHONE_")
       ? "بدون شماره"
       : a.client.user.phone,
@@ -318,7 +318,7 @@ export default async function CalendarPage({
 
   const clients: CalendarClientOption[] = clientsRows.map((c) => ({
     id: c.id,
-    fullName: c.user.fullName || "مراجع بدون نام",
+    fullName: c.fullName || c.user.fullName || "مراجع بدون نام",
     phone: c.user.phone.startsWith("NO_PHONE_") ? "" : c.user.phone,
     nationalId: c.user.nationalId,
     nickname: c.nickname,

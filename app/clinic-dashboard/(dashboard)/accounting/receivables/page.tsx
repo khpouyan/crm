@@ -184,7 +184,7 @@ export default async function ReceivablesPage() {
       operatorName: firstSrv?.createdById
         ? creatorMap.get(firstSrv.createdById) || "اپراتور"
         : "اپراتور",
-      clientName: inv.client.user.fullName || "بدون نام",
+      clientName: inv.client.fullName || inv.client.user.fullName || "بدون نام",
       nationalId: inv.client.user.nationalId || "—",
       descriptionLabel: inv.invoiceNumber
         ? `فاکتور #${inv.invoiceNumber}`
@@ -237,7 +237,7 @@ export default async function ReceivablesPage() {
       }))}
       clients={clients.map((c) => ({
         value: c.id,
-        label: c.user.fullName || "بدون نام",
+        label: c.fullName || c.user.fullName || "بدون نام",
       }))}
       descriptions={descriptions.map((d) => ({ id: d.id, title: d.title }))}
     />

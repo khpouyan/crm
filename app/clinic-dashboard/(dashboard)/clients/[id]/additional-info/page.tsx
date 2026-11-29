@@ -63,13 +63,14 @@ export default async function ClientAdditionalInfoPage({
       client={{
         id: client.id,
         fileNumber: client.fileNumber,
-        fullName: client.user.fullName || "",
+        fullName: client.fullName || client.user.fullName || "",
         phone: isNoPhone ? "" : client.user.phone,
         nationalId: client.user.nationalId || "",
         gender: client.gender || "FEMALE",
         birthDate: client.birthDate ? client.birthDate.toISOString() : null,
         referralSource: client.referralSource,
         referrerName:
+          client.referrerClient?.fullName ||
           client.referrerClient?.user.fullName ||
           client.referrerStaff?.user.fullName ||
           null,

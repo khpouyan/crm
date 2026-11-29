@@ -143,6 +143,7 @@ export default async function ClientServicesPage({
             ),
             referrerName:
               ps.referrer?.user.fullName ||
+              ps.referrerClient?.fullName ||
               ps.referrerClient?.user.fullName ||
               null,
             description: ps.description,

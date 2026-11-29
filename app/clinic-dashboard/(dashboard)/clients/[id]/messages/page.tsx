@@ -40,7 +40,7 @@ export default async function ClientMessagesPage({
     <ClientMessagesClient
       client={{
         id: client.id,
-        fullName: client.user.fullName || "مراجعه‌کننده",
+        fullName: client.fullName || client.user.fullName || "مراجعه‌کننده",
         phone: isNoPhone ? null : client.user.phone,
       }}
       smsLogs={client.smsLogs.map((log) => ({

@@ -141,7 +141,7 @@ export async function quickCreateClientAction(
           error: `علت عدم ثبت: مراجعی با کد ملی ${normalizePersianDigits(
             cleanNationalId
           )} پیش‌تر با نام «${
-            dupNat.user.fullName || "بدون نام"
+            dupNat.fullName || dupNat.user.fullName || "بدون نام"
           }» در این کلینیک پرونده دارد.`,
         };
       }
@@ -158,7 +158,7 @@ export async function quickCreateClientAction(
           error: `علت عدم ثبت: مراجعی با شماره تماس ${normalizePersianDigits(
             cleanPhone
           )} پیش‌تر با نام «${
-            dupPhone.user.fullName || "بدون نام"
+            dupPhone.fullName || dupPhone.user.fullName || "بدون نام"
           }» در این کلینیک پرونده دارد.`,
         };
       }
@@ -202,6 +202,7 @@ export async function quickCreateClientAction(
         data: {
           clinicId: ctx.clinicId,
           userId: targetUser.id,
+          fullName,
           fileNumber: nextFileNumber,
           nickname: cleanNickname,
         },
@@ -224,7 +225,7 @@ export async function quickCreateClientAction(
       success: true,
       client: {
         id: createdClient.id,
-        fullName: createdClient.user.fullName || fullName,
+        fullName: createdClient.fullName || createdClient.user.fullName || fullName,
         phone: createdClient.user.phone.startsWith("NO_PHONE_")
           ? ""
           : createdClient.user.phone,
