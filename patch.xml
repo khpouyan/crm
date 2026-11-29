@@ -1,6 +1,52 @@
 <file path="lib/kavenegar/kavenegar-templates.ts"><![CDATA[
 // lib/kavenegar/kavenegar-templates.ts
 
+export type TemplateErrorSource = "SYSTEM" | "KAVENEGAR";
+
+export class TemplateOperationError extends Error {
+  public readonly source: TemplateErrorSource;
+  public readonly kavenegarStatus?: number;
+
+  constructor(
+    source: TemplateErrorSource,
+    message: string,
+    kavenegarStatus?: number
+  ) {
+    const prefix =
+      source === "KAVENEGAR" ? "[خطای کاوه‌نگار]" : "[خطای سیستم]";
+    const cleanMessage = message.startsWith(prefix)
+      ? message
+      : `${prefix} ${message}`;
+    super(cleanMessage);
+    this.name = "TemplateOperationError";
+    this.source = source;
+    this.kavenegarStatus = kavenegarStatus;
+  }
+}
+
+export function formatTemplateError(
+  err: unknown,
+  fallbackSystemMessage: string
+): { error: string; errorSource: TemplateErrorSource } {
+  if (err instanceof TemplateOperationError) {
+    return {
+      error: err.message,
+      errorSource: err.source,
+    };
+  }
+  const msg =
+    err instanceof Error && err.message.trim()
+      ? err.message.trim()
+      : fallbackSystemMessage;
+  return {
+    error:
+      msg.startsWith("[خطای کاوه‌نگار]") || msg.startsWith("[خطای سیستم]")
+        ? msg
+        : `[خطای سیستم] ${msg}`,
+    errorSource: msg.startsWith("[خطای کاوه‌نگار]") ? "KAVENEGAR" : "SYSTEM",
+  };
+}
+
 export interface KavenegarRemoteTemplateDto {
   id: number | string;
   name: string;
@@ -32,7 +78,10 @@ export interface UpsertKavenegarTemplateParams {
 function getKavenegarApiKey(): string {
   const key = process.env.KAVENEGAR_API_KEY?.trim();
   if (!key) {
-    throw new Error("KAVENEGAR_API_KEY در محیط سرور تنظیم نشده است.");
+    throw new TemplateOperationError(
+      "SYSTEM",
+      "متغیر محیطی KAVENEGAR_API_KEY در سیستم تنظیم نشده است."
+    );
   }
   return key;
 }
@@ -40,17 +89,36 @@ function getKavenegarApiKey(): string {
 async function parseKavenegarJsonSafely(
   res: Response
 ): Promise<Record<string, unknown>> {
-  const rawText = await res.text();
-  if (!rawText || !rawText.trim()) {
-    throw new Error(
-      `پاسخ خالی از کاوه‌نگار دریافت شد (کد وضعیت ${res.status}).`
+  let rawText = "";
+  try {
+    rawText = await res.text();
+  } catch (e) {
+    throw new TemplateOperationError(
+      "SYSTEM",
+      `خطا در خواندن پاسخ شبکه از کاوه‌نگار: ${
+        e instanceof Error ? e.message : "نامشخص"
+      }`
     );
   }
+
+  if (!rawText || !rawText.trim()) {
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `پاسخ خالی از کاوه‌نگار دریافت شد (HTTP ${res.status}).`,
+      res.status
+    );
+  }
+
   try {
     return JSON.parse(rawText) as Record<string, unknown>;
   } catch {
-    throw new Error(
-      `پاسخ نامعتبر از کاوه‌نگار دریافت شد (کد وضعیت ${res.status}).`
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `پاسخ غیر-JSON از کاوه‌نگار دریافت شد (HTTP ${res.status}): ${rawText.slice(
+        0,
+        160
+      )}`,
+      res.status
     );
   }
 }
@@ -194,7 +262,7 @@ export function validateKavenegarTemplatePayload(params: {
     return {
       valid: false,
       error:
-        "نام الگو در کاوه‌نگار باید فقط انگلیسی و بدون فاصله یا کاراکتر (_) باشد.",
+        "[خطای سیستم] نام الگو باید فقط انگلیسی و بدون فاصله یا کاراکتر (_) باشد.",
     };
   }
 
@@ -208,7 +276,7 @@ export function validateKavenegarTemplatePayload(params: {
   if (needsSmsText && !textMsg.includes("%token")) {
     return {
       valid: false,
-      error: "متن پیامک باید شامل توکن %token باشد.",
+      error: "[خطای سیستم] متن پیامک باید شامل توکن %token باشد.",
     };
   }
 
@@ -219,7 +287,8 @@ export function validateKavenegarTemplatePayload(params: {
   ) {
     return {
       valid: false,
-      error: "متن پیام صوتی باید شامل توکن %token یا $token باشد.",
+      error:
+        "[خطای سیستم] متن پیام صوتی باید شامل توکن %token یا $token باشد.",
     };
   }
 
@@ -229,7 +298,7 @@ export function validateKavenegarTemplatePayload(params: {
       return {
         valid: false,
         error:
-          "در صورت فعال بودن روش جایگزین، مقدار switchTTL باید بین ۱ تا ۵ باشد.",
+          "[خطای سیستم] در صورت فعال بودن روش جایگزین، مقدار switchTTL باید بین ۱ تا ۵ باشد.",
       };
     }
   }
@@ -246,12 +315,30 @@ export async function listKavenegarTemplates(page = 1): Promise<{
     page
   )}`;
 
-  const res = await fetch(url, { method: "GET", cache: "no-store" });
-  const data = await parseKavenegarJsonSafely(res);
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "GET", cache: "no-store" });
+  } catch (e) {
+    throw new TemplateOperationError(
+      "SYSTEM",
+      `عدم امکان برقراری ارتباط با سرور کاوه‌نگار: ${
+        e instanceof Error ? e.message : "خطای شبکه"
+      }`
+    );
+  }
 
+  const data = await parseKavenegarJsonSafely(res);
   const ret = (data.return || {}) as { status?: number; message?: string };
-  if (ret.status !== 200) {
-    throw new Error(ret.message || "خطا در دریافت لیست الگوها از کاوه‌نگار");
+  const statusCode = Number(ret.status) || res.status;
+
+  if (!res.ok || statusCode !== 200) {
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `دریافت لیست الگوها ناموفق بود (کد ${statusCode}): ${
+        ret.message || "خطای نامشخص"
+      }`,
+      statusCode
+    );
   }
 
   const rawList: unknown[] = Array.isArray(data.entries) ? data.entries : [];
@@ -270,12 +357,30 @@ export async function getKavenegarTemplateById(
     String(id)
   )}`;
 
-  const res = await fetch(url, { method: "GET", cache: "no-store" });
-  const data = await parseKavenegarJsonSafely(res);
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "GET", cache: "no-store" });
+  } catch (e) {
+    throw new TemplateOperationError(
+      "SYSTEM",
+      `خطای شبکه هنگام دریافت جزئیات الگو از کاوه‌نگار: ${
+        e instanceof Error ? e.message : "نامشخص"
+      }`
+    );
+  }
 
+  const data = await parseKavenegarJsonSafely(res);
   const ret = (data.return || {}) as { status?: number; message?: string };
-  if (ret.status !== 200) {
-    throw new Error(ret.message || "خطا در دریافت الگو از کاوه‌نگار");
+  const statusCode = Number(ret.status) || res.status;
+
+  if (!res.ok || statusCode !== 200) {
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `دریافت جزئیات الگو ناموفق بود (کد ${statusCode}): ${
+        ret.message || "خطای نامشخص"
+      }`,
+      statusCode
+    );
   }
 
   const single = Array.isArray(data.entries) ? data.entries[0] : data.entries;
@@ -334,13 +439,30 @@ export async function syncTemplateToKavenegar(
   }
 
   const url = `https://api.kavenegar.com/v1/${apiKey}/verify/${endpoint}?${searchParams.toString()}`;
-  const res = await fetch(url, { method: "GET", cache: "no-store" });
-  const data = await parseKavenegarJsonSafely(res);
 
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "GET", cache: "no-store" });
+  } catch (e) {
+    throw new TemplateOperationError(
+      "SYSTEM",
+      `خطای شبکه هنگام ارسال الگو به کاوه‌نگار: ${
+        e instanceof Error ? e.message : "نامشخص"
+      }`
+    );
+  }
+
+  const data = await parseKavenegarJsonSafely(res);
   const ret = (data.return || {}) as { status?: number; message?: string };
-  if (ret.status !== 200) {
-    throw new Error(
-      ret.message || "کاوه‌نگار درخواست ثبت/ویرایش الگو را رد کرد"
+  const statusCode = Number(ret.status) || res.status;
+
+  if (!res.ok || statusCode !== 200) {
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `ثبت/ویرایش الگو در کاوه‌نگار رد شد (کد ${statusCode}): ${
+        ret.message || "خطای نامشخص"
+      }`,
+      statusCode
     );
   }
 
@@ -368,200 +490,560 @@ export async function syncTemplateToKavenegar(
 
 export async function deleteKavenegarTemplateById(
   id: string | number
-): Promise<{ notFoundInKavenegar?: boolean }> {
+): Promise<{ deleted: boolean; endpoint404Empty: boolean }> {
   const apiKey = getKavenegarApiKey();
   const cleanId = String(id ?? "").trim();
-  if (!cleanId) {
-    return { notFoundInKavenegar: true };
+
+  if (!cleanId || !/^\d+$/.test(cleanId)) {
+    throw new TemplateOperationError(
+      "SYSTEM",
+      `شناسه عددی الگو در کاوه‌نگار نامعتبر یا خالی است (${cleanId || "خالی"}).`
+    );
   }
 
   const url = `https://api.kavenegar.com/v1/${apiKey}/verify/deletetemplate.json?id=${encodeURIComponent(
     cleanId
   )}`;
 
-  const res = await fetch(url, { method: "GET", cache: "no-store" });
-  if (res.status === 404) {
-    return { notFoundInKavenegar: true };
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "GET", cache: "no-store" });
+  } catch (e) {
+    throw new TemplateOperationError(
+      "SYSTEM",
+      `خطای شبکه هنگام حذف الگو از کاوه‌نگار: ${
+        e instanceof Error ? e.message : "نامشخص"
+      }`
+    );
   }
 
-  const data = await parseKavenegarJsonSafely(res);
+  let rawText = "";
+  try {
+    rawText = await res.text();
+  } catch (e) {
+    throw new TemplateOperationError(
+      "SYSTEM",
+      `خطا در خواندن پاسخ حذف از کاوه‌نگار: ${
+        e instanceof Error ? e.message : "نامشخص"
+      }`
+    );
+  }
+
+  // کاوه‌نگار در برخی حساب‌ها یا الگوها روی deletetemplate پاسخ 404 خالی می‌دهد
+  if (res.status === 404 && (!rawText || !rawText.trim())) {
+    return { deleted: false, endpoint404Empty: true };
+  }
+
+  if (!rawText || !rawText.trim()) {
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `پاسخ خالی از کاوه‌نگار دریافت شد (HTTP ${res.status}).`,
+      res.status
+    );
+  }
+
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(rawText) as Record<string, unknown>;
+  } catch {
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `پاسخ غیر-JSON از کاوه‌نگار دریافت شد (HTTP ${res.status}): ${rawText.slice(
+        0,
+        160
+      )}`,
+      res.status
+    );
+  }
+
   const ret = (data.return || {}) as { status?: number; message?: string };
-  const returnStatus = Number(ret.status);
-  if (returnStatus === 404 || returnStatus === 411) {
-    return { notFoundInKavenegar: true };
-  }
-  if (returnStatus !== 200) {
-    throw new Error(ret.message || "خطا در حذف الگو از پنل کاوه‌نگار");
+  const statusCode = Number(ret.status) || res.status;
+
+  if (!res.ok || statusCode !== 200) {
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `حذف الگو در کاوه‌نگار انجام نشد (شناسه ${cleanId}، کد ${statusCode}): ${
+        ret.message || "خطای نامشخص"
+      }`,
+      statusCode
+    );
   }
 
-  return { notFoundInKavenegar: false };
+  return { deleted: true, endpoint404Empty: false };
 }
 ]]></file>
 
-<file path="components/admin-dashboard/sms/TemplateManagerClient.tsx"><![CDATA[
-// components/admin-dashboard/sms/TemplateManagerClient.tsx
-"use client";
+<file path="app/admin-dashboard/(dashboard)/sms/templates/actions.ts"><![CDATA[
+// app/admin-dashboard/(dashboard)/sms/templates/actions.ts
+"use server";
 
-import * as React from "react";
-import { useRouter } from "next/navigation";
-import { toastManager } from "@/components/ui/toast";
+import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
+import { prisma } from "@/lib/prisma";
 import {
-  deleteTemplateAction,
-  saveAndSendTemplateToKavenegarAction,
-  syncTemplatesFromKavenegarAction,
-} from "@/app/admin-dashboard/(dashboard)/sms/templates/actions";
-import { TemplateFormCard, type TemplateFormValues } from "./TemplateFormCard";
-import { TemplateRemoteListCard } from "./TemplateRemoteListCard";
-import type { AdminSmsTemplateItem } from "./types";
+  TemplateOperationError,
+  deleteKavenegarTemplateById,
+  formatTemplateError,
+  getKavenegarTemplateById,
+  listKavenegarTemplates,
+  sanitizeKavenegarTemplateName,
+  syncTemplateToKavenegar,
+  validateKavenegarTemplatePayload,
+  type KavenegarRemoteTemplateDto,
+} from "@/lib/kavenegar/kavenegar-templates";
+import type { SmsApprovalStatus } from "@/components/admin-dashboard/sms/types";
 
-interface TemplateManagerClientProps {
-  initialTemplates: AdminSmsTemplateItem[];
-  clinicOptions: { id: string; name: string }[];
+async function requireSuperAdmin() {
+  const cookieStore = await cookies();
+  const token = cookieStore.get("admin_session_token")?.value;
+  if (!token) {
+    throw new TemplateOperationError("SYSTEM", "نشست سوپرادمین معتبر نیست.");
+  }
+
+  const session = await prisma.session.findUnique({
+    where: { token },
+    include: {
+      user: {
+        include: { systemAdmins: true },
+      },
+    },
+  });
+
+  if (
+    !session ||
+    session.expiresAt < new Date() ||
+    !session.user?.systemAdmins?.length
+  ) {
+    throw new TemplateOperationError("SYSTEM", "دسترسی سوپرادمین تایید نشد.");
+  }
+
+  return session.user;
 }
 
-export function TemplateManagerClient({
-  initialTemplates,
-  clinicOptions,
-}: TemplateManagerClientProps) {
-  const router = useRouter();
-  const [dismissedDefaultIds, setDismissedDefaultIds] = React.useState<
-    string[]
-  >([]);
-  const [editingTemplate, setEditingTemplate] =
-    React.useState<AdminSmsTemplateItem | null>(null);
-  const [isSubmitting, setIsSubmitting] = React.useState(false);
-  const [isSyncing, setIsSyncing] = React.useState(false);
-  const [deletingId, setDeletingId] = React.useState<string | null>(null);
-
-  const visibleTemplates = React.useMemo(
-    () =>
-      initialTemplates.filter((tpl) => !dismissedDefaultIds.includes(tpl.id)),
-    [initialTemplates, dismissedDefaultIds]
-  );
-
-  async function handleSubmit(
-    values: TemplateFormValues,
-    sendToKavenegar: boolean
+function normalizeApprovalStatusFromKavenegar(
+  raw?: string | null
+): SmsApprovalStatus {
+  const v = (raw || "").trim().toLowerCase();
+  if (
+    v === "approved" ||
+    v === "تایید شده" ||
+    v === "تأیید شده" ||
+    v.includes("approv") ||
+    v.includes("تایید") ||
+    v.includes("تأیید")
   ) {
-    setIsSubmitting(true);
-    try {
-      const res = await saveAndSendTemplateToKavenegarAction({
-        ...values,
-        sendToKavenegar,
-      });
-
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در ثبت الگو",
-          description: res.error || "عملیات انجام نشد.",
-        });
-        return;
-      }
-
-      toastManager.add({
-        type: "success",
-        title: sendToKavenegar
-          ? "الگو به کاوه‌نگار ارسال شد"
-          : "پیش‌نویس ذخیره شد",
-        description: sendToKavenegar
-          ? `الگوی ${res.templateName} برای بررسی و تایید در کاوه‌نگار ثبت شد.`
-          : "الگو به‌صورت محلی ذخیره شد.",
-      });
-
-      setEditingTemplate(null);
-      router.refresh();
-    } finally {
-      setIsSubmitting(false);
-    }
+    return "Approved";
   }
-
-  async function handleSync() {
-    setIsSyncing(true);
-    try {
-      const res = await syncTemplatesFromKavenegarAction();
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در دریافت از کاوه‌نگار",
-          description: res.error || "لیست الگوها دریافت نشد.",
-        });
-        return;
-      }
-
-      toastManager.add({
-        type: "success",
-        title: "وضعیت الگوها به‌روز شد",
-        description: `${(res.syncedCount || 0).toLocaleString("fa-IR")} الگو از کاوه‌نگار دریافت و همگام شد.`,
-      });
-      router.refresh();
-    } finally {
-      setIsSyncing(false);
-    }
+  if (
+    v === "rejected" ||
+    v === "رد شده" ||
+    v.includes("reject") ||
+    v.includes("رد")
+  ) {
+    return "Rejected";
   }
+  return "PendingReview";
+}
 
-  async function handleDelete(id: string, kavenegarTemplateId?: string | null) {
-    setDeletingId(id);
-    try {
-      const res = await deleteTemplateAction(id, kavenegarTemplateId);
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در حذف الگو",
-          description: res.error || "حذف انجام نشد.",
-        });
-        return;
+function pickBestTemplateMessage(
+  remote: KavenegarRemoteTemplateDto,
+  fallbackExisting?: string | null
+): string {
+  const smsMsg = (remote.smsMessage || "").trim();
+  const callMsg = (remote.callMessage || "").trim();
+
+  const chosen = smsMsg || callMsg;
+  if (chosen && chosen.toLowerCase() !== "token") {
+    return chosen;
+  }
+  if (
+    fallbackExisting &&
+    fallbackExisting.trim() &&
+    fallbackExisting.trim().toLowerCase() !== "token"
+  ) {
+    return fallbackExisting.trim();
+  }
+  return chosen || fallbackExisting || "";
+}
+
+export async function syncTemplatesFromKavenegarAction() {
+  try {
+    await requireSuperAdmin();
+    const { entries } = await listKavenegarTemplates(1);
+
+    for (const item of entries) {
+      let remote = item;
+      const remoteId = String(remote.id ?? "").trim();
+      const remoteName = String(remote.name ?? "").trim();
+      if (!remoteName) continue;
+
+      const hasFullText =
+        Boolean((remote.smsMessage || "").trim()) ||
+        Boolean((remote.callMessage || "").trim());
+
+      if (!hasFullText && remoteId) {
+        try {
+          const detailed = await getKavenegarTemplateById(remoteId);
+          if (detailed) {
+            remote = {
+              ...remote,
+              smsMessage: detailed.smsMessage ?? remote.smsMessage,
+              callMessage: detailed.callMessage ?? remote.callMessage,
+              approvalStatus: detailed.approvalStatus ?? remote.approvalStatus,
+              primaryLineNumber:
+                detailed.primaryLineNumber ?? remote.primaryLineNumber,
+              secondaryLineNumber:
+                detailed.secondaryLineNumber ?? remote.secondaryLineNumber,
+              switchTTL: detailed.switchTTL ?? remote.switchTTL,
+              sendPriority: detailed.sendPriority ?? remote.sendPriority,
+            };
+          }
+        } catch {
+          // استفاده از اطلاعات لیست در صورت عدم دریافت جزئیات تکی
+        }
       }
 
-      if (id.startsWith("default-tpl-")) {
-        setDismissedDefaultIds((prev) =>
-          prev.includes(id) ? prev : [...prev, id]
+      const existing = await prisma.platformSmsTemplate.findFirst({
+        where: {
+          OR: [
+            ...(remoteId ? [{ kavenegarTemplateId: remoteId }] : []),
+            { templateName: remoteName },
+          ],
+        },
+      });
+
+      const status = normalizeApprovalStatusFromKavenegar(
+        remote.approvalStatus ?? existing?.approvalStatus
+      );
+      const sendMethod: 1 | 2 =
+        String(remote.sendPriority || "").toLowerCase() === "call"
+          ? 2
+          : existing?.sendMethod === 2
+          ? 2
+          : 1;
+
+      const fullPatternText = pickBestTemplateMessage(
+        remote,
+        existing?.patternText || existing?.textMessage || existing?.voiceMessage
+      );
+
+      try {
+        if (existing) {
+          await prisma.platformSmsTemplate.update({
+            where: { id: existing.id },
+            data: {
+              kavenegarTemplateId: remoteId || existing.kavenegarTemplateId,
+              templateName: remoteName,
+              approvalStatus: status,
+              patternText: fullPatternText || existing.patternText,
+              textMessage:
+                (remote.smsMessage && remote.smsMessage.trim()) ||
+                existing.textMessage ||
+                fullPatternText ||
+                null,
+              voiceMessage:
+                (remote.callMessage && remote.callMessage.trim()) ||
+                existing.voiceMessage ||
+                null,
+              primaryLineNumber:
+                remote.primaryLineNumber ?? existing.primaryLineNumber,
+              secondaryLineNumber:
+                remote.secondaryLineNumber ?? existing.secondaryLineNumber,
+              switchTTL: remote.switchTTL ?? existing.switchTTL,
+            },
+          });
+        } else {
+          const safeKey = `kv_${remoteName
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, "")}_${Date.now().toString().slice(-4)}`;
+          await prisma.platformSmsTemplate.create({
+            data: {
+              key: safeKey,
+              title: remoteName,
+              templateName: remoteName,
+              kavenegarTemplateId: remoteId || null,
+              sendMethod,
+              approvalStatus: status,
+              patternText: fullPatternText || "%token",
+              textMessage: remote.smsMessage || fullPatternText || null,
+              voiceMessage: remote.callMessage || null,
+              primaryLineNumber: remote.primaryLineNumber || null,
+              secondaryLineNumber: remote.secondaryLineNumber || null,
+              switchTTL: remote.switchTTL ?? null,
+              isActive: true,
+            },
+          });
+        }
+      } catch (dbErr) {
+        throw new TemplateOperationError(
+          "SYSTEM",
+          `خطا در ذخیره الگوی دریافت‌شده در دیتابیس: ${
+            dbErr instanceof Error ? dbErr.message : "خطای دیتابیس"
+          }`
         );
       }
-
-      toastManager.add({
-        type: "success",
-        title: "الگو حذف شد",
-        description: "الگو با موفقیت از سیستم حذف شد.",
-      });
-
-      if (editingTemplate?.id === id) {
-        setEditingTemplate(null);
-      }
-      router.refresh();
-    } finally {
-      setDeletingId(null);
     }
+
+    revalidatePath("/admin-dashboard/sms/templates");
+    return { success: true, syncedCount: entries.length };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      ...formatTemplateError(
+        err,
+        "خطا در دریافت و همگام‌سازی لیست الگوها."
+      ),
+    };
   }
+}
 
-  return (
-    <div className="space-y-6 max-w-6xl mx-auto w-full" dir="rtl">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">
-          مدیریت الگوهای اعتبارسنجی و پیام کاوه‌نگار
-        </h1>
-        <p className="text-xs text-muted-foreground mt-1">
-          ایجاد، ارسال و دریافت لیست الگوها از کاوه‌نگار به همراه وضعیت تایید (Approved / PendingReview / Rejected)
-        </p>
-      </div>
+export async function saveAndSendTemplateToKavenegarAction(input: {
+  id?: string;
+  key: string;
+  title: string;
+  templateName: string;
+  kavenegarTemplateId?: string | null;
+  clinicIdPrefix?: string | null;
+  eventCategory: string;
+  sourceType: 0 | 1;
+  sendMethod: 1 | 2;
+  fallBackMethod: 0 | 1 | 2 | 3;
+  switchTTL?: number | null;
+  sourceUrl?: string | null;
+  sourceName?: string | null;
+  primaryLineNumber?: string | null;
+  secondaryLineNumber?: string | null;
+  patternText: string;
+  textMessage?: string | null;
+  voiceMessage?: string | null;
+  tokenMapping: Record<string, string>;
+  isActive: boolean;
+  sendToKavenegar: boolean;
+}) {
+  try {
+    await requireSuperAdmin();
 
-      <TemplateFormCard
-        initialTemplate={editingTemplate}
-        clinicOptions={clinicOptions}
-        onSubmitForm={handleSubmit}
-        onReset={() => setEditingTemplate(null)}
-        isSubmitting={isSubmitting}
-      />
+    const cleanTitle = String(input.title || "").trim();
+    const cleanPattern = String(input.patternText || "").trim();
+    const formattedName = sanitizeKavenegarTemplateName(
+      String(input.templateName || ""),
+      input.clinicIdPrefix
+    );
 
-      <TemplateRemoteListCard
-        templates={visibleTemplates}
-        onSyncFromKavenegar={handleSync}
-        onEditTemplate={(tpl) => setEditingTemplate(tpl)}
-        onDeleteTemplate={handleDelete}
-        isSyncing={isSyncing}
-        deletingId={deletingId}
-      />
-    </div>
-  );
+    if (!cleanTitle || !formattedName || !cleanPattern) {
+      throw new TemplateOperationError(
+        "SYSTEM",
+        "عنوان الگو، نام انگلیسی الگو و متن الگو الزامی است."
+      );
+    }
+
+    const resolvedSourceType: 0 | 1 = Number(input.sourceType) === 1 ? 1 : 0;
+    const resolvedSendMethod: 1 | 2 = Number(input.sendMethod) === 2 ? 2 : 1;
+    const rawFallback = Number(input.fallBackMethod);
+    const resolvedFallback: 0 | 1 | 2 | 3 = [0, 1, 2, 3].includes(rawFallback)
+      ? (rawFallback as 0 | 1 | 2 | 3)
+      : 3;
+
+    const resolvedSwitchTTL =
+      resolvedFallback === 1 || resolvedFallback === 2
+        ? Math.max(1, Math.min(5, Number(input.switchTTL) || 2))
+        : null;
+
+    const resolvedTextMessage =
+      String(input.textMessage || "").trim() ||
+      (resolvedSendMethod === 1 || resolvedFallback === 1 ? cleanPattern : "");
+    const resolvedVoiceMessage =
+      String(input.voiceMessage || "").trim() ||
+      (resolvedSendMethod === 2 || resolvedFallback === 2 ? cleanPattern : "");
+
+    const validation = validateKavenegarTemplatePayload({
+      name: formattedName,
+      sendMethod: resolvedSendMethod,
+      fallBackMethod: resolvedFallback,
+      switchTTL: resolvedSwitchTTL,
+      textMessage: resolvedTextMessage,
+      voiceMessage: resolvedVoiceMessage,
+    });
+
+    if (!validation.valid) {
+      throw new TemplateOperationError(
+        "SYSTEM",
+        validation.error || "اعتبارسنجی الگو ناموفق بود."
+      );
+    }
+
+    let remoteTemplateId = String(input.kavenegarTemplateId || "").trim() || null;
+    const nextApprovalStatus: SmsApprovalStatus = "PendingReview";
+
+    if (input.sendToKavenegar) {
+      const synced = await syncTemplateToKavenegar({
+        templateId: remoteTemplateId,
+        name: formattedName,
+        sourceType: resolvedSourceType,
+        sendMethod: resolvedSendMethod,
+        sourceUrl: String(input.sourceUrl || "").trim() || undefined,
+        sourceName: String(input.sourceName || "").trim() || undefined,
+        fallBackMethod: resolvedFallback,
+        primaryLineNumber:
+          String(input.primaryLineNumber || "").trim() || undefined,
+        secondaryLineNumber:
+          String(input.secondaryLineNumber || "").trim() || undefined,
+        switchTTL: resolvedSwitchTTL,
+        textMessage: resolvedTextMessage || undefined,
+        voiceMessage: resolvedVoiceMessage || undefined,
+      });
+      if (synced.templateId) {
+        remoteTemplateId = synced.templateId;
+      }
+    }
+
+    const cleanKey =
+      String(input.key || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, "_") ||
+      `tpl_${formattedName.toLowerCase()}`;
+
+    const safeMapping =
+      input.tokenMapping && typeof input.tokenMapping === "object"
+        ? input.tokenMapping
+        : {};
+
+    const dbPayload = {
+      key: cleanKey,
+      title: cleanTitle,
+      templateName: formattedName,
+      kavenegarTemplateId: remoteTemplateId,
+      clinicIdPrefix: String(input.clinicIdPrefix || "").trim() || null,
+      eventCategory: String(input.eventCategory || "APPOINTMENT"),
+      sourceType: resolvedSourceType,
+      sendMethod: resolvedSendMethod,
+      fallBackMethod: resolvedFallback,
+      switchTTL: resolvedSwitchTTL,
+      sourceUrl: String(input.sourceUrl || "").trim() || null,
+      sourceName: String(input.sourceName || "").trim() || null,
+      primaryLineNumber:
+        String(input.primaryLineNumber || "").trim() || null,
+      secondaryLineNumber:
+        String(input.secondaryLineNumber || "").trim() || null,
+      approvalStatus: nextApprovalStatus,
+      patternText: cleanPattern,
+      textMessage: resolvedTextMessage || null,
+      voiceMessage: resolvedVoiceMessage || null,
+      tokenMapping: safeMapping as never,
+      isActive: Boolean(input.isActive),
+    };
+
+    try {
+      if (input.id) {
+        await prisma.platformSmsTemplate.update({
+          where: { id: input.id },
+          data: dbPayload,
+        });
+      } else {
+        await prisma.platformSmsTemplate.upsert({
+          where: { key: cleanKey },
+          update: dbPayload,
+          create: dbPayload,
+        });
+      }
+    } catch (dbErr) {
+      throw new TemplateOperationError(
+        "SYSTEM",
+        `خطا در ذخیره الگو در دیتابیس: ${
+          dbErr instanceof Error ? dbErr.message : "خطای دیتابیس"
+        }`
+      );
+    }
+
+    revalidatePath("/admin-dashboard/sms/templates");
+    return { success: true, templateName: formattedName };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      ...formatTemplateError(err, "خطا در ذخیره یا ارسال الگو."),
+    };
+  }
+}
+
+export async function deleteTemplateAction(
+  id: string,
+  kavenegarTemplateId?: string | null
+) {
+  try {
+    await requireSuperAdmin();
+
+    const isLocalDefaultId = id.startsWith("default-tpl-");
+    let dbRecord: {
+      kavenegarTemplateId: string | null;
+      templateName: string;
+    } | null = null;
+
+    if (!isLocalDefaultId) {
+      try {
+        dbRecord = await prisma.platformSmsTemplate.findUnique({
+          where: { id },
+          select: { kavenegarTemplateId: true, templateName: true },
+        });
+      } catch (dbErr) {
+        throw new TemplateOperationError(
+          "SYSTEM",
+          `خطا در خواندن الگو از دیتابیس: ${
+            dbErr instanceof Error ? dbErr.message : "خطای دیتابیس"
+          }`
+        );
+      }
+    }
+
+    let targetRemoteId = String(
+      kavenegarTemplateId || dbRecord?.kavenegarTemplateId || ""
+    ).trim();
+    const targetTemplateName = String(dbRecord?.templateName || "").trim();
+
+    let deletedFromKavenegar = false;
+    let endpoint404Empty = false;
+
+    if (!targetRemoteId && targetTemplateName) {
+      const { entries } = await listKavenegarTemplates(1);
+      const matched = entries.find(
+        (e) => e.name.toLowerCase() === targetTemplateName.toLowerCase()
+      );
+      if (matched?.id) {
+        targetRemoteId = String(matched.id).trim();
+      }
+    }
+
+    if (targetRemoteId) {
+      const res = await deleteKavenegarTemplateById(targetRemoteId);
+      deletedFromKavenegar = res.deleted;
+      endpoint404Empty = res.endpoint404Empty;
+    }
+
+    if (!isLocalDefaultId) {
+      try {
+        await prisma.platformSmsTemplate.deleteMany({ where: { id } });
+      } catch (dbErr) {
+        throw new TemplateOperationError(
+          "SYSTEM",
+          `خطا در حذف الگو از دیتابیس: ${
+            dbErr instanceof Error ? dbErr.message : "خطای دیتابیس"
+          }`
+        );
+      }
+    }
+
+    revalidatePath("/admin-dashboard/sms/templates");
+    return {
+      success: true,
+      isLocalDefault: isLocalDefaultId,
+      deletedFromKavenegar,
+      endpoint404Empty,
+    };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      ...formatTemplateError(err, "خطا در حذف الگو."),
+    };
+  }
 }
 ]]></file>

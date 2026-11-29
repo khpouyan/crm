@@ -5,7 +5,9 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import {
+  TemplateOperationError,
   deleteKavenegarTemplateById,
+  formatTemplateError,
   getKavenegarTemplateById,
   listKavenegarTemplates,
   sanitizeKavenegarTemplateName,
@@ -19,7 +21,7 @@ async function requireSuperAdmin() {
   const cookieStore = await cookies();
   const token = cookieStore.get("admin_session_token")?.value;
   if (!token) {
-    throw new Error("نشست سوپرادمین معتبر نیست.");
+    throw new TemplateOperationError("SYSTEM", "نشست سوپرادمین معتبر نیست.");
   }
 
   const session = await prisma.session.findUnique({
@@ -36,7 +38,7 @@ async function requireSuperAdmin() {
     session.expiresAt < new Date() ||
     !session.user?.systemAdmins?.length
   ) {
-    throw new Error("دسترسی سوپرادمین تایید نشد.");
+    throw new TemplateOperationError("SYSTEM", "دسترسی سوپرادمین تایید نشد.");
   }
 
   return session.user;
@@ -121,7 +123,7 @@ export async function syncTemplatesFromKavenegarAction() {
             };
           }
         } catch {
-          // استفاده از اطلاعات لیست در صورت خطای جزئیات تکی
+          // استفاده از اطلاعات لیست در صورت عدم دریافت جزئیات تکی
         }
       }
 
@@ -149,51 +151,60 @@ export async function syncTemplatesFromKavenegarAction() {
         existing?.patternText || existing?.textMessage || existing?.voiceMessage
       );
 
-      if (existing) {
-        await prisma.platformSmsTemplate.update({
-          where: { id: existing.id },
-          data: {
-            kavenegarTemplateId: remoteId || existing.kavenegarTemplateId,
-            templateName: remoteName,
-            approvalStatus: status,
-            patternText: fullPatternText || existing.patternText,
-            textMessage:
-              (remote.smsMessage && remote.smsMessage.trim()) ||
-              existing.textMessage ||
-              fullPatternText ||
-              null,
-            voiceMessage:
-              (remote.callMessage && remote.callMessage.trim()) ||
-              existing.voiceMessage ||
-              null,
-            primaryLineNumber:
-              remote.primaryLineNumber ?? existing.primaryLineNumber,
-            secondaryLineNumber:
-              remote.secondaryLineNumber ?? existing.secondaryLineNumber,
-            switchTTL: remote.switchTTL ?? existing.switchTTL,
-          },
-        });
-      } else {
-        const safeKey = `kv_${remoteName
-          .toLowerCase()
-          .replace(/[^a-z0-9]/g, "")}_${Date.now().toString().slice(-4)}`;
-        await prisma.platformSmsTemplate.create({
-          data: {
-            key: safeKey,
-            title: remoteName,
-            templateName: remoteName,
-            kavenegarTemplateId: remoteId || null,
-            sendMethod,
-            approvalStatus: status,
-            patternText: fullPatternText || "%token",
-            textMessage: remote.smsMessage || fullPatternText || null,
-            voiceMessage: remote.callMessage || null,
-            primaryLineNumber: remote.primaryLineNumber || null,
-            secondaryLineNumber: remote.secondaryLineNumber || null,
-            switchTTL: remote.switchTTL ?? null,
-            isActive: true,
-          },
-        });
+      try {
+        if (existing) {
+          await prisma.platformSmsTemplate.update({
+            where: { id: existing.id },
+            data: {
+              kavenegarTemplateId: remoteId || existing.kavenegarTemplateId,
+              templateName: remoteName,
+              approvalStatus: status,
+              patternText: fullPatternText || existing.patternText,
+              textMessage:
+                (remote.smsMessage && remote.smsMessage.trim()) ||
+                existing.textMessage ||
+                fullPatternText ||
+                null,
+              voiceMessage:
+                (remote.callMessage && remote.callMessage.trim()) ||
+                existing.voiceMessage ||
+                null,
+              primaryLineNumber:
+                remote.primaryLineNumber ?? existing.primaryLineNumber,
+              secondaryLineNumber:
+                remote.secondaryLineNumber ?? existing.secondaryLineNumber,
+              switchTTL: remote.switchTTL ?? existing.switchTTL,
+            },
+          });
+        } else {
+          const safeKey = `kv_${remoteName
+            .toLowerCase()
+            .replace(/[^a-z0-9]/g, "")}_${Date.now().toString().slice(-4)}`;
+          await prisma.platformSmsTemplate.create({
+            data: {
+              key: safeKey,
+              title: remoteName,
+              templateName: remoteName,
+              kavenegarTemplateId: remoteId || null,
+              sendMethod,
+              approvalStatus: status,
+              patternText: fullPatternText || "%token",
+              textMessage: remote.smsMessage || fullPatternText || null,
+              voiceMessage: remote.callMessage || null,
+              primaryLineNumber: remote.primaryLineNumber || null,
+              secondaryLineNumber: remote.secondaryLineNumber || null,
+              switchTTL: remote.switchTTL ?? null,
+              isActive: true,
+            },
+          });
+        }
+      } catch (dbErr) {
+        throw new TemplateOperationError(
+          "SYSTEM",
+          `خطا در ذخیره الگوی دریافت‌شده در دیتابیس: ${
+            dbErr instanceof Error ? dbErr.message : "خطای دیتابیس"
+          }`
+        );
       }
     }
 
@@ -202,10 +213,10 @@ export async function syncTemplatesFromKavenegarAction() {
   } catch (err: unknown) {
     return {
       success: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "خطا در دریافت و همگام‌سازی لیست الگوها از کاوه‌نگار.",
+      ...formatTemplateError(
+        err,
+        "خطا در دریافت و همگام‌سازی لیست الگوها."
+      ),
     };
   }
 }
@@ -236,106 +247,137 @@ export async function saveAndSendTemplateToKavenegarAction(input: {
   try {
     await requireSuperAdmin();
 
-    const cleanTitle = input.title.trim();
-    const cleanPattern = input.patternText.trim();
+    const cleanTitle = String(input.title || "").trim();
+    const cleanPattern = String(input.patternText || "").trim();
     const formattedName = sanitizeKavenegarTemplateName(
-      input.templateName,
+      String(input.templateName || ""),
       input.clinicIdPrefix
     );
 
     if (!cleanTitle || !formattedName || !cleanPattern) {
-      return {
-        success: false,
-        error: "عنوان الگو، نام انگلیسی الگو و متن الگو الزامی است.",
-      };
+      throw new TemplateOperationError(
+        "SYSTEM",
+        "عنوان الگو، نام انگلیسی الگو و متن الگو الزامی است."
+      );
     }
 
+    const resolvedSourceType: 0 | 1 = Number(input.sourceType) === 1 ? 1 : 0;
+    const resolvedSendMethod: 1 | 2 = Number(input.sendMethod) === 2 ? 2 : 1;
+    const rawFallback = Number(input.fallBackMethod);
+    const resolvedFallback: 0 | 1 | 2 | 3 = [0, 1, 2, 3].includes(rawFallback)
+      ? (rawFallback as 0 | 1 | 2 | 3)
+      : 3;
+
+    const resolvedSwitchTTL =
+      resolvedFallback === 1 || resolvedFallback === 2
+        ? Math.max(1, Math.min(5, Number(input.switchTTL) || 2))
+        : null;
+
     const resolvedTextMessage =
-      input.textMessage?.trim() ||
-      (input.sendMethod === 1 || input.fallBackMethod === 1
-        ? cleanPattern
-        : "");
+      String(input.textMessage || "").trim() ||
+      (resolvedSendMethod === 1 || resolvedFallback === 1 ? cleanPattern : "");
     const resolvedVoiceMessage =
-      input.voiceMessage?.trim() ||
-      (input.sendMethod === 2 || input.fallBackMethod === 2
-        ? cleanPattern
-        : "");
+      String(input.voiceMessage || "").trim() ||
+      (resolvedSendMethod === 2 || resolvedFallback === 2 ? cleanPattern : "");
 
     const validation = validateKavenegarTemplatePayload({
       name: formattedName,
-      sendMethod: input.sendMethod,
-      fallBackMethod: input.fallBackMethod,
-      switchTTL: input.switchTTL,
+      sendMethod: resolvedSendMethod,
+      fallBackMethod: resolvedFallback,
+      switchTTL: resolvedSwitchTTL,
       textMessage: resolvedTextMessage,
       voiceMessage: resolvedVoiceMessage,
     });
 
     if (!validation.valid) {
-      return { success: false, error: validation.error };
+      throw new TemplateOperationError(
+        "SYSTEM",
+        validation.error || "اعتبارسنجی الگو ناموفق بود."
+      );
     }
 
-    let remoteTemplateId = input.kavenegarTemplateId?.trim() || null;
-    let nextApprovalStatus: SmsApprovalStatus = "PendingReview";
+    let remoteTemplateId = String(input.kavenegarTemplateId || "").trim() || null;
+    const nextApprovalStatus: SmsApprovalStatus = "PendingReview";
 
     if (input.sendToKavenegar) {
       const synced = await syncTemplateToKavenegar({
         templateId: remoteTemplateId,
         name: formattedName,
-        sourceType: input.sourceType,
-        sendMethod: input.sendMethod,
-        sourceUrl: input.sourceUrl?.trim() || undefined,
-        sourceName: input.sourceName?.trim() || undefined,
-        fallBackMethod: input.fallBackMethod,
-        primaryLineNumber: input.primaryLineNumber?.trim() || undefined,
-        secondaryLineNumber: input.secondaryLineNumber?.trim() || undefined,
-        switchTTL: input.switchTTL,
+        sourceType: resolvedSourceType,
+        sendMethod: resolvedSendMethod,
+        sourceUrl: String(input.sourceUrl || "").trim() || undefined,
+        sourceName: String(input.sourceName || "").trim() || undefined,
+        fallBackMethod: resolvedFallback,
+        primaryLineNumber:
+          String(input.primaryLineNumber || "").trim() || undefined,
+        secondaryLineNumber:
+          String(input.secondaryLineNumber || "").trim() || undefined,
+        switchTTL: resolvedSwitchTTL,
         textMessage: resolvedTextMessage || undefined,
         voiceMessage: resolvedVoiceMessage || undefined,
       });
       if (synced.templateId) {
         remoteTemplateId = synced.templateId;
       }
-      nextApprovalStatus = "PendingReview";
     }
 
     const cleanKey =
-      input.key.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_") ||
+      String(input.key || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, "_") ||
       `tpl_${formattedName.toLowerCase()}`;
+
+    const safeMapping =
+      input.tokenMapping && typeof input.tokenMapping === "object"
+        ? input.tokenMapping
+        : {};
 
     const dbPayload = {
       key: cleanKey,
       title: cleanTitle,
       templateName: formattedName,
       kavenegarTemplateId: remoteTemplateId,
-      clinicIdPrefix: input.clinicIdPrefix?.trim() || null,
-      eventCategory: input.eventCategory || "APPOINTMENT",
-      sourceType: input.sourceType,
-      sendMethod: input.sendMethod,
-      fallBackMethod: input.fallBackMethod,
-      switchTTL: input.switchTTL ?? null,
-      sourceUrl: input.sourceUrl?.trim() || null,
-      sourceName: input.sourceName?.trim() || null,
-      primaryLineNumber: input.primaryLineNumber?.trim() || null,
-      secondaryLineNumber: input.secondaryLineNumber?.trim() || null,
+      clinicIdPrefix: String(input.clinicIdPrefix || "").trim() || null,
+      eventCategory: String(input.eventCategory || "APPOINTMENT"),
+      sourceType: resolvedSourceType,
+      sendMethod: resolvedSendMethod,
+      fallBackMethod: resolvedFallback,
+      switchTTL: resolvedSwitchTTL,
+      sourceUrl: String(input.sourceUrl || "").trim() || null,
+      sourceName: String(input.sourceName || "").trim() || null,
+      primaryLineNumber:
+        String(input.primaryLineNumber || "").trim() || null,
+      secondaryLineNumber:
+        String(input.secondaryLineNumber || "").trim() || null,
       approvalStatus: nextApprovalStatus,
       patternText: cleanPattern,
       textMessage: resolvedTextMessage || null,
       voiceMessage: resolvedVoiceMessage || null,
-      tokenMapping: input.tokenMapping as never,
+      tokenMapping: safeMapping as never,
       isActive: Boolean(input.isActive),
     };
 
-    if (input.id) {
-      await prisma.platformSmsTemplate.update({
-        where: { id: input.id },
-        data: dbPayload,
-      });
-    } else {
-      await prisma.platformSmsTemplate.upsert({
-        where: { key: cleanKey },
-        update: dbPayload,
-        create: dbPayload,
-      });
+    try {
+      if (input.id) {
+        await prisma.platformSmsTemplate.update({
+          where: { id: input.id },
+          data: dbPayload,
+        });
+      } else {
+        await prisma.platformSmsTemplate.upsert({
+          where: { key: cleanKey },
+          update: dbPayload,
+          create: dbPayload,
+        });
+      }
+    } catch (dbErr) {
+      throw new TemplateOperationError(
+        "SYSTEM",
+        `خطا در ذخیره الگو در دیتابیس: ${
+          dbErr instanceof Error ? dbErr.message : "خطای دیتابیس"
+        }`
+      );
     }
 
     revalidatePath("/admin-dashboard/sms/templates");
@@ -343,10 +385,7 @@ export async function saveAndSendTemplateToKavenegarAction(input: {
   } catch (err: unknown) {
     return {
       success: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "خطا در ذخیره یا ارسال الگو به کاوه‌نگار.",
+      ...formatTemplateError(err, "خطا در ذخیره یا ارسال الگو."),
     };
   }
 }
@@ -359,27 +398,75 @@ export async function deleteTemplateAction(
     await requireSuperAdmin();
 
     const isLocalDefaultId = id.startsWith("default-tpl-");
-    let notFoundInKavenegar = false;
+    let dbRecord: {
+      kavenegarTemplateId: string | null;
+      templateName: string;
+    } | null = null;
 
-    if (kavenegarTemplateId && kavenegarTemplateId.trim() !== "") {
-      const res = await deleteKavenegarTemplateById(kavenegarTemplateId.trim());
-      notFoundInKavenegar = Boolean(res.notFoundInKavenegar);
+    if (!isLocalDefaultId) {
+      try {
+        dbRecord = await prisma.platformSmsTemplate.findUnique({
+          where: { id },
+          select: { kavenegarTemplateId: true, templateName: true },
+        });
+      } catch (dbErr) {
+        throw new TemplateOperationError(
+          "SYSTEM",
+          `خطا در خواندن الگو از دیتابیس: ${
+            dbErr instanceof Error ? dbErr.message : "خطای دیتابیس"
+          }`
+        );
+      }
+    }
+
+    let targetRemoteId = String(
+      kavenegarTemplateId || dbRecord?.kavenegarTemplateId || ""
+    ).trim();
+    const targetTemplateName = String(dbRecord?.templateName || "").trim();
+
+    let deletedFromKavenegar = false;
+    let endpoint404Empty = false;
+
+    if (!targetRemoteId && targetTemplateName) {
+      const { entries } = await listKavenegarTemplates(1);
+      const matched = entries.find(
+        (e) => e.name.toLowerCase() === targetTemplateName.toLowerCase()
+      );
+      if (matched?.id) {
+        targetRemoteId = String(matched.id).trim();
+      }
+    }
+
+    if (targetRemoteId) {
+      const res = await deleteKavenegarTemplateById(targetRemoteId);
+      deletedFromKavenegar = res.deleted;
+      endpoint404Empty = res.endpoint404Empty;
     }
 
     if (!isLocalDefaultId) {
-      await prisma.platformSmsTemplate.deleteMany({ where: { id } });
+      try {
+        await prisma.platformSmsTemplate.deleteMany({ where: { id } });
+      } catch (dbErr) {
+        throw new TemplateOperationError(
+          "SYSTEM",
+          `خطا در حذف الگو از دیتابیس: ${
+            dbErr instanceof Error ? dbErr.message : "خطای دیتابیس"
+          }`
+        );
+      }
     }
 
     revalidatePath("/admin-dashboard/sms/templates");
     return {
       success: true,
       isLocalDefault: isLocalDefaultId,
-      notFoundInKavenegar,
+      deletedFromKavenegar,
+      endpoint404Empty,
     };
   } catch (err: unknown) {
     return {
       success: false,
-      error: err instanceof Error ? err.message : "خطا در حذف الگو.",
+      ...formatTemplateError(err, "خطا در حذف الگو."),
     };
   }
 }

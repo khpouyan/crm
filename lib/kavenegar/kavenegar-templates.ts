@@ -1,5 +1,51 @@
 // lib/kavenegar/kavenegar-templates.ts
 
+export type TemplateErrorSource = "SYSTEM" | "KAVENEGAR";
+
+export class TemplateOperationError extends Error {
+  public readonly source: TemplateErrorSource;
+  public readonly kavenegarStatus?: number;
+
+  constructor(
+    source: TemplateErrorSource,
+    message: string,
+    kavenegarStatus?: number
+  ) {
+    const prefix =
+      source === "KAVENEGAR" ? "[خطای کاوه‌نگار]" : "[خطای سیستم]";
+    const cleanMessage = message.startsWith(prefix)
+      ? message
+      : `${prefix} ${message}`;
+    super(cleanMessage);
+    this.name = "TemplateOperationError";
+    this.source = source;
+    this.kavenegarStatus = kavenegarStatus;
+  }
+}
+
+export function formatTemplateError(
+  err: unknown,
+  fallbackSystemMessage: string
+): { error: string; errorSource: TemplateErrorSource } {
+  if (err instanceof TemplateOperationError) {
+    return {
+      error: err.message,
+      errorSource: err.source,
+    };
+  }
+  const msg =
+    err instanceof Error && err.message.trim()
+      ? err.message.trim()
+      : fallbackSystemMessage;
+  return {
+    error:
+      msg.startsWith("[خطای کاوه‌نگار]") || msg.startsWith("[خطای سیستم]")
+        ? msg
+        : `[خطای سیستم] ${msg}`,
+    errorSource: msg.startsWith("[خطای کاوه‌نگار]") ? "KAVENEGAR" : "SYSTEM",
+  };
+}
+
 export interface KavenegarRemoteTemplateDto {
   id: number | string;
   name: string;
@@ -31,7 +77,10 @@ export interface UpsertKavenegarTemplateParams {
 function getKavenegarApiKey(): string {
   const key = process.env.KAVENEGAR_API_KEY?.trim();
   if (!key) {
-    throw new Error("KAVENEGAR_API_KEY در محیط سرور تنظیم نشده است.");
+    throw new TemplateOperationError(
+      "SYSTEM",
+      "متغیر محیطی KAVENEGAR_API_KEY در سیستم تنظیم نشده است."
+    );
   }
   return key;
 }
@@ -39,17 +88,36 @@ function getKavenegarApiKey(): string {
 async function parseKavenegarJsonSafely(
   res: Response
 ): Promise<Record<string, unknown>> {
-  const rawText = await res.text();
-  if (!rawText || !rawText.trim()) {
-    throw new Error(
-      `پاسخ خالی از کاوه‌نگار دریافت شد (کد وضعیت ${res.status}).`
+  let rawText = "";
+  try {
+    rawText = await res.text();
+  } catch (e) {
+    throw new TemplateOperationError(
+      "SYSTEM",
+      `خطا در خواندن پاسخ شبکه از کاوه‌نگار: ${
+        e instanceof Error ? e.message : "نامشخص"
+      }`
     );
   }
+
+  if (!rawText || !rawText.trim()) {
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `پاسخ خالی از کاوه‌نگار دریافت شد (HTTP ${res.status}).`,
+      res.status
+    );
+  }
+
   try {
     return JSON.parse(rawText) as Record<string, unknown>;
   } catch {
-    throw new Error(
-      `پاسخ نامعتبر از کاوه‌نگار دریافت شد (کد وضعیت ${res.status}).`
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `پاسخ غیر-JSON از کاوه‌نگار دریافت شد (HTTP ${res.status}): ${rawText.slice(
+        0,
+        160
+      )}`,
+      res.status
     );
   }
 }
@@ -193,7 +261,7 @@ export function validateKavenegarTemplatePayload(params: {
     return {
       valid: false,
       error:
-        "نام الگو در کاوه‌نگار باید فقط انگلیسی و بدون فاصله یا کاراکتر (_) باشد.",
+        "[خطای سیستم] نام الگو باید فقط انگلیسی و بدون فاصله یا کاراکتر (_) باشد.",
     };
   }
 
@@ -207,7 +275,7 @@ export function validateKavenegarTemplatePayload(params: {
   if (needsSmsText && !textMsg.includes("%token")) {
     return {
       valid: false,
-      error: "متن پیامک باید شامل توکن %token باشد.",
+      error: "[خطای سیستم] متن پیامک باید شامل توکن %token باشد.",
     };
   }
 
@@ -218,7 +286,8 @@ export function validateKavenegarTemplatePayload(params: {
   ) {
     return {
       valid: false,
-      error: "متن پیام صوتی باید شامل توکن %token یا $token باشد.",
+      error:
+        "[خطای سیستم] متن پیام صوتی باید شامل توکن %token یا $token باشد.",
     };
   }
 
@@ -228,7 +297,7 @@ export function validateKavenegarTemplatePayload(params: {
       return {
         valid: false,
         error:
-          "در صورت فعال بودن روش جایگزین، مقدار switchTTL باید بین ۱ تا ۵ باشد.",
+          "[خطای سیستم] در صورت فعال بودن روش جایگزین، مقدار switchTTL باید بین ۱ تا ۵ باشد.",
       };
     }
   }
@@ -245,12 +314,30 @@ export async function listKavenegarTemplates(page = 1): Promise<{
     page
   )}`;
 
-  const res = await fetch(url, { method: "GET", cache: "no-store" });
-  const data = await parseKavenegarJsonSafely(res);
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "GET", cache: "no-store" });
+  } catch (e) {
+    throw new TemplateOperationError(
+      "SYSTEM",
+      `عدم امکان برقراری ارتباط با سرور کاوه‌نگار: ${
+        e instanceof Error ? e.message : "خطای شبکه"
+      }`
+    );
+  }
 
+  const data = await parseKavenegarJsonSafely(res);
   const ret = (data.return || {}) as { status?: number; message?: string };
-  if (ret.status !== 200) {
-    throw new Error(ret.message || "خطا در دریافت لیست الگوها از کاوه‌نگار");
+  const statusCode = Number(ret.status) || res.status;
+
+  if (!res.ok || statusCode !== 200) {
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `دریافت لیست الگوها ناموفق بود (کد ${statusCode}): ${
+        ret.message || "خطای نامشخص"
+      }`,
+      statusCode
+    );
   }
 
   const rawList: unknown[] = Array.isArray(data.entries) ? data.entries : [];
@@ -269,12 +356,30 @@ export async function getKavenegarTemplateById(
     String(id)
   )}`;
 
-  const res = await fetch(url, { method: "GET", cache: "no-store" });
-  const data = await parseKavenegarJsonSafely(res);
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "GET", cache: "no-store" });
+  } catch (e) {
+    throw new TemplateOperationError(
+      "SYSTEM",
+      `خطای شبکه هنگام دریافت جزئیات الگو از کاوه‌نگار: ${
+        e instanceof Error ? e.message : "نامشخص"
+      }`
+    );
+  }
 
+  const data = await parseKavenegarJsonSafely(res);
   const ret = (data.return || {}) as { status?: number; message?: string };
-  if (ret.status !== 200) {
-    throw new Error(ret.message || "خطا در دریافت الگو از کاوه‌نگار");
+  const statusCode = Number(ret.status) || res.status;
+
+  if (!res.ok || statusCode !== 200) {
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `دریافت جزئیات الگو ناموفق بود (کد ${statusCode}): ${
+        ret.message || "خطای نامشخص"
+      }`,
+      statusCode
+    );
   }
 
   const single = Array.isArray(data.entries) ? data.entries[0] : data.entries;
@@ -333,13 +438,30 @@ export async function syncTemplateToKavenegar(
   }
 
   const url = `https://api.kavenegar.com/v1/${apiKey}/verify/${endpoint}?${searchParams.toString()}`;
-  const res = await fetch(url, { method: "GET", cache: "no-store" });
-  const data = await parseKavenegarJsonSafely(res);
 
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "GET", cache: "no-store" });
+  } catch (e) {
+    throw new TemplateOperationError(
+      "SYSTEM",
+      `خطای شبکه هنگام ارسال الگو به کاوه‌نگار: ${
+        e instanceof Error ? e.message : "نامشخص"
+      }`
+    );
+  }
+
+  const data = await parseKavenegarJsonSafely(res);
   const ret = (data.return || {}) as { status?: number; message?: string };
-  if (ret.status !== 200) {
-    throw new Error(
-      ret.message || "کاوه‌نگار درخواست ثبت/ویرایش الگو را رد کرد"
+  const statusCode = Number(ret.status) || res.status;
+
+  if (!res.ok || statusCode !== 200) {
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `ثبت/ویرایش الگو در کاوه‌نگار رد شد (کد ${statusCode}): ${
+        ret.message || "خطای نامشخص"
+      }`,
+      statusCode
     );
   }
 
@@ -367,31 +489,84 @@ export async function syncTemplateToKavenegar(
 
 export async function deleteKavenegarTemplateById(
   id: string | number
-): Promise<{ notFoundInKavenegar?: boolean }> {
+): Promise<{ deleted: boolean; endpoint404Empty: boolean }> {
   const apiKey = getKavenegarApiKey();
   const cleanId = String(id ?? "").trim();
-  if (!cleanId) {
-    return { notFoundInKavenegar: true };
+
+  if (!cleanId || !/^\d+$/.test(cleanId)) {
+    throw new TemplateOperationError(
+      "SYSTEM",
+      `شناسه عددی الگو در کاوه‌نگار نامعتبر یا خالی است (${cleanId || "خالی"}).`
+    );
   }
 
   const url = `https://api.kavenegar.com/v1/${apiKey}/verify/deletetemplate.json?id=${encodeURIComponent(
     cleanId
   )}`;
 
-  const res = await fetch(url, { method: "GET", cache: "no-store" });
-  if (res.status === 404) {
-    return { notFoundInKavenegar: true };
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "GET", cache: "no-store" });
+  } catch (e) {
+    throw new TemplateOperationError(
+      "SYSTEM",
+      `خطای شبکه هنگام حذف الگو از کاوه‌نگار: ${
+        e instanceof Error ? e.message : "نامشخص"
+      }`
+    );
   }
 
-  const data = await parseKavenegarJsonSafely(res);
+  let rawText = "";
+  try {
+    rawText = await res.text();
+  } catch (e) {
+    throw new TemplateOperationError(
+      "SYSTEM",
+      `خطا در خواندن پاسخ حذف از کاوه‌نگار: ${
+        e instanceof Error ? e.message : "نامشخص"
+      }`
+    );
+  }
+
+  // کاوه‌نگار در برخی حساب‌ها یا الگوها روی deletetemplate پاسخ 404 خالی می‌دهد
+  if (res.status === 404 && (!rawText || !rawText.trim())) {
+    return { deleted: false, endpoint404Empty: true };
+  }
+
+  if (!rawText || !rawText.trim()) {
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `پاسخ خالی از کاوه‌نگار دریافت شد (HTTP ${res.status}).`,
+      res.status
+    );
+  }
+
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(rawText) as Record<string, unknown>;
+  } catch {
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `پاسخ غیر-JSON از کاوه‌نگار دریافت شد (HTTP ${res.status}): ${rawText.slice(
+        0,
+        160
+      )}`,
+      res.status
+    );
+  }
+
   const ret = (data.return || {}) as { status?: number; message?: string };
-  const returnStatus = Number(ret.status);
-  if (returnStatus === 404 || returnStatus === 411) {
-    return { notFoundInKavenegar: true };
-  }
-  if (returnStatus !== 200) {
-    throw new Error(ret.message || "خطا در حذف الگو از پنل کاوه‌نگار");
+  const statusCode = Number(ret.status) || res.status;
+
+  if (!res.ok || statusCode !== 200) {
+    throw new TemplateOperationError(
+      "KAVENEGAR",
+      `حذف الگو در کاوه‌نگار انجام نشد (شناسه ${cleanId}، کد ${statusCode}): ${
+        ret.message || "خطای نامشخص"
+      }`,
+      statusCode
+    );
   }
 
-  return { notFoundInKavenegar: false };
+  return { deleted: true, endpoint404Empty: false };
 }
