@@ -217,3 +217,50 @@ export async function assignTemplateToCategoryAction(input: {
     };
   }
 }
+
+export async function unassignTemplateFromCategoryAction(input: {
+  templateId?: string | null;
+  templateName?: string | null;
+  categoryKey?: string | null;
+}) {
+  try {
+    await requireSuperAdmin();
+
+    const cleanId = String(input.templateId || "").trim();
+    const cleanName = String(input.templateName || "").trim();
+
+    if (!cleanId && !cleanName) {
+      return {
+        success: false,
+        error: "[خطای سیستم] شناسه یا نام الگو برای جدا کردن از دسته مشخص نیست.",
+      };
+    }
+
+    if (cleanId && !cleanId.startsWith("default-tpl-")) {
+      await prisma.platformSmsTemplate.updateMany({
+        where: { id: cleanId },
+        data: { eventCategory: "UNASSIGNED" },
+      });
+    } else if (cleanName) {
+      await prisma.platformSmsTemplate.updateMany({
+        where: { templateName: cleanName },
+        data: { eventCategory: "UNASSIGNED" },
+      });
+    }
+
+    revalidatePath("/admin-dashboard/sms/categories");
+    if (input.categoryKey) {
+      revalidatePath(`/admin-dashboard/sms/categories/${input.categoryKey}`);
+    }
+    revalidatePath("/admin-dashboard/sms/templates");
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "[خطای سیستم] خطا در حذف الگو از دسته‌بندی.",
+    };
+  }
+}

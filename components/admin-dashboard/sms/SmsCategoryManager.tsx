@@ -13,6 +13,7 @@ import {
   Sparkles,
   ArrowUpLeft,
   Link2,
+  Unlink,
 } from "lucide-react";
 import { toastManager } from "@/components/ui/toast";
 import {
@@ -30,6 +31,7 @@ import { FieldGroup } from "@/components/ui/field";
 import {
   assignTemplateToCategoryAction,
   deleteSmsCategoryAction,
+  unassignTemplateFromCategoryAction,
   upsertSmsCategoryAction,
 } from "@/app/admin-dashboard/(dashboard)/sms/categories/actions";
 import {
@@ -98,6 +100,7 @@ export function SmsCategoryManager({
     initialCategories[0]?.key || "APPOINTMENT"
   );
   const [isLinking, setIsLinking] = React.useState(false);
+  const [unassigningId, setUnassigningId] = React.useState<string | null>(null);
 
   const [isSaving, setIsSaving] = React.useState(false);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
@@ -299,6 +302,39 @@ export function SmsCategoryManager({
     }
   }
 
+  async function handleUnassignTemplate(
+    tpl: AdminSmsTemplateItem,
+    categoryKey: string
+  ) {
+    const busyKey = `${tpl.id}-${categoryKey}`;
+    setUnassigningId(busyKey);
+    try {
+      const res = await unassignTemplateFromCategoryAction({
+        templateId: tpl.id,
+        templateName: tpl.templateName,
+        categoryKey,
+      });
+
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در حذف الگو از دسته",
+          description: res.error || "عملیات انجام نشد.",
+        });
+        return;
+      }
+
+      toastManager.add({
+        type: "success",
+        title: "الگو از دسته‌بندی جدا شد",
+        description: `اتصال «${tpl.title}» از این دسته‌بندی برداشته شد.`,
+      });
+      router.refresh();
+    } finally {
+      setUnassigningId(null);
+    }
+  }
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto w-full" dir="rtl">
       <div>
@@ -306,7 +342,7 @@ export function SmsCategoryManager({
           دسته‌بندی پیام‌ها، الگوها و دکمه‌های متغیر اختصاصی
         </h1>
         <p className="text-xs text-muted-foreground mt-1">
-          برای هر دسته‌بندی دکمه‌های متغیر اختصاصی تعریف کنید، الگوهای کاوه‌نگار را به دسته‌ها متصل کنید و وارد صفحه اختصاصی هر دسته شوید
+          برای هر دسته‌بندی دکمه‌های متغیر اختصاصی تعریف کنید، الگوهای کاوه‌نگار را به دسته‌ها متصل یا از آن‌ها جدا کنید و وارد صفحه اختصاصی هر دسته شوید
         </p>
       </div>
 
@@ -556,9 +592,9 @@ export function SmsCategoryManager({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {visibleCategories.map((cat) => {
-          const catTemplatesCount = templates.filter(
+          const catTemplates = templates.filter(
             (t) => t.eventCategory === cat.key
-          ).length;
+          );
 
           return (
             <Card key={cat.id} className="border-border/60 shadow-xs">
@@ -571,8 +607,11 @@ export function SmsCategoryManager({
                     <Badge variant="outline" className="font-mono text-[10px]">
                       {cat.key}
                     </Badge>
-                    <Badge variant="secondary" className="text-[10px] tabular-nums">
-                      {catTemplatesCount.toLocaleString("fa-IR")} الگو
+                    <Badge
+                      variant="secondary"
+                      className="text-[10px] tabular-nums"
+                    >
+                      {catTemplates.length.toLocaleString("fa-IR")} الگو
                     </Badge>
                   </div>
                   {cat.description && (
@@ -621,7 +660,7 @@ export function SmsCategoryManager({
                 </div>
               </CardHeader>
 
-              <CardContent className="pt-2">
+              <CardContent className="pt-2 space-y-3">
                 <div className="flex flex-wrap gap-1.5">
                   {cat.buttons.map((btn) => (
                     <Badge
@@ -638,6 +677,42 @@ export function SmsCategoryManager({
                     </Badge>
                   ))}
                 </div>
+
+                {catTemplates.length > 0 && (
+                  <div className="rounded-lg border border-border/50 bg-muted/20 p-2.5 space-y-1.5">
+                    <div className="text-[11px] font-medium text-muted-foreground">
+                      الگوهای متصل به این دسته:
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {catTemplates.map((tpl) => {
+                        const busyKey = `${tpl.id}-${cat.key}`;
+                        return (
+                          <div
+                            key={tpl.id}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-border/70 bg-background px-2 py-1 text-[11px]"
+                          >
+                            <span className="font-medium">{tpl.title}</span>
+                            <span className="font-mono text-[10px] text-muted-foreground">
+                              ({tpl.templateName})
+                            </span>
+                            <button
+                              type="button"
+                              disabled={unassigningId === busyKey}
+                              onClick={() =>
+                                handleUnassignTemplate(tpl, cat.key)
+                              }
+                              className="text-destructive hover:opacity-80 inline-flex items-center gap-0.5 text-[10px]"
+                              title="حذف اتصال از این دسته"
+                            >
+                              <Unlink className="size-3" />
+                              <span>حذف از دسته</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
           );
