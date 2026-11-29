@@ -342,21 +342,35 @@ export async function syncTemplateToKavenegar(
 
 export async function deleteKavenegarTemplateById(
   id: string | number
-): Promise<void> {
+): Promise<{ notFoundInKavenegar?: boolean }> {
   const apiKey = getKavenegarApiKey();
+  const cleanId = String(id ?? "").trim();
+  if (!cleanId) {
+    return { notFoundInKavenegar: true };
+  }
+
   const url = `https://api.kavenegar.com/v1/${apiKey}/verify/deletetemplate.json?id=${encodeURIComponent(
-    String(id)
+    cleanId
   )}`;
 
   const res = await fetch(url, { method: "GET", cache: "no-store" });
+  if (res.status === 404) {
+    return { notFoundInKavenegar: true };
+  }
   if (!res.ok) {
     throw new Error(`خطای HTTP کاوه‌نگار: ${res.status}`);
   }
 
   const data = await res.json();
-  if (data.return?.status !== 200) {
+  const returnStatus = Number(data.return?.status);
+  if (returnStatus === 404 || returnStatus === 411) {
+    return { notFoundInKavenegar: true };
+  }
+  if (returnStatus !== 200) {
     throw new Error(
       data.return?.message || "خطا در حذف الگو از پنل کاوه‌نگار"
     );
   }
+
+  return { notFoundInKavenegar: false };
 }

@@ -23,11 +23,20 @@ export function TemplateManagerClient({
   clinicOptions,
 }: TemplateManagerClientProps) {
   const router = useRouter();
+  const [dismissedDefaultIds, setDismissedDefaultIds] = React.useState<
+    string[]
+  >([]);
   const [editingTemplate, setEditingTemplate] =
     React.useState<AdminSmsTemplateItem | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [isSyncing, setIsSyncing] = React.useState(false);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
+
+  const visibleTemplates = React.useMemo(
+    () =>
+      initialTemplates.filter((tpl) => !dismissedDefaultIds.includes(tpl.id)),
+    [initialTemplates, dismissedDefaultIds]
+  );
 
   async function handleSubmit(
     values: TemplateFormValues,
@@ -101,10 +110,18 @@ export function TemplateManagerClient({
         return;
       }
 
+      if (id.startsWith("default-tpl-")) {
+        setDismissedDefaultIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      }
+
       toastManager.add({
         type: "success",
         title: "الگو حذف شد",
+        description: res.notFoundInKavenegar
+          ? "الگو در کاوه‌نگار یافت نشد و از لیست محلی پاک شد."
+          : "الگو با موفقیت حذف شد.",
       });
+
       if (editingTemplate?.id === id) {
         setEditingTemplate(null);
       }
@@ -134,7 +151,7 @@ export function TemplateManagerClient({
       />
 
       <TemplateRemoteListCard
-        templates={initialTemplates}
+        templates={visibleTemplates}
         onSyncFromKavenegar={handleSync}
         onEditTemplate={(tpl) => setEditingTemplate(tpl)}
         onDeleteTemplate={handleDelete}

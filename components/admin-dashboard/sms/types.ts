@@ -21,12 +21,21 @@ export interface AdminSmsTemplateItem {
   key: string;
   title: string;
   templateName: string;
+  kavenegarTemplateId?: string | null;
+  clinicIdPrefix?: string | null;
   eventCategory: string;
   sourceType: 0 | 1;
   sendMethod: 1 | 2;
   fallBackMethod: 0 | 1 | 2 | 3;
+  switchTTL?: number | null;
+  sourceUrl?: string | null;
+  sourceName?: string | null;
+  primaryLineNumber?: string | null;
+  secondaryLineNumber?: string | null;
   approvalStatus: SmsApprovalStatus;
   patternText: string;
+  textMessage?: string | null;
+  voiceMessage?: string | null;
   tokenMapping: Partial<Record<KavenegarTokenSlot, string>>;
   isActive: boolean;
 }
@@ -108,7 +117,7 @@ export const SITE_SMS_VARIABLES: SiteSmsVariable[] = [
     key: "appointmentTime",
     label: "ساعت نوبت",
     group: "مرکز و نوبت",
-    isNumeric: true,
+    isNumeric: false,
     sampleValue: "16:05",
   },
   {
@@ -160,7 +169,7 @@ export const DEFAULT_ADMIN_SMS_TEMPLATES: AdminSmsTemplateItem[] = [
     fallBackMethod: 0,
     approvalStatus: "Approved",
     patternText:
-      "%token عزیز نوبت شما در کلینک %token2 در تاریخ %token3 درساعت $token10 ثبت شد شماره تماس: $token20",
+      "%token عزیز نوبت شما در کلینک %token2 در تاریخ %token3 درساعت %token10 ثبت شد شماره تماس: %token20",
     tokenMapping: {
       token: "clientName",
       token2: "clinicName",
@@ -181,7 +190,7 @@ export const DEFAULT_ADMIN_SMS_TEMPLATES: AdminSmsTemplateItem[] = [
     fallBackMethod: 1,
     approvalStatus: "PendingReview",
     patternText:
-      "%token عزیز یادآوری نوبت شما در %token2 برای تاریخ %token3 ساعت $token10",
+      "%token عزیز یادآوری نوبت شما در %token2 برای تاریخ %token3 ساعت %token10",
     tokenMapping: {
       token: "clientName",
       token2: "clinicName",
@@ -194,10 +203,13 @@ export const DEFAULT_ADMIN_SMS_TEMPLATES: AdminSmsTemplateItem[] = [
 
 export function formatTokenPlaceholder(
   slot: KavenegarTokenSlot,
-  variableKey?: string
+  variableKey?: string,
+  options?: { allowDollarPrefix?: boolean }
 ): string {
   const variable = SITE_SMS_VARIABLES.find((v) => v.key === variableKey);
-  const prefix = variable?.isNumeric ? "$" : "%";
+  const useDollar =
+    Boolean(options?.allowDollarPrefix) && Boolean(variable?.isNumeric);
+  const prefix = useDollar ? "$" : "%";
   return `${prefix}${slot}`;
 }
 

@@ -78,7 +78,11 @@ function pickBestTemplateMessage(
   if (chosen && chosen.toLowerCase() !== "token") {
     return chosen;
   }
-  if (fallbackExisting && fallbackExisting.trim() && fallbackExisting.trim().toLowerCase() !== "token") {
+  if (
+    fallbackExisting &&
+    fallbackExisting.trim() &&
+    fallbackExisting.trim().toLowerCase() !== "token"
+  ) {
     return fallbackExisting.trim();
   }
   return chosen || fallbackExisting || "";
@@ -117,7 +121,7 @@ export async function syncTemplatesFromKavenegarAction() {
             };
           }
         } catch {
-          // اگر دریافت جزئیات تکی خطا داد، از داده‌های لیست استفاده می‌شود
+          // استفاده از اطلاعات لیست در صورت خطای جزئیات تکی
         }
       }
 
@@ -353,12 +357,25 @@ export async function deleteTemplateAction(
 ) {
   try {
     await requireSuperAdmin();
-    if (kavenegarTemplateId) {
-      await deleteKavenegarTemplateById(kavenegarTemplateId);
+
+    const isLocalDefaultId = id.startsWith("default-tpl-");
+    let notFoundInKavenegar = false;
+
+    if (kavenegarTemplateId && kavenegarTemplateId.trim() !== "") {
+      const res = await deleteKavenegarTemplateById(kavenegarTemplateId.trim());
+      notFoundInKavenegar = Boolean(res.notFoundInKavenegar);
     }
-    await prisma.platformSmsTemplate.delete({ where: { id } });
+
+    if (!isLocalDefaultId) {
+      await prisma.platformSmsTemplate.deleteMany({ where: { id } });
+    }
+
     revalidatePath("/admin-dashboard/sms/templates");
-    return { success: true };
+    return {
+      success: true,
+      isLocalDefault: isLocalDefaultId,
+      notFoundInKavenegar,
+    };
   } catch (err: unknown) {
     return {
       success: false,
