@@ -29,6 +29,19 @@ interface TemplateManagerClientProps {
   pageDescription?: string;
 }
 
+function extractActionError(res: unknown, fallback: string): string {
+  if (
+    res &&
+    typeof res === "object" &&
+    "error" in res &&
+    typeof (res as { error?: unknown }).error === "string" &&
+    (res as { error: string }).error.trim()
+  ) {
+    return (res as { error: string }).error;
+  }
+  return fallback;
+}
+
 export function TemplateManagerClient({
   initialTemplates,
   clinicOptions,
@@ -70,7 +83,7 @@ export function TemplateManagerClient({
         toastManager.add({
           type: "error",
           title: "خطا در ثبت الگو",
-          description: res.error || "عملیات انجام نشد.",
+          description: extractActionError(res, "عملیات انجام نشد."),
         });
         return;
       }
@@ -100,7 +113,7 @@ export function TemplateManagerClient({
         toastManager.add({
           type: "error",
           title: "خطا در دریافت از کاوه‌نگار",
-          description: res.error || "لیست الگوها دریافت نشد.",
+          description: extractActionError(res, "لیست الگوها دریافت نشد."),
         });
         return;
       }
@@ -124,7 +137,7 @@ export function TemplateManagerClient({
         toastManager.add({
           type: "error",
           title: "خطا در حذف الگو",
-          description: res.error || "حذف انجام نشد.",
+          description: extractActionError(res, "حذف انجام نشد."),
         });
         return;
       }
@@ -164,7 +177,7 @@ export function TemplateManagerClient({
         toastManager.add({
           type: "error",
           title: "خطا در حذف الگو از دسته",
-          description: res.error || "عملیات انجام نشد.",
+          description: extractActionError(res, "عملیات انجام نشد."),
         });
         return;
       }
