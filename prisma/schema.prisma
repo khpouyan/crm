@@ -62,6 +62,12 @@ enum AccountingEntryType {
   DEBT   // بدهی به ذی‌نفع
 }
 
+enum SmsTemplateApprovalStatus {
+  Rejected
+  PendingReview
+  Approved
+}
+
 // ==========================================
 // 1. هویت، احراز هویت و دسترسی‌های سراسری
 // ==========================================
@@ -239,6 +245,7 @@ model Clinic {
   careSmsTemplates CareSmsTemplate[]
   bulkSmsCampaigns BulkSmsCampaign[]
   smsLogs          SmsLog[]
+  smsPackageOrders ClinicSmsPackageOrder[]
 
   subscriptions  ClinicSubscription[]
   supportTickets SupportTicket[]
@@ -996,8 +1003,79 @@ model AccountingLedgerEntry {
 }
 
 // ==========================================
-// 12. سیستم اطلاع‌رسانی و پیامک
+// 12. سیستم اطلاع‌رسانی، پیامک و تماس صوتی کاوه‌نگار
 // ==========================================
+model AdminSmsSetting {
+  id                     String   @id @default(uuid())
+  defaultSourceType      Int      @default(0)
+  defaultFallBackMethod  Int      @default(0)
+  clinicSmsUnitPriceRial Int      @default(2500)
+  clinicVoicePriceRial   Int      @default(3500)
+  webhookSecret          String?
+  updatedAt              DateTime @default(now()) @updatedAt
+}
+
+model PlatformSmsTemplate {
+  id             String                    @id @default(uuid())
+  key            String                    @unique
+  title          String
+  templateName   String
+  eventCategory  String                    @default("APPOINTMENT")
+  sourceType     Int                       @default(0)
+  sendMethod     Int                       @default(1)
+  fallBackMethod Int                       @default(0)
+  approvalStatus SmsTemplateApprovalStatus @default(PendingReview)
+  patternText    String                    @db.Text
+  tokenMapping   Json                      @default("{}")
+  isActive       Boolean                   @default(true)
+  sortOrder      Int                       @default(0)
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @default(now()) @updatedAt
+}
+
+model SmsPackage {
+  id             String   @id @default(uuid())
+  title          String
+  description    String?  @db.Text
+  smsCount       Int      @default(0)
+  voiceCallCount Int      @default(0)
+  priceRial      Int
+  isActive       Boolean  @default(true)
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  orders ClinicSmsPackageOrder[]
+}
+
+model ClinicSmsPackageOrder {
+  id             String   @id @default(uuid())
+  clinicId       String
+  packageId      String
+  smsCount       Int      @default(0)
+  voiceCallCount Int      @default(0)
+  salePriceRial  Int
+  status         String   @default("COMPLETED")
+  createdAt      DateTime @default(now())
+
+  clinic  Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  package SmsPackage @relation(fields: [packageId], references: [id], onDelete: Restrict)
+
+  @@index([clinicId, createdAt])
+  @@index([packageId])
+}
+
+model SmsWebhookEndpoint {
+  id        String   @id @default(uuid())
+  title     String
+  eventType String   @default("INBOUND_SMS")
+  url       String
+  isActive  Boolean  @default(true)
+  notes     String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
 model ClinicSmsSetting {
   id       String @id @default(uuid())
   clinicId String @unique

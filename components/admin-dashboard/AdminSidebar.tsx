@@ -80,10 +80,10 @@ export const adminSidebarData = {
       title: "پنل پیامکی",
       icon: MessageCircleCheck,
       items: [
-        { title: "داشبورد", href: "/admin-dashboard/smspanel" },
-        { title: "مدیریت قالب ها", href: "/admin-dashboard/smspanel" },
-        { title: "شارژ اعتبار", href: "/admin-dashboard/clinics" },
-        { title: "خطوط اختصاصی", href: "/admin-dashboard/smspanel" },
+        { title: "داشبورد و موجودی", href: "/admin-dashboard/sms" },
+        { title: "مدیریت قالب‌ها", href: "/admin-dashboard/sms" },
+        { title: "تعرفه، پکیج و سود/زیان", href: "/admin-dashboard/sms" },
+        { title: "فال‌بک و وب‌هوک‌ها", href: "/admin-dashboard/sms" },
       ],
     },
     {
