@@ -1016,21 +1016,30 @@ model AdminSmsSetting {
 }
 
 model PlatformSmsTemplate {
-  id             String                    @id @default(uuid())
-  key            String                    @unique
-  title          String
-  templateName   String
-  eventCategory  String                    @default("APPOINTMENT")
-  sourceType     Int                       @default(0)
-  sendMethod     Int                       @default(1)
-  fallBackMethod Int                       @default(0)
-  approvalStatus SmsTemplateApprovalStatus @default(PendingReview)
-  patternText    String                    @db.Text
-  tokenMapping   Json                      @default("{}")
-  isActive       Boolean                   @default(true)
-  sortOrder      Int                       @default(0)
-  createdAt      DateTime                  @default(now())
-  updatedAt      DateTime                  @default(now()) @updatedAt
+  id                  String                    @id @default(uuid())
+  key                 String                    @unique
+  title               String
+  templateName        String
+  kavenegarTemplateId String?
+  clinicIdPrefix      String?
+  eventCategory       String                    @default("APPOINTMENT")
+  sourceType          Int                       @default(0)
+  sendMethod          Int                       @default(1)
+  fallBackMethod      Int                       @default(0)
+  switchTTL           Int?
+  sourceUrl           String?
+  sourceName          String?
+  primaryLineNumber   String?
+  secondaryLineNumber String?
+  approvalStatus      SmsTemplateApprovalStatus @default(PendingReview)
+  patternText         String                    @db.Text
+  textMessage         String?                   @db.Text
+  voiceMessage        String?                   @db.Text
+  tokenMapping        Json                      @default("{}")
+  isActive            Boolean                   @default(true)
+  sortOrder           Int                       @default(0)
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @default(now()) @updatedAt
 }
 
 model SmsPackage {
