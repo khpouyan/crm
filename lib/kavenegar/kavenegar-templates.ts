@@ -506,7 +506,7 @@ export async function deleteKavenegarTemplateById(
 
   let res: Response;
   try {
-    res = await fetch(url, { method: "GET", cache: "no-store" });
+    res = await fetch(url, { method: "DELETE", cache: "no-store" });
   } catch (e) {
     throw new TemplateOperationError(
       "SYSTEM",
@@ -528,7 +528,6 @@ export async function deleteKavenegarTemplateById(
     );
   }
 
-  // کاوه‌نگار در برخی حساب‌ها یا الگوها روی deletetemplate پاسخ 404 خالی می‌دهد
   if (res.status === 404 && (!rawText || !rawText.trim())) {
     return { deleted: false, endpoint404Empty: true };
   }

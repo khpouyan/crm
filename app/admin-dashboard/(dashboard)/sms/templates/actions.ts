@@ -151,29 +151,52 @@ export async function syncTemplatesFromKavenegarAction() {
         existing?.patternText || existing?.textMessage || existing?.voiceMessage
       );
 
+      const nextRemoteId = remoteId || existing?.kavenegarTemplateId || null;
+      const nextPatternText = fullPatternText || existing?.patternText || "%token";
+      const nextTextMessage =
+        (remote.smsMessage && remote.smsMessage.trim()) ||
+        existing?.textMessage ||
+        fullPatternText ||
+        null;
+      const nextVoiceMessage =
+        (remote.callMessage && remote.callMessage.trim()) ||
+        existing?.voiceMessage ||
+        null;
+      const nextPrimaryLine =
+        remote.primaryLineNumber ?? existing?.primaryLineNumber ?? null;
+      const nextSecondaryLine =
+        remote.secondaryLineNumber ?? existing?.secondaryLineNumber ?? null;
+      const nextSwitchTTL = remote.switchTTL ?? existing?.switchTTL ?? null;
+
       try {
         if (existing) {
+          const hasChanges =
+            (existing.kavenegarTemplateId || null) !== nextRemoteId ||
+            existing.templateName !== remoteName ||
+            existing.approvalStatus !== status ||
+            existing.patternText !== nextPatternText ||
+            (existing.textMessage || null) !== nextTextMessage ||
+            (existing.voiceMessage || null) !== nextVoiceMessage ||
+            (existing.primaryLineNumber || null) !== nextPrimaryLine ||
+            (existing.secondaryLineNumber || null) !== nextSecondaryLine ||
+            (existing.switchTTL ?? null) !== nextSwitchTTL;
+
+          if (!hasChanges) {
+            continue;
+          }
+
           await prisma.platformSmsTemplate.update({
             where: { id: existing.id },
             data: {
-              kavenegarTemplateId: remoteId || existing.kavenegarTemplateId,
+              kavenegarTemplateId: nextRemoteId,
               templateName: remoteName,
               approvalStatus: status,
-              patternText: fullPatternText || existing.patternText,
-              textMessage:
-                (remote.smsMessage && remote.smsMessage.trim()) ||
-                existing.textMessage ||
-                fullPatternText ||
-                null,
-              voiceMessage:
-                (remote.callMessage && remote.callMessage.trim()) ||
-                existing.voiceMessage ||
-                null,
-              primaryLineNumber:
-                remote.primaryLineNumber ?? existing.primaryLineNumber,
-              secondaryLineNumber:
-                remote.secondaryLineNumber ?? existing.secondaryLineNumber,
-              switchTTL: remote.switchTTL ?? existing.switchTTL,
+              patternText: nextPatternText,
+              textMessage: nextTextMessage,
+              voiceMessage: nextVoiceMessage,
+              primaryLineNumber: nextPrimaryLine,
+              secondaryLineNumber: nextSecondaryLine,
+              switchTTL: nextSwitchTTL,
             },
           });
         } else {
@@ -188,12 +211,12 @@ export async function syncTemplatesFromKavenegarAction() {
               kavenegarTemplateId: remoteId || null,
               sendMethod,
               approvalStatus: status,
-              patternText: fullPatternText || "%token",
-              textMessage: remote.smsMessage || fullPatternText || null,
-              voiceMessage: remote.callMessage || null,
-              primaryLineNumber: remote.primaryLineNumber || null,
-              secondaryLineNumber: remote.secondaryLineNumber || null,
-              switchTTL: remote.switchTTL ?? null,
+              patternText: nextPatternText,
+              textMessage: nextTextMessage,
+              voiceMessage: nextVoiceMessage,
+              primaryLineNumber: nextPrimaryLine,
+              secondaryLineNumber: nextSecondaryLine,
+              switchTTL: nextSwitchTTL,
               isActive: true,
             },
           });
