@@ -9,6 +9,7 @@ import {
   ChevronsUpDown,
   CreditCard,
   FolderArchive,
+  Mail,
   MessageCircleCheck,
   Package,
   Settings2,
@@ -256,6 +257,28 @@ const COLLAPSIBLE_GROUPS: NavGroupItem[] = [
     ],
   },
   {
+    title: "پیامک‌ها",
+    icon: Mail,
+    items: [
+      {
+        title: "پیام‌های سیستمی",
+        href: "/clinic-dashboard/sms/system-messages",
+      },
+      {
+        title: "پیام‌های مراقبتی",
+        href: "/clinic-dashboard/sms/care-messages",
+      },
+      {
+        title: "پیام‌های انبوه",
+        href: "/clinic-dashboard/sms/bulk-messages",
+      },
+      {
+        title: "گزارشات",
+        href: "/clinic-dashboard/sms/reports",
+      },
+    ],
+  },
+  {
     title: "تنظیمات",
     icon: Settings2,
     requiredAnyPermissions: [
@@ -281,443 +304,388 @@ const COLLAPSIBLE_GROUPS: NavGroupItem[] = [
         requiredAnyPermissions: ["management.settings", "finance.accounting"],
       },
       {
-        title: "نوبت دهی",
-        requiredAnyPermissions: [
-          "appointments.settings",
-          "appointments.self_schedule",
-          "management.settings",
-        ],
+        title: "تنظیمات نوبت دهی",
         items: [
           {
-            title: "ساعات کاری کلینیک",
+            title: "ساعت کاری",
             href: "/clinic-dashboard/settings/appointments/working-hours",
             requiredAnyPermissions: ["appointments.settings"],
           },
           {
-            title: "مدیریت مکان‌ها",
+            title: "مکان‌ها",
             href: "/clinic-dashboard/settings/appointments/spaces",
-            requiredAnyPermissions: [
-              "appointments.settings",
-              "management.settings",
-            ],
+            requiredAnyPermissions: ["appointments.settings", "management.settings"],
           },
           {
-            title: "زمان‌بندی پرسنل و سرویس‌ها",
+            title: "زمان‌بندی پرسنل",
             href: "/clinic-dashboard/settings/appointments/staff-schedule",
             requiredAnyPermissions: [
               "appointments.settings",
-              "appointments.self_schedule",
               "management.settings",
+              "appointments.self_schedule",
             ],
           },
         ],
       },
-      {
-        title: "مدیریت پرسنل و دسترسی‌ها",
-        href: "/clinic-dashboard/staffs",
-        requiredAnyPermissions: ["management.settings"],
-      },
     ],
   },
 ]
 
-const SINGLE_BOTTOM_ITEMS: NavSingleItem[] = [
+const SECONDARY_ITEMS: NavSingleItem[] = [
   {
-    name: "تعریف سرویس و خدمات",
-    icon: Toolbox,
-    href: "/clinic-dashboard/services",
-    requiredAnyPermissions: [
-      "services.view",
-      "services.create",
-      "services.edit",
-    ],
-  },
-  {
-    name: "مدیریت پرسنل و دسترسی‌ها",
+    name: "پرسنل",
     icon: Users,
     href: "/clinic-dashboard/staffs",
     requiredAnyPermissions: ["management.settings"],
   },
+  {
+    name: "ابزارها",
+    icon: Toolbox,
+    href: "/clinic-dashboard/tools",
+    requiredAnyPermissions: ["tools.inventory_view"],
+  },
 ]
 
-const ACTIVE_ITEM_CLASS =
-  "data-[active=true]:bg-primary/15 data-[active=true]:font-semibold data-[active=true]:text-primary dark:data-[active=true]:bg-primary/20 dark:data-[active=true]:text-sidebar-foreground"
-
-function hasModuleAccess(
-  clinic: SidebarClinicProp,
-  requiredModule?: string
-): boolean {
-  if (!requiredModule) return true
-  if (!clinic.enabledModules || clinic.enabledModules.length === 0) {
-    return false
-  }
-  return clinic.enabledModules.includes(requiredModule)
-}
-
-function canSee(
+function hasAccessToItem(
   user: SidebarUserProp,
-  clinic: SidebarClinicProp,
+  enabledModules: string[] | undefined,
   requiredAnyPermissions?: PermissionKey[],
   requiredModule?: string
 ): boolean {
-  if (!hasModuleAccess(clinic, requiredModule)) {
-    return false
+  if (requiredModule && Array.isArray(enabledModules)) {
+    if (!enabledModules.includes(requiredModule)) {
+      return false;
+    }
   }
+
+  if (user.isOwner) {
+    return true;
+  }
+
   if (!requiredAnyPermissions || requiredAnyPermissions.length === 0) {
-    return true
+    return true;
   }
-  if (user.isOwner) return true
-  return requiredAnyPermissions.some((perm) => user.permissions.includes(perm))
+
+  return requiredAnyPermissions.some((perm) => user.permissions.includes(perm));
 }
 
-function subItemHasActivePath(sub: NavSubItem, pathname: string): boolean {
-  if (sub.href && pathname.startsWith(sub.href.split("?")[0])) {
-    return true
-  }
-  if (sub.items) {
-    return sub.items.some((leaf) =>
-      pathname.startsWith(leaf.href.split("?")[0])
-    )
-  }
-  return false
+function ClinicBrandHeader({ clinic }: { clinic: SidebarClinicProp }) {
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem className="flex items-center gap-2.5 p-1.5">
+        <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+          <User className="size-4" />
+        </div>
+        <div className="grid flex-1 text-start text-sm leading-tight">
+          <span className="truncate font-semibold">{clinic.name}</span>
+          <span className="truncate text-xs text-muted-foreground">
+            {clinic.planName || "پنل کلینیک"}
+          </span>
+        </div>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  )
 }
 
-export interface ClinicSidebarProps extends React.ComponentProps<
-  typeof Sidebar
-> {
-  clinic: SidebarClinicProp
+function NavSingleList({
+  items,
+  user,
+  enabledModules,
+}: {
+  items: NavSingleItem[]
   user: SidebarUserProp
-}
-
-export function ClinicSidebar({ clinic, user, ...props }: ClinicSidebarProps) {
+  enabledModules?: string[]
+}) {
   const pathname = usePathname()
   const { isMobile, setOpenMobile } = useSidebar()
 
-  const closeMobileSidebar = React.useCallback(() => {
-    if (isMobile) {
-      setOpenMobile(false)
-    }
-  }, [isMobile, setOpenMobile])
-
-  const visibleTopItems = SINGLE_TOP_ITEMS.filter((item) =>
-    canSee(user, clinic, item.requiredAnyPermissions, item.requiredModule)
+  const visibleItems = items.filter((item) =>
+    hasAccessToItem(
+      user,
+      enabledModules,
+      item.requiredAnyPermissions,
+      item.requiredModule
+    )
   )
 
-  const visibleGroups = React.useMemo(
-    () =>
-      COLLAPSIBLE_GROUPS.filter((group) =>
-        canSee(user, clinic, group.requiredAnyPermissions, group.requiredModule)
-      )
-        .map((group) => ({
-          ...group,
-          items: group.items
-            .filter((sub) =>
-              canSee(user, clinic, sub.requiredAnyPermissions, sub.requiredModule)
-            )
-            .map((sub) =>
-              sub.items
-                ? {
-                    ...sub,
-                    items: sub.items.filter((leaf) =>
-                      canSee(
-                        user,
-                        clinic,
-                        leaf.requiredAnyPermissions,
-                        leaf.requiredModule
-                      )
-                    ),
-                  }
-                : sub
-            )
-            .filter((sub) => !sub.items || sub.items.length > 0),
-        }))
-        .filter((group) => group.items.length > 0),
-    [user, clinic]
-  )
+  return (
+    <SidebarMenu>
+      {visibleItems.map((item) => {
+        const isActive =
+          item.href === "/clinic-dashboard"
+            ? pathname === item.href
+            : pathname === item.href || pathname.startsWith(`${item.href}/`)
 
-  const visibleBottomItems = SINGLE_BOTTOM_ITEMS.filter((item) =>
-    canSee(user, clinic, item.requiredAnyPermissions, item.requiredModule)
-  )
-
-  const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>(
-    () => {
-      const initial: Record<string, boolean> = {}
-      for (const group of visibleGroups) {
-        initial[group.title] = group.items.some((sub) =>
-          subItemHasActivePath(sub, pathname)
+        return (
+          <SidebarMenuItem className="px-3" key={item.name}>
+            <SidebarMenuButton
+              tooltip={item.name}
+              isActive={isActive}
+              className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
+              render={
+                <Link
+                  href={item.href}
+                  onClick={() => {
+                    if (isMobile) setOpenMobile(false)
+                  }}
+                />
+              }
+            >
+              <item.icon className="size-4" />
+              <span className="font-medium">{item.name}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
         )
-        for (const sub of group.items) {
-          if (sub.items) {
-            initial[`${group.title}::${sub.title}`] = subItemHasActivePath(
-              sub,
-              pathname
-            )
-          }
-        }
-      }
-      return initial
-    }
+      })}
+    </SidebarMenu>
   )
+}
 
-  React.useEffect(() => {
-    setOpenGroups((prev) => {
-      const next = { ...prev }
-      for (const group of visibleGroups) {
-        if (group.items.some((sub) => subItemHasActivePath(sub, pathname))) {
-          next[group.title] = true
-        }
-        for (const sub of group.items) {
-          if (sub.items && subItemHasActivePath(sub, pathname)) {
-            next[`${group.title}::${sub.title}`] = true
+function NavCollapsibleGroups({
+  groups,
+  user,
+  enabledModules,
+}: {
+  groups: NavGroupItem[]
+  user: SidebarUserProp
+  enabledModules?: string[]
+}) {
+  const pathname = usePathname()
+  const { isMobile, setOpenMobile } = useSidebar()
+
+  const visibleGroups = groups
+    .filter((group) =>
+      hasAccessToItem(
+        user,
+        enabledModules,
+        group.requiredAnyPermissions,
+        group.requiredModule
+      )
+    )
+    .map((group) => {
+      const filteredItems = group.items
+        .filter((sub) =>
+          hasAccessToItem(
+            user,
+            enabledModules,
+            sub.requiredAnyPermissions,
+            sub.requiredModule
+          )
+        )
+        .map((sub) => {
+          if (sub.items) {
+            const filteredLeafs = sub.items.filter((leaf) =>
+              hasAccessToItem(
+                user,
+                enabledModules,
+                leaf.requiredAnyPermissions,
+                leaf.requiredModule
+              )
+            )
+            return { ...sub, items: filteredLeafs }
           }
-        }
-      }
-      return next
+          return sub
+        })
+        .filter((sub) => (sub.items ? sub.items.length > 0 : Boolean(sub.href)))
+
+      return { ...group, items: filteredItems }
     })
-    closeMobileSidebar()
-  }, [pathname, visibleGroups, closeMobileSidebar])
+    .filter((group) => group.items.length > 0)
 
-  const isRouteActive = (href: string) => {
-    const cleanHref = href.split("?")[0]
-    if (cleanHref === "/clinic-dashboard") {
-      return pathname === "/clinic-dashboard"
-    }
-    return pathname === cleanHref || pathname.startsWith(`${cleanHref}/`)
-  }
+  return (
+    <SidebarGroup>
+      <SidebarMenu>
+        {visibleGroups.map((group) => {
+          const isGroupActive = group.items.some((sub) => {
+            if (sub.href) {
+              const clean = sub.href.split("?")[0]
+              return pathname === clean || pathname.startsWith(`${clean}/`)
+            }
+            return sub.items?.some((leaf) => {
+              const clean = leaf.href.split("?")[0]
+              return pathname === clean || pathname.startsWith(`${clean}/`)
+            })
+          })
 
+          return (
+            <Collapsible
+              key={group.title}
+              defaultOpen={isGroupActive || group.title === "پیامک‌ها"}
+              className="group/collapsible"
+            >
+              <SidebarMenuItem>
+                <CollapsibleTrigger
+                  render={
+                    <SidebarMenuButton
+                      tooltip={group.title}
+                      isActive={isGroupActive}
+                      className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
+                    />
+                  }
+                >
+                  <group.icon className="size-4" />
+                  <span>{group.title}</span>
+                  <ChevronRight className="ms-auto transition-transform duration-200 group-data-[open]/collapsible:rotate-90 rtl:-scale-x-100 rtl:group-data-[open]/collapsible:-rotate-90" />
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <SidebarMenuSub>
+                    {group.items.map((sub) => {
+                      if (sub.items && sub.items.length > 0) {
+                        return (
+                          <SidebarMenuSubItem key={sub.title}>
+                            <div className="py-1 text-[11px] font-semibold text-muted-foreground">
+                              {sub.title}
+                            </div>
+                            <div className="space-y-0.5 ps-2">
+                              {sub.items.map((leaf) => {
+                                const cleanLeaf = leaf.href.split("?")[0]
+                                const isLeafActive =
+                                  pathname === cleanLeaf ||
+                                  pathname.startsWith(`${cleanLeaf}/`)
+                                return (
+                                  <SidebarMenuSubButton
+                                    key={leaf.title}
+                                    isActive={isLeafActive}
+                                    className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
+                                    render={
+                                      <Link
+                                        href={leaf.href}
+                                        onClick={() => {
+                                          if (isMobile) setOpenMobile(false)
+                                        }}
+                                      >
+                                        {leaf.title}
+                                      </Link>
+                                    }
+                                  />
+                                )
+                              })}
+                            </div>
+                          </SidebarMenuSubItem>
+                        )
+                      }
+
+                      const cleanHref = (sub.href || "#").split("?")[0]
+                      const isSubActive =
+                        pathname === cleanHref ||
+                        pathname.startsWith(`${cleanHref}/`)
+
+                      return (
+                        <SidebarMenuSubItem key={sub.title}>
+                          <SidebarMenuSubButton
+                            isActive={isSubActive}
+                            className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
+                            render={
+                              <Link
+                                href={sub.href || "#"}
+                                onClick={() => {
+                                  if (isMobile) setOpenMobile(false)
+                                }}
+                              >
+                                {sub.title}
+                              </Link>
+                            }
+                          />
+                        </SidebarMenuSubItem>
+                      )
+                    })}
+                  </SidebarMenuSub>
+                </CollapsibleContent>
+              </SidebarMenuItem>
+            </Collapsible>
+          )
+        })}
+      </SidebarMenu>
+    </SidebarGroup>
+  )
+}
+
+function NavFooterUser({ user }: { user: SidebarUserProp }) {
+  const { isMobile } = useSidebar()
+
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <SidebarMenuButton
+                size="lg"
+                className="data-[popup-open]:bg-sidebar-accent data-[popup-open]:text-sidebar-accent-foreground"
+              />
+            }
+          >
+            <Avatar className="size-8 rounded-lg">
+              {user.avatar ? <AvatarImage src={user.avatar} alt={user.name} /> : null}
+              <AvatarFallback className="rounded-lg">
+                {user.name.slice(0, 2)}
+              </AvatarFallback>
+            </Avatar>
+            <div className="grid flex-1 text-start text-sm leading-tight">
+              <span className="truncate font-semibold">{user.name}</span>
+              <span className="truncate text-xs text-muted-foreground">
+                {user.jobTitle}
+              </span>
+            </div>
+            <ChevronsUpDown className="ms-auto size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            className="min-w-56 rounded-lg"
+            side={isMobile ? "bottom" : "left"}
+            align="end"
+            sideOffset={4}
+          >
+            <DropdownMenuGroup>
+              <DropdownMenuItem render={<Link href="/clinic-dashboard/settings/panel" />}>
+                <CreditCard className="size-4" />
+                وضعیت اشتراک
+              </DropdownMenuItem>
+              <DropdownMenuItem render={<Link href="/clinic-dashboard/settings/clinic-profile" />}>
+                <Settings2 className="size-4" />
+                اطلاعات مرکز
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <LogoutButton />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  )
+}
+
+export function ClinicSidebar({
+  clinic,
+  user,
+  ...props
+}: React.ComponentProps<typeof Sidebar> & {
+  clinic: SidebarClinicProp
+  user: SidebarUserProp
+}) {
   return (
     <Sidebar side="right" dir="rtl" collapsible="icon" {...props}>
       <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem className="flex gap-2 p-1">
-            <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-              <User className="size-4" />
-            </div>
-            <div className="grid flex-1 text-start text-sm leading-tight">
-              <span className="truncate font-semibold">{clinic.name}</span>
-              <span className="truncate text-xs text-muted-foreground">
-                {clinic.planName
-                  ? `${clinic.planName} • ${(clinic.daysRemaining ?? 0).toLocaleString("fa-IR")} روز`
-                  : user.jobTitle}
-              </span>
-            </div>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        <ClinicBrandHeader clinic={clinic} />
       </SidebarHeader>
-
-      <SidebarContent>
-        <SidebarMenu>
-          {visibleTopItems.map((item) => (
-            <SidebarMenuItem className="px-3" key={item.name}>
-              <SidebarMenuButton
-                tooltip={item.name}
-                isActive={isRouteActive(item.href)}
-                className={ACTIVE_ITEM_CLASS}
-                render={
-                  <Link href={item.href} onClick={closeMobileSidebar} />
-                }
-              >
-                <item.icon className="size-4" />
-                <span className="font-medium">{item.name}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
-        </SidebarMenu>
-
-        {visibleGroups.length > 0 && (
-          <SidebarGroup>
-            <SidebarMenu>
-              {visibleGroups.map((group) => (
-                <Collapsible
-                  key={group.title}
-                  open={Boolean(openGroups[group.title])}
-                  onOpenChange={(isOpen) =>
-                    setOpenGroups((prev) => ({
-                      ...prev,
-                      [group.title]: isOpen,
-                    }))
-                  }
-                  className="group/collapsible"
-                >
-                  <SidebarMenuItem>
-                    <CollapsibleTrigger
-                      render={<SidebarMenuButton tooltip={group.title} />}
-                    >
-                      <group.icon className="size-4" />
-                      <span>{group.title}</span>
-                      <ChevronRight className="ms-auto transition-transform duration-300 group-data-[open]/collapsible:rotate-90 rtl:-scale-x-100 rtl:group-data-[open]/collapsible:-rotate-90" />
-                    </CollapsibleTrigger>
-                    <CollapsibleContent>
-                      <SidebarMenuSub className="border-s-1 border-primary/20">
-                        {group.items.map((subItem) =>
-                          subItem.items ? (
-                            <SidebarMenuSubItem key={subItem.title}>
-                              <Collapsible
-                                open={Boolean(
-                                  openGroups[`${group.title}::${subItem.title}`]
-                                )}
-                                onOpenChange={(isOpen) =>
-                                  setOpenGroups((prev) => ({
-                                    ...prev,
-                                    [`${group.title}::${subItem.title}`]:
-                                      isOpen,
-                                  }))
-                                }
-                                className="group/subcollapsible"
-                              >
-                                <CollapsibleTrigger
-                                  nativeButton={false}
-                                  render={
-                                    <SidebarMenuSubButton className="w-full cursor-pointer justify-between" />
-                                  }
-                                >
-                                  <span>{subItem.title}</span>
-                                  <ChevronRight className="ms-auto size-3.5 transition-transform duration-300 group-data-[open]/subcollapsible:rotate-90 rtl:-scale-x-100 rtl:group-data-[open]/subcollapsible:-rotate-90" />
-                                </CollapsibleTrigger>
-                                <CollapsibleContent>
-                                  <SidebarMenuSub className="me-0 border-s-1 border-primary/20 ps-2.5">
-                                    {subItem.items.map((leafItem) => (
-                                      <SidebarMenuSubItem key={leafItem.title}>
-                                        <SidebarMenuSubButton
-                                          isActive={
-                                            pathname ===
-                                            leafItem.href.split("?")[0]
-                                          }
-                                          className={ACTIVE_ITEM_CLASS}
-                                          render={
-                                            <Link
-                                              href={leafItem.href}
-                                              onClick={closeMobileSidebar}
-                                            >
-                                              {leafItem.title}
-                                            </Link>
-                                          }
-                                        />
-                                      </SidebarMenuSubItem>
-                                    ))}
-                                  </SidebarMenuSub>
-                                </CollapsibleContent>
-                              </Collapsible>
-                            </SidebarMenuSubItem>
-                          ) : (
-                            <SidebarMenuSubItem key={subItem.title}>
-                              <SidebarMenuSubButton
-                                isActive={
-                                  pathname ===
-                                  (subItem.href || "").split("?")[0]
-                                }
-                                className={ACTIVE_ITEM_CLASS}
-                                render={
-                                  <Link
-                                    href={subItem.href || "#"}
-                                    onClick={closeMobileSidebar}
-                                  >
-                                    {subItem.title}
-                                  </Link>
-                                }
-                              />
-                            </SidebarMenuSubItem>
-                          )
-                        )}
-                      </SidebarMenuSub>
-                    </CollapsibleContent>
-                  </SidebarMenuItem>
-                </Collapsible>
-              ))}
-            </SidebarMenu>
-          </SidebarGroup>
-        )}
-
-        <SidebarMenu>
-          {visibleBottomItems.map((item) => (
-            <SidebarMenuItem className="px-3" key={item.name}>
-              <SidebarMenuButton
-                tooltip={item.name}
-                isActive={isRouteActive(item.href)}
-                className={ACTIVE_ITEM_CLASS}
-                render={
-                  <Link href={item.href} onClick={closeMobileSidebar} />
-                }
-              >
-                <item.icon className="size-4" />
-                <span className="font-medium">{item.name}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
-        </SidebarMenu>
+      <SidebarContent className="space-y-2">
+        <NavSingleList
+          items={SINGLE_TOP_ITEMS}
+          user={user}
+          enabledModules={clinic.enabledModules}
+        />
+        <NavCollapsibleGroups
+          groups={COLLAPSIBLE_GROUPS}
+          user={user}
+          enabledModules={clinic.enabledModules}
+        />
+        <NavSingleList
+          items={SECONDARY_ITEMS}
+          user={user}
+          enabledModules={clinic.enabledModules}
+        />
       </SidebarContent>
-
       <SidebarFooter>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <SidebarMenuButton
-                    size="lg"
-                    className="data-[popup-open]:bg-sidebar-accent data-[popup-open]:text-sidebar-accent-foreground"
-                  />
-                }
-              >
-                <Avatar className="size-8 rounded-lg">
-                  <AvatarImage src={user.avatar || undefined} alt={user.name} />
-                  <AvatarFallback className="rounded-lg">
-                    {user.name.slice(0, 2)}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="grid flex-1 text-start text-sm leading-tight">
-                  <span className="truncate font-semibold">{user.name}</span>
-                  <span
-                    dir="ltr"
-                    className="truncate text-start text-xs text-muted-foreground"
-                  >
-                    {user.phone}
-                  </span>
-                </div>
-                <ChevronsUpDown className="ms-auto size-4" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                className="min-w-56 rounded-lg"
-                side={isMobile ? "bottom" : "left"}
-                align="end"
-                sideOffset={4}
-              >
-                {canSee(user, clinic, [
-                  "finance.accounting",
-                  "management.settings",
-                ]) && (
-                  <>
-                    <DropdownMenuGroup>
-                      {canSee(user, clinic, ["finance.accounting"]) && (
-                        <DropdownMenuItem>
-                          <CreditCard className="size-4" />
-                          صورت‌حساب و اشتراک
-                        </DropdownMenuItem>
-                      )}
-                      {canSee(user, clinic, ["management.settings"]) && (
-                        <DropdownMenuItem
-                          render={
-                            <Link
-                              href="/clinic-dashboard/staffs"
-                              onClick={closeMobileSidebar}
-                            />
-                          }
-                        >
-                          <Settings2 className="size-4" />
-                          تنظیمات و پرسنل
-                        </DropdownMenuItem>
-                      )}
-                    </DropdownMenuGroup>
-                    <DropdownMenuSeparator />
-                  </>
-                )}
-                <DropdownMenuItem variant="destructive">
-                  <LogoutButton />
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        <NavFooterUser user={user} />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
