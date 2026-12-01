@@ -47,6 +47,8 @@ interface SmsCategoryManagerProps {
   templates?: AdminSmsTemplateItem[];
 }
 
+type ButtonInsertKind = "STATIC_TEXT" | "TOKEN_TEXT" | "TOKEN_NUMERIC";
+
 const TOKEN_SLOTS: KavenegarTokenSlot[] = [
   "token",
   "token2",
@@ -77,6 +79,7 @@ export function SmsCategoryManager({
       variableKey: "clientName",
       tokenSlot: "token",
       isNumeric: false,
+      isStaticText: false,
       sampleValue: "پویان خیراندیش",
     },
     {
@@ -85,15 +88,19 @@ export function SmsCategoryManager({
       variableKey: "clinicName",
       tokenSlot: "token2",
       isNumeric: false,
+      isStaticText: true,
       sampleValue: "کلینیک آراما",
     },
   ]);
 
-  const [newBtnLabel, setNewBtnLabel] = React.useState("");
-  const [newBtnVarKey, setNewBtnVarKey] = React.useState("appointmentDate");
+  const [buttonKind, setButtonKind] =
+    React.useState<ButtonInsertKind>("STATIC_TEXT");
+  const [newBtnVarKey, setNewBtnVarKey] = React.useState("clinicName");
+  const [newBtnLabel, setNewBtnLabel] = React.useState("نام کلینیک");
+  const [newBtnStaticValue, setNewBtnStaticValue] =
+    React.useState("کلینیک آراما");
   const [newBtnSlot, setNewBtnSlot] =
-    React.useState<KavenegarTokenSlot>("token3");
-  const [newBtnNumeric, setNewBtnNumeric] = React.useState(false);
+    React.useState<KavenegarTokenSlot>("token2");
 
   const [selectedTemplateId, setSelectedTemplateId] = React.useState("");
   const [targetCategoryKey, setTargetCategoryKey] = React.useState(
@@ -130,6 +137,7 @@ export function SmsCategoryManager({
         variableKey: "clientName",
         tokenSlot: "token",
         isNumeric: false,
+        isStaticText: false,
         sampleValue: "پویان خیراندیش",
       },
       {
@@ -138,6 +146,7 @@ export function SmsCategoryManager({
         variableKey: "clinicName",
         tokenSlot: "token2",
         isNumeric: false,
+        isStaticText: true,
         sampleValue: "کلینیک آراما",
       },
     ]);
@@ -157,27 +166,48 @@ export function SmsCategoryManager({
     const found = SITE_SMS_VARIABLES.find((v) => v.key === varKey);
     if (found) {
       setNewBtnLabel(found.label);
-      setNewBtnNumeric(found.isNumeric);
+      setNewBtnStaticValue(found.sampleValue);
+      if (buttonKind !== "STATIC_TEXT") {
+        setButtonKind(found.isNumeric ? "TOKEN_NUMERIC" : "TOKEN_TEXT");
+      }
     }
   }
 
   function handleAddButton() {
-    const cleanLabel = newBtnLabel.trim();
-    if (!cleanLabel || !newBtnVarKey.trim()) return;
+    const isStaticText = buttonKind === "STATIC_TEXT";
+    const isNumeric = buttonKind === "TOKEN_NUMERIC";
+    const cleanLabel =
+      newBtnLabel.trim() ||
+      (isStaticText ? newBtnStaticValue.trim() || "نام کلینیک" : "");
+
+    if (!cleanLabel) return;
+
     const foundVar = SITE_SMS_VARIABLES.find((v) => v.key === newBtnVarKey);
+    const resolvedVarKey =
+      newBtnVarKey.trim() || (isStaticText ? "clinicName" : "customVar");
+    const resolvedStaticText = isStaticText
+      ? newBtnStaticValue.trim() || cleanLabel
+      : foundVar?.sampleValue || "";
 
     setButtons((prev) => [
       ...prev,
       {
         id: `btn-${Date.now()}-${prev.length + 1}`,
         label: cleanLabel,
-        variableKey: newBtnVarKey.trim(),
+        variableKey: resolvedVarKey,
         tokenSlot: newBtnSlot,
-        isNumeric: newBtnNumeric,
-        sampleValue: foundVar?.sampleValue || "",
+        isNumeric,
+        isStaticText,
+        sampleValue: resolvedStaticText,
       },
     ]);
-    setNewBtnLabel("");
+
+    if (isStaticText) {
+      setNewBtnLabel("");
+      setNewBtnStaticValue("");
+    } else {
+      setNewBtnLabel("");
+    }
   }
 
   function handleRemoveButton(btnId: string) {
@@ -342,7 +372,7 @@ export function SmsCategoryManager({
           دسته‌بندی پیام‌ها، الگوها و دکمه‌های متغیر اختصاصی
         </h1>
         <p className="text-xs text-muted-foreground mt-1">
-          برای هر دسته‌بندی دکمه‌های متغیر اختصاصی تعریف کنید، الگوهای کاوه‌نگار را به دسته‌ها متصل یا از آن‌ها جدا کنید و وارد صفحه اختصاصی هر دسته شوید
+          برای هر دسته‌بندی دکمه‌های متن ثابت بدون توکن (مثل نام کلینیک) یا دکمه‌های توکن‌دار تعریف کنید
         </p>
       </div>
 
@@ -408,7 +438,7 @@ export function SmsCategoryManager({
                 : "ایجاد دسته‌بندی جدید و تعریف دکمه‌های اختصاصی"}
             </CardTitle>
             <CardDescription className="text-xs">
-              هر دکمه به یک متغیر سیستم و اسلات توکن کاوه‌نگار متصل می‌شود تا هنگام ساخت پیام متنی یا صوتی فقط دکمه‌های مرتبط نمایش داده شوند
+              برای درج نام کلینیک بدون توکن در متن الگو، نوع دکمه را روی «متن ثابت بدون توکن» بگذارید
             </CardDescription>
           </div>
           {editingCategory && (
@@ -467,7 +497,7 @@ export function SmsCategoryManager({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold flex items-center gap-1.5">
                   <Sparkles className="size-3.5 text-primary" />
-                  دکمه‌های درج متغیر اختصاصی این دسته‌بندی
+                  تعریف دکمه جدید برای این دسته‌بندی
                 </span>
                 <Badge variant="outline" className="text-[11px] tabular-nums">
                   {buttons.length.toLocaleString("fa-IR")} دکمه
@@ -476,46 +506,73 @@ export function SmsCategoryManager({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                 <select
-                  value={newBtnVarKey}
-                  onChange={(e) => handleSelectPresetVariable(e.target.value)}
-                  className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+                  value={buttonKind}
+                  onChange={(e) => {
+                    const nextKind = e.target.value as ButtonInsertKind;
+                    setButtonKind(nextKind);
+                    if (nextKind === "STATIC_TEXT") {
+                      setNewBtnVarKey("clinicName");
+                      if (!newBtnLabel.trim()) setNewBtnLabel("نام کلینیک");
+                      if (!newBtnStaticValue.trim())
+                        setNewBtnStaticValue("کلینیک آراما");
+                    }
+                  }}
+                  className="h-9 rounded-md border border-input bg-background px-2 text-xs font-medium"
                 >
-                  {SITE_SMS_VARIABLES.map((v) => (
-                    <option key={v.key} value={v.key}>
-                      {v.label} ({v.key})
-                    </option>
-                  ))}
+                  <option value="STATIC_TEXT">
+                    متن ثابت بدون توکن (مثلاً نام کلینیک)
+                  </option>
+                  <option value="TOKEN_TEXT">توکن متنی (%)</option>
+                  <option value="TOKEN_NUMERIC">توکن عددی ($ در صوت)</option>
                 </select>
 
                 <Input
                   value={newBtnLabel}
                   onChange={(e) => setNewBtnLabel(e.target.value)}
-                  placeholder="عنوان دکمه (مثلاً: نوبت جدید)"
+                  placeholder="عنوان دکمه (مثلاً: نام کلینیک)"
                   className="text-xs bg-background"
                 />
 
-                <select
-                  value={newBtnSlot}
-                  onChange={(e) =>
-                    setNewBtnSlot(e.target.value as KavenegarTokenSlot)
-                  }
-                  className="h-9 rounded-md border border-input bg-background px-2 text-xs font-mono"
-                >
-                  {TOKEN_SLOTS.map((slot) => (
-                    <option key={slot} value={slot}>
-                      {slot}
-                    </option>
-                  ))}
-                </select>
-
-                <label className="flex items-center gap-2 rounded-md border border-input bg-background px-2.5 text-xs cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={newBtnNumeric}
-                    onChange={(e) => setNewBtnNumeric(e.target.checked)}
+                {buttonKind === "STATIC_TEXT" ? (
+                  <Input
+                    value={newBtnStaticValue}
+                    onChange={(e) => setNewBtnStaticValue(e.target.value)}
+                    placeholder="متن ثابت درج‌شونده (مثلاً: کلینیک آراما)"
+                    className="text-xs bg-background"
                   />
-                  <span>مقدار عددی ($ در صوت)</span>
-                </label>
+                ) : (
+                  <select
+                    value={newBtnVarKey}
+                    onChange={(e) => handleSelectPresetVariable(e.target.value)}
+                    className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+                  >
+                    {SITE_SMS_VARIABLES.map((v) => (
+                      <option key={v.key} value={v.key}>
+                        {v.label} ({v.key})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {buttonKind === "STATIC_TEXT" ? (
+                  <div className="h-9 rounded-md border border-dashed border-border bg-background/60 px-2.5 flex items-center text-[11px] text-muted-foreground">
+                    بدون توکن (% / $)
+                  </div>
+                ) : (
+                  <select
+                    value={newBtnSlot}
+                    onChange={(e) =>
+                      setNewBtnSlot(e.target.value as KavenegarTokenSlot)
+                    }
+                    className="h-9 rounded-md border border-input bg-background px-2 text-xs font-mono"
+                  >
+                    {TOKEN_SLOTS.map((slot) => (
+                      <option key={slot} value={slot}>
+                        {slot}
+                      </option>
+                    ))}
+                  </select>
+                )}
 
                 <Button
                   type="button"
@@ -541,16 +598,27 @@ export function SmsCategoryManager({
                       className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-background px-3 py-1.5 text-xs"
                     >
                       <span className="font-medium">+ {btn.label}</span>
-                      <span className="font-mono text-[10px] text-muted-foreground">
-                        ({btn.tokenSlot})
-                      </span>
-                      {btn.isNumeric && (
+                      {btn.isStaticText ? (
                         <Badge
                           variant="outline"
                           className="text-[10px] px-1.5 py-0"
                         >
-                          $ عدد
+                          بدون توکن: {btn.sampleValue || btn.label}
                         </Badge>
+                      ) : (
+                        <>
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            ({btn.tokenSlot})
+                          </span>
+                          {btn.isNumeric && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] px-1.5 py-0"
+                            >
+                              $ عدد
+                            </Badge>
+                          )}
+                        </>
                       )}
                       <button
                         type="button"
@@ -670,7 +738,9 @@ export function SmsCategoryManager({
                     >
                       <span>+ {btn.label}</span>
                       <span className="font-mono text-[10px] opacity-75">
-                        {btn.isNumeric
+                        {btn.isStaticText
+                          ? "بدون توکن"
+                          : btn.isNumeric
                           ? `$${btn.tokenSlot}`
                           : `%${btn.tokenSlot}`}
                       </span>

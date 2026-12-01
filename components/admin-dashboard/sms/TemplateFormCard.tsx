@@ -157,6 +157,11 @@ export function TemplateFormCard({
     [categories, eventCategory]
   );
 
+  const selectedClinicName = React.useMemo(() => {
+    if (!clinicIdPrefix) return null;
+    return clinicOptions.find((c) => c.id === clinicIdPrefix)?.name || null;
+  }, [clinicIdPrefix, clinicOptions]);
+
   const metrics = React.useMemo(
     () => calculatePersianSmsBreakdown(patternText),
     [patternText]
@@ -176,6 +181,15 @@ export function TemplateFormCard({
   }, [clinicIdPrefix, templateName]);
 
   function handleInsertCategoryButton(btn: CategoryVariableButton) {
+    if (btn.isStaticText || btn.variableKey === "clinicName") {
+      const staticClinicText =
+        selectedClinicName || btn.sampleValue || btn.label;
+      setPatternText((prev) =>
+        prev ? `${prev} ${staticClinicText}` : staticClinicText
+      );
+      return;
+    }
+
     const placeholder =
       sendMethod === 1
         ? `%${btn.tokenSlot}`
@@ -189,6 +203,13 @@ export function TemplateFormCard({
   }
 
   function buildPayload(): TemplateFormValues {
+    const cleanedMapping: Partial<Record<KavenegarTokenSlot, string>> = {};
+    for (const [slot, varKey] of Object.entries(tokenMapping)) {
+      if (varKey && varKey !== "clinicName") {
+        cleanedMapping[slot as KavenegarTokenSlot] = varKey;
+      }
+    }
+
     return {
       id:
         initialTemplate?.id && !initialTemplate.id.startsWith("default-tpl-")
@@ -216,7 +237,7 @@ export function TemplateFormCard({
         sendMethod === 1 || fallBackMethod === 1 ? patternText.trim() : null,
       voiceMessage:
         sendMethod === 2 || fallBackMethod === 2 ? patternText.trim() : null,
-      tokenMapping,
+      tokenMapping: cleanedMapping,
       isActive: initialTemplate?.isActive ?? true,
     };
   }
@@ -399,7 +420,7 @@ export function TemplateFormCard({
           <div className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-2">
             <div className="text-xs font-semibold flex items-center gap-1.5">
               <Sparkles className="size-3.5 text-primary" />
-              دکمه‌های درج متغیر اختصاصی دسته‌بندی «{activeCategory.title}»
+              دکمه‌های درج متغیر و متن ثابت دسته‌بندی «{activeCategory.title}»
             </div>
             <div className="flex flex-wrap gap-1.5">
               {activeCategory.buttons.map((btn) => (
@@ -413,7 +434,9 @@ export function TemplateFormCard({
                 >
                   <span>+ {btn.label}</span>
                   <span className="font-mono text-[10px] text-muted-foreground">
-                    {sendMethod === 1
+                    {btn.isStaticText || btn.variableKey === "clinicName"
+                      ? "متن ثابت"
+                      : sendMethod === 1
                       ? `%${btn.tokenSlot}`
                       : `${btn.isNumeric ? "$" : "%"}` + btn.tokenSlot}
                   </span>
@@ -513,7 +536,7 @@ export function TemplateFormCard({
             className="w-full rounded-xl border border-input bg-background p-3 text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <p className="text-[11px] text-muted-foreground">
-            هر پیام فارسی ۷۰ کاراکتر است که ۶ کاراکتر آن مربوط به عبارت «لغو11» می‌باشد. در پیام متنی همه توکن‌ها با % و در تماس صوتی توکن‌های عددی با $ نوشته می‌شوند.
+            هر پیام فارسی ۷۰ کاراکتر است که ۶ کاراکتر آن مربوط به عبارت «لغو11» می‌باشد. دکمه‌های متن ثابت (مثل نام کلینیک) بدون توکن و به‌صورت متن مستقیم در پیام قرار می‌گیرند.
           </p>
         </div>
       </CardContent>

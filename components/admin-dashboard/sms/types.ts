@@ -22,6 +22,7 @@ export interface CategoryVariableButton {
   variableKey: string;
   tokenSlot: KavenegarTokenSlot;
   isNumeric: boolean;
+  isStaticText?: boolean;
   sampleValue: string;
 }
 
@@ -219,6 +220,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "clientName",
         tokenSlot: "token",
         isNumeric: false,
+        isStaticText: false,
         sampleValue: "پویان خیراندیش",
       },
       {
@@ -227,6 +229,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "clinicName",
         tokenSlot: "token2",
         isNumeric: false,
+        isStaticText: true,
         sampleValue: "کلینیک آراما",
       },
       {
@@ -235,6 +238,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "appointmentDate",
         tokenSlot: "token3",
         isNumeric: false,
+        isStaticText: false,
         sampleValue: "1405/08/02",
       },
       {
@@ -243,6 +247,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "appointmentTime",
         tokenSlot: "token10",
         isNumeric: false,
+        isStaticText: false,
         sampleValue: "16:05",
       },
       {
@@ -251,6 +256,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "serviceTitle",
         tokenSlot: "token20",
         isNumeric: false,
+        isStaticText: false,
         sampleValue: "لیزر موهای زائد",
       },
     ],
@@ -269,6 +275,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "clientName",
         tokenSlot: "token",
         isNumeric: false,
+        isStaticText: false,
         sampleValue: "پویان خیراندیش",
       },
       {
@@ -277,6 +284,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "clinicName",
         tokenSlot: "token2",
         isNumeric: false,
+        isStaticText: true,
         sampleValue: "کلینیک آراما",
       },
       {
@@ -285,6 +293,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "newAppointmentDate",
         tokenSlot: "token3",
         isNumeric: false,
+        isStaticText: false,
         sampleValue: "1405/08/05",
       },
       {
@@ -293,6 +302,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "newAppointmentTime",
         tokenSlot: "token10",
         isNumeric: false,
+        isStaticText: false,
         sampleValue: "18:30",
       },
     ],
@@ -311,6 +321,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "clientName",
         tokenSlot: "token",
         isNumeric: false,
+        isStaticText: false,
         sampleValue: "پویان خیراندیش",
       },
       {
@@ -319,6 +330,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "clinicName",
         tokenSlot: "token2",
         isNumeric: false,
+        isStaticText: true,
         sampleValue: "کلینیک آراما",
       },
       {
@@ -327,6 +339,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "discountCode",
         tokenSlot: "token3",
         isNumeric: false,
+        isStaticText: false,
         sampleValue: "BIRTH20",
       },
     ],
@@ -345,6 +358,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "clientName",
         tokenSlot: "token",
         isNumeric: false,
+        isStaticText: false,
         sampleValue: "پویان خیراندیش",
       },
       {
@@ -353,6 +367,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "clinicName",
         tokenSlot: "token2",
         isNumeric: false,
+        isStaticText: true,
         sampleValue: "کلینیک آراما",
       },
       {
@@ -361,6 +376,7 @@ export const DEFAULT_SMS_CATEGORIES: SmsMessageCategoryItem[] = [
         variableKey: "surveyLink",
         tokenSlot: "token3",
         isNumeric: false,
+        isStaticText: false,
         sampleValue: "https://clinito.ir/s/abc",
       },
     ],

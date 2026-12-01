@@ -1,913 +1,280 @@
-<file path="app/admin-dashboard/(dashboard)/sms/templates/actions.ts"><![CDATA[
-// app/admin-dashboard/(dashboard)/sms/templates/actions.ts
-"use server";
-
-import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
-import { prisma } from "@/lib/prisma";
-import {
-  TemplateOperationError,
-  deleteKavenegarTemplateById,
-  formatTemplateError,
-  getKavenegarTemplateById,
-  listKavenegarTemplates,
-  sanitizeKavenegarTemplateName,
-  syncTemplateToKavenegar,
-  validateKavenegarTemplatePayload,
-  type KavenegarRemoteTemplateDto,
-} from "@/lib/kavenegar/kavenegar-templates";
-import type { SmsApprovalStatus } from "@/components/admin-dashboard/sms/types";
-
-export type TemplateDeleteScope = "KAVENEGAR" | "DB";
-
-async function requireSuperAdmin() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("admin_session_token")?.value;
-  if (!token) {
-    throw new TemplateOperationError("SYSTEM", "نشست سوپرادمین معتبر نیست.");
-  }
-
-  const session = await prisma.session.findUnique({
-    where: { token },
-    include: {
-      user: {
-        include: { systemAdmins: true },
-      },
-    },
-  });
-
-  if (
-    !session ||
-    session.expiresAt < new Date() ||
-    !session.user?.systemAdmins?.length
-  ) {
-    throw new TemplateOperationError("SYSTEM", "دسترسی سوپرادمین تایید نشد.");
-  }
-
-  return session.user;
-}
-
-function normalizeApprovalStatusFromKavenegar(
-  raw?: string | null
-): SmsApprovalStatus {
-  const v = (raw || "").trim().toLowerCase();
-  if (
-    v === "approved" ||
-    v === "تایید شده" ||
-    v === "تأیید شده" ||
-    v.includes("approv") ||
-    v.includes("تایید") ||
-    v.includes("تأیید")
-  ) {
-    return "Approved";
-  }
-  if (
-    v === "rejected" ||
-    v === "رد شده" ||
-    v.includes("reject") ||
-    v.includes("رد")
-  ) {
-    return "Rejected";
-  }
-  return "PendingReview";
-}
-
-function pickBestTemplateMessage(
-  remote: KavenegarRemoteTemplateDto,
-  fallbackExisting?: string | null
-): string {
-  const smsMsg = (remote.smsMessage || "").trim();
-  const callMsg = (remote.callMessage || "").trim();
-
-  const chosen = smsMsg || callMsg;
-  if (chosen && chosen.toLowerCase() !== "token") {
-    return chosen;
-  }
-  if (
-    fallbackExisting &&
-    fallbackExisting.trim() &&
-    fallbackExisting.trim().toLowerCase() !== "token"
-  ) {
-    return fallbackExisting.trim();
-  }
-  return chosen || fallbackExisting || "";
-}
-
-export async function syncTemplatesFromKavenegarAction() {
-  try {
-    await requireSuperAdmin();
-    const { entries } = await listKavenegarTemplates(1);
-
-    for (const item of entries) {
-      let remote = item;
-      const remoteId = String(remote.id ?? "").trim();
-      const remoteName = String(remote.name ?? "").trim();
-      if (!remoteName) continue;
-
-      const hasFullText =
-        Boolean((remote.smsMessage || "").trim()) ||
-        Boolean((remote.callMessage || "").trim());
-
-      if (!hasFullText && remoteId) {
-        try {
-          const detailed = await getKavenegarTemplateById(remoteId);
-          if (detailed) {
-            remote = {
-              ...remote,
-              smsMessage: detailed.smsMessage ?? remote.smsMessage,
-              callMessage: detailed.callMessage ?? remote.callMessage,
-              approvalStatus: detailed.approvalStatus ?? remote.approvalStatus,
-              primaryLineNumber:
-                detailed.primaryLineNumber ?? remote.primaryLineNumber,
-              secondaryLineNumber:
-                detailed.secondaryLineNumber ?? remote.secondaryLineNumber,
-              switchTTL: detailed.switchTTL ?? remote.switchTTL,
-              sendPriority: detailed.sendPriority ?? remote.sendPriority,
-            };
-          }
-        } catch {
-          // استفاده از اطلاعات لیست در صورت عدم دریافت جزئیات تکی
-        }
-      }
-
-      const existing = await prisma.platformSmsTemplate.findFirst({
-        where: {
-          OR: [
-            ...(remoteId ? [{ kavenegarTemplateId: remoteId }] : []),
-            { templateName: remoteName },
-          ],
-        },
-      });
-
-      const status = normalizeApprovalStatusFromKavenegar(
-        remote.approvalStatus ?? existing?.approvalStatus
-      );
-      const sendMethod: 1 | 2 =
-        String(remote.sendPriority || "").toLowerCase() === "call"
-          ? 2
-          : existing?.sendMethod === 2
-          ? 2
-          : 1;
-
-      const fullPatternText = pickBestTemplateMessage(
-        remote,
-        existing?.patternText || existing?.textMessage || existing?.voiceMessage
-      );
-
-      const nextRemoteId = remoteId || existing?.kavenegarTemplateId || null;
-      const nextPatternText =
-        fullPatternText || existing?.patternText || "%token";
-      const nextTextMessage =
-        (remote.smsMessage && remote.smsMessage.trim()) ||
-        existing?.textMessage ||
-        fullPatternText ||
-        null;
-      const nextVoiceMessage =
-        (remote.callMessage && remote.callMessage.trim()) ||
-        existing?.voiceMessage ||
-        null;
-      const nextPrimaryLine =
-        remote.primaryLineNumber ?? existing?.primaryLineNumber ?? null;
-      const nextSecondaryLine =
-        remote.secondaryLineNumber ?? existing?.secondaryLineNumber ?? null;
-      const nextSwitchTTL = remote.switchTTL ?? existing?.switchTTL ?? null;
-
-      try {
-        if (existing) {
-          const hasChanges =
-            (existing.kavenegarTemplateId || null) !== nextRemoteId ||
-            existing.templateName !== remoteName ||
-            existing.approvalStatus !== status ||
-            existing.patternText !== nextPatternText ||
-            (existing.textMessage || null) !== nextTextMessage ||
-            (existing.voiceMessage || null) !== nextVoiceMessage ||
-            (existing.primaryLineNumber || null) !== nextPrimaryLine ||
-            (existing.secondaryLineNumber || null) !== nextSecondaryLine ||
-            (existing.switchTTL ?? null) !== nextSwitchTTL;
-
-          if (!hasChanges) {
-            continue;
-          }
-
-          await prisma.platformSmsTemplate.update({
-            where: { id: existing.id },
-            data: {
-              kavenegarTemplateId: nextRemoteId,
-              templateName: remoteName,
-              approvalStatus: status,
-              patternText: nextPatternText,
-              textMessage: nextTextMessage,
-              voiceMessage: nextVoiceMessage,
-              primaryLineNumber: nextPrimaryLine,
-              secondaryLineNumber: nextSecondaryLine,
-              switchTTL: nextSwitchTTL,
-            },
-          });
-        } else {
-          const safeKey = `kv_${remoteName
-            .toLowerCase()
-            .replace(/[^a-z0-9]/g, "")}_${Date.now().toString().slice(-4)}`;
-          await prisma.platformSmsTemplate.create({
-            data: {
-              key: safeKey,
-              title: remoteName,
-              templateName: remoteName,
-              kavenegarTemplateId: remoteId || null,
-              sendMethod,
-              approvalStatus: status,
-              patternText: nextPatternText,
-              textMessage: nextTextMessage,
-              voiceMessage: nextVoiceMessage,
-              primaryLineNumber: nextPrimaryLine,
-              secondaryLineNumber: nextSecondaryLine,
-              switchTTL: nextSwitchTTL,
-              isActive: true,
-            },
-          });
-        }
-      } catch (dbErr) {
-        throw new TemplateOperationError(
-          "SYSTEM",
-          `خطا در ذخیره الگوی دریافت‌شده در دیتابیس: ${
-            dbErr instanceof Error ? dbErr.message : "خطای دیتابیس"
-          }`
-        );
-      }
-    }
-
-    revalidatePath("/admin-dashboard/sms/templates");
-    return { success: true, syncedCount: entries.length };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      ...formatTemplateError(
-        err,
-        "خطا در دریافت و همگام‌سازی لیست الگوها."
-      ),
-    };
-  }
-}
-
-export async function saveAndSendTemplateToKavenegarAction(input: {
-  id?: string;
-  key: string;
-  title: string;
-  templateName: string;
-  kavenegarTemplateId?: string | null;
-  clinicIdPrefix?: string | null;
-  eventCategory: string;
-  sourceType: 0 | 1;
-  sendMethod: 1 | 2;
-  fallBackMethod: 0 | 1 | 2 | 3;
-  switchTTL?: number | null;
-  sourceUrl?: string | null;
-  sourceName?: string | null;
-  primaryLineNumber?: string | null;
-  secondaryLineNumber?: string | null;
-  patternText: string;
-  textMessage?: string | null;
-  voiceMessage?: string | null;
-  tokenMapping: Record<string, string>;
-  isActive: boolean;
-  sendToKavenegar: boolean;
-}) {
-  try {
-    await requireSuperAdmin();
-
-    const cleanTitle = String(input.title || "").trim();
-    const cleanPattern = String(input.patternText || "").trim();
-    const formattedName = sanitizeKavenegarTemplateName(
-      String(input.templateName || ""),
-      input.clinicIdPrefix
-    );
-
-    if (!cleanTitle || !formattedName || !cleanPattern) {
-      throw new TemplateOperationError(
-        "SYSTEM",
-        "عنوان الگو، نام انگلیسی الگو و متن الگو الزامی است."
-      );
-    }
-
-    const resolvedSourceType: 0 | 1 = Number(input.sourceType) === 1 ? 1 : 0;
-    const resolvedSendMethod: 1 | 2 = Number(input.sendMethod) === 2 ? 2 : 1;
-    const rawFallback = Number(input.fallBackMethod);
-    const resolvedFallback: 0 | 1 | 2 | 3 = [0, 1, 2, 3].includes(rawFallback)
-      ? (rawFallback as 0 | 1 | 2 | 3)
-      : 3;
-
-    const resolvedSwitchTTL =
-      resolvedFallback === 1 || resolvedFallback === 2
-        ? Math.max(1, Math.min(5, Number(input.switchTTL) || 2))
-        : null;
-
-    const resolvedTextMessage =
-      String(input.textMessage || "").trim() ||
-      (resolvedSendMethod === 1 || resolvedFallback === 1 ? cleanPattern : "");
-    const resolvedVoiceMessage =
-      String(input.voiceMessage || "").trim() ||
-      (resolvedSendMethod === 2 || resolvedFallback === 2 ? cleanPattern : "");
-
-    const validation = validateKavenegarTemplatePayload({
-      name: formattedName,
-      sendMethod: resolvedSendMethod,
-      fallBackMethod: resolvedFallback,
-      switchTTL: resolvedSwitchTTL,
-      textMessage: resolvedTextMessage,
-      voiceMessage: resolvedVoiceMessage,
-    });
-
-    if (!validation.valid) {
-      throw new TemplateOperationError(
-        "SYSTEM",
-        validation.error || "اعتبارسنجی الگو ناموفق بود."
-      );
-    }
-
-    let remoteTemplateId = String(input.kavenegarTemplateId || "").trim() || null;
-    const nextApprovalStatus: SmsApprovalStatus = "PendingReview";
-
-    if (input.sendToKavenegar) {
-      const synced = await syncTemplateToKavenegar({
-        templateId: remoteTemplateId,
-        name: formattedName,
-        sourceType: resolvedSourceType,
-        sendMethod: resolvedSendMethod,
-        sourceUrl: String(input.sourceUrl || "").trim() || undefined,
-        sourceName: String(input.sourceName || "").trim() || undefined,
-        fallBackMethod: resolvedFallback,
-        primaryLineNumber:
-          String(input.primaryLineNumber || "").trim() || undefined,
-        secondaryLineNumber:
-          String(input.secondaryLineNumber || "").trim() || undefined,
-        switchTTL: resolvedSwitchTTL,
-        textMessage: resolvedTextMessage || undefined,
-        voiceMessage: resolvedVoiceMessage || undefined,
-      });
-      if (synced.templateId) {
-        remoteTemplateId = synced.templateId;
-      }
-    }
-
-    const cleanKey =
-      String(input.key || "")
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9_]/g, "_") ||
-      `tpl_${formattedName.toLowerCase()}`;
-
-    const safeMapping =
-      input.tokenMapping && typeof input.tokenMapping === "object"
-        ? input.tokenMapping
-        : {};
-
-    const dbPayload = {
-      key: cleanKey,
-      title: cleanTitle,
-      templateName: formattedName,
-      kavenegarTemplateId: remoteTemplateId,
-      clinicIdPrefix: String(input.clinicIdPrefix || "").trim() || null,
-      eventCategory: String(input.eventCategory || "APPOINTMENT"),
-      sourceType: resolvedSourceType,
-      sendMethod: resolvedSendMethod,
-      fallBackMethod: resolvedFallback,
-      switchTTL: resolvedSwitchTTL,
-      sourceUrl: String(input.sourceUrl || "").trim() || null,
-      sourceName: String(input.sourceName || "").trim() || null,
-      primaryLineNumber:
-        String(input.primaryLineNumber || "").trim() || null,
-      secondaryLineNumber:
-        String(input.secondaryLineNumber || "").trim() || null,
-      approvalStatus: nextApprovalStatus,
-      patternText: cleanPattern,
-      textMessage: resolvedTextMessage || null,
-      voiceMessage: resolvedVoiceMessage || null,
-      tokenMapping: safeMapping as never,
-      isActive: Boolean(input.isActive),
-    };
-
-    try {
-      if (input.id) {
-        await prisma.platformSmsTemplate.update({
-          where: { id: input.id },
-          data: dbPayload,
-        });
-      } else {
-        await prisma.platformSmsTemplate.upsert({
-          where: { key: cleanKey },
-          update: dbPayload,
-          create: dbPayload,
-        });
-      }
-    } catch (dbErr) {
-      throw new TemplateOperationError(
-        "SYSTEM",
-        `خطا در ذخیره الگو در دیتابیس: ${
-          dbErr instanceof Error ? dbErr.message : "خطای دیتابیس"
-        }`
-      );
-    }
-
-    revalidatePath("/admin-dashboard/sms/templates");
-    return { success: true, templateName: formattedName };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      ...formatTemplateError(err, "خطا در ذخیره یا ارسال الگو."),
-    };
-  }
-}
-
-export async function deleteTemplateAction(
-  id: string,
-  kavenegarTemplateId?: string | null,
-  scope: TemplateDeleteScope = "KAVENEGAR"
-) {
-  try {
-    await requireSuperAdmin();
-
-    const isLocalDefaultId = id.startsWith("default-tpl-");
-    let dbRecord: {
-      kavenegarTemplateId: string | null;
-      templateName: string;
-    } | null = null;
-
-    if (!isLocalDefaultId) {
-      try {
-        dbRecord = await prisma.platformSmsTemplate.findUnique({
-          where: { id },
-          select: { kavenegarTemplateId: true, templateName: true },
-        });
-      } catch (dbErr) {
-        throw new TemplateOperationError(
-          "SYSTEM",
-          `خطا در خواندن الگو از دیتابیس: ${
-            dbErr instanceof Error ? dbErr.message : "خطای دیتابیس"
-          }`
-        );
-      }
-    }
-
-    let deletedFromKavenegar = false;
-    let endpoint404Empty = false;
-
-    if (scope === "KAVENEGAR") {
-      let targetRemoteId = String(
-        kavenegarTemplateId || dbRecord?.kavenegarTemplateId || ""
-      ).trim();
-      const targetTemplateName = String(dbRecord?.templateName || "").trim();
-
-      if (!targetRemoteId && targetTemplateName) {
-        const { entries } = await listKavenegarTemplates(1);
-        const matched = entries.find(
-          (e) => e.name.toLowerCase() === targetTemplateName.toLowerCase()
-        );
-        if (matched?.id) {
-          targetRemoteId = String(matched.id).trim();
-        }
-      }
-
-      if (!targetRemoteId) {
-        throw new TemplateOperationError(
-          "KAVENEGAR",
-          "شناسه الگو در کاوه‌نگار یافت نشد. می‌توانید از گزینه «حذف از دیتابیس» استفاده کنید."
-        );
-      }
-
-      const res = await deleteKavenegarTemplateById(targetRemoteId);
-      deletedFromKavenegar = res.deleted;
-      endpoint404Empty = res.endpoint404Empty;
-    }
-
-    if (!isLocalDefaultId) {
-      try {
-        await prisma.platformSmsTemplate.deleteMany({ where: { id } });
-      } catch (dbErr) {
-        throw new TemplateOperationError(
-          "SYSTEM",
-          `خطا در حذف الگو از دیتابیس: ${
-            dbErr instanceof Error ? dbErr.message : "خطای دیتابیس"
-          }`
-        );
-      }
-    }
-
-    revalidatePath("/admin-dashboard/sms/templates");
-    return {
-      success: true,
-      scope,
-      isLocalDefault: isLocalDefaultId,
-      deletedFromKavenegar,
-      endpoint404Empty,
-    };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      ...formatTemplateError(err, "خطا در حذف الگو."),
-    };
-  }
-}
-]]></file>
-
-<file path="components/admin-dashboard/sms/TemplateRemoteListCard.tsx"><![CDATA[
-// components/admin-dashboard/sms/TemplateRemoteListCard.tsx
+<file path="components/admin-dashboard/sms/SmsCategoryManager.tsx"><![CDATA[
+// components/admin-dashboard/sms/SmsCategoryManager.tsx
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
-  RefreshCw,
-  Pencil,
+  FolderPlus,
+  Plus,
   Trash2,
-  Database,
-  CloudOff,
-  CheckCircle2,
-  Clock,
-  XCircle,
+  Save,
+  RotateCcw,
+  Sparkles,
+  ArrowUpLeft,
+  Link2,
+  Unlink,
 } from "lucide-react";
+import { toastManager } from "@/components/ui/toast";
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
   CardDescription,
+  CardFooter,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { FieldGroup } from "@/components/ui/field";
 import {
-  calculatePersianSmsBreakdown,
+  assignTemplateToCategoryAction,
+  deleteSmsCategoryAction,
+  unassignTemplateFromCategoryAction,
+  upsertSmsCategoryAction,
+} from "@/app/admin-dashboard/(dashboard)/sms/categories/actions";
+import {
+  SITE_SMS_VARIABLES,
   type AdminSmsTemplateItem,
-  type SmsApprovalStatus,
-} from "./types";
-import type { TemplateDeleteScope } from "@/app/admin-dashboard/(dashboard)/sms/templates/actions";
-
-interface TemplateRemoteListCardProps {
-  templates: AdminSmsTemplateItem[];
-  onSyncFromKavenegar: () => Promise<void>;
-  onEditTemplate: (tpl: AdminSmsTemplateItem) => void;
-  onDeleteTemplate: (
-    id: string,
-    kavenegarTemplateId?: string | null,
-    scope?: TemplateDeleteScope
-  ) => Promise<void>;
-  isSyncing: boolean;
-  deletingId: string | null;
-}
-
-function ApprovalBadge({ status }: { status: SmsApprovalStatus }) {
-  if (status === "Approved") {
-    return (
-      <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-0 gap-1 text-[11px]">
-        <CheckCircle2 className="size-3" />
-        Approved
-      </Badge>
-    );
-  }
-  if (status === "Rejected") {
-    return (
-      <Badge variant="destructive" className="gap-1 text-[11px]">
-        <XCircle className="size-3" />
-        Rejected
-      </Badge>
-    );
-  }
-  return (
-    <Badge variant="secondary" className="gap-1 text-[11px]">
-      <Clock className="size-3" />
-      PendingReview
-    </Badge>
-  );
-}
-
-export function TemplateRemoteListCard({
-  templates,
-  onSyncFromKavenegar,
-  onEditTemplate,
-  onDeleteTemplate,
-  isSyncing,
-  deletingId,
-}: TemplateRemoteListCardProps) {
-  const [statusFilter, setStatusFilter] = React.useState<
-    "ALL" | SmsApprovalStatus
-  >("ALL");
-
-  const visible = templates.filter((t) =>
-    statusFilter === "ALL" ? true : t.approvalStatus === statusFilter
-  );
-
-  return (
-    <Card className="border-border/60 shadow-xs">
-      <CardHeader className="pb-3 border-b border-border/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div>
-          <CardTitle className="text-base font-semibold">
-            الگوها و وضعیت تایید در کاوه‌نگار ({visible.length.toLocaleString("fa-IR")})
-          </CardTitle>
-          <CardDescription className="text-xs">
-            امکان حذف الگو از کاوه‌نگار یا حذف مستقیم رکورد از دیتابیس محلی
-          </CardDescription>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={statusFilter}
-            onChange={(e) =>
-              setStatusFilter(e.target.value as "ALL" | SmsApprovalStatus)
-            }
-            className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-          >
-            <option value="ALL">همه وضعیت‌ها</option>
-            <option value="Approved">Approved</option>
-            <option value="PendingReview">PendingReview</option>
-            <option value="Rejected">Rejected</option>
-          </select>
-
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={isSyncing}
-            onClick={onSyncFromKavenegar}
-            className="h-8 text-xs gap-1.5"
-          >
-            <RefreshCw
-              className={`size-3.5 ${isSyncing ? "animate-spin" : ""}`}
-            />
-            {isSyncing ? "دریافت از کاوه‌نگار..." : "دریافت وضعیت از کاوه‌نگار"}
-          </Button>
-        </div>
-      </CardHeader>
-
-      <CardContent className="pt-4 space-y-3">
-        {visible.length === 0 ? (
-          <div className="text-xs text-muted-foreground py-8 text-center">
-            الگویی یافت نشد.
-          </div>
-        ) : (
-          visible.map((tpl) => {
-            const fullText =
-              tpl.patternText || tpl.textMessage || tpl.voiceMessage || "";
-            const breakdown = calculatePersianSmsBreakdown(fullText);
-            const isBusy = deletingId === tpl.id;
-            return (
-              <div
-                key={tpl.id}
-                className="rounded-xl border border-border/60 bg-muted/20 p-3.5 space-y-2"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold text-sm">{tpl.title}</span>
-                    <Badge variant="outline" className="font-mono text-[10px]">
-                      {tpl.templateName}
-                    </Badge>
-                    {tpl.kavenegarTemplateId && (
-                      <Badge variant="secondary" className="font-mono text-[10px]">
-                        ID: {tpl.kavenegarTemplateId}
-                      </Badge>
-                    )}
-                    <ApprovalBadge status={tpl.approvalStatus} />
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-7 text-xs gap-1"
-                      onClick={() => onEditTemplate(tpl)}
-                    >
-                      <Pencil className="size-3" />
-                      ویرایش
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-7 text-xs gap-1 text-destructive hover:text-destructive border-destructive/30"
-                      disabled={isBusy}
-                      onClick={() =>
-                        onDeleteTemplate(
-                          tpl.id,
-                          tpl.kavenegarTemplateId,
-                          "KAVENEGAR"
-                        )
-                      }
-                      title="حذف از کاوه‌نگار و دیتابیس"
-                    >
-                      <CloudOff className="size-3" />
-                      حذف از کاوه‌نگار
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 text-xs gap-1 text-destructive hover:text-destructive"
-                      disabled={isBusy}
-                      onClick={() =>
-                        onDeleteTemplate(tpl.id, tpl.kavenegarTemplateId, "DB")
-                      }
-                      title="حذف فقط از دیتابیس سیستم"
-                    >
-                      <Database className="size-3" />
-                      حذف از دیتابیس
-                      <Trash2 className="size-3" />
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="space-y-1 rounded-lg bg-background border border-border/50 p-2.5 text-xs leading-relaxed">
-                  <p>{fullText}</p>
-                  {tpl.voiceMessage && tpl.voiceMessage !== fullText && (
-                    <p className="text-[11px] text-muted-foreground border-t border-border/40 pt-1">
-                      متن صوتی: {tpl.voiceMessage}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-                  <span>
-                    ارسال:{" "}
-                    <strong className="text-foreground">
-                      {tpl.sendMethod === 1 ? "پیامک (1)" : "تماس صوتی (2)"}
-                    </strong>
-                  </span>
-                  <span>•</span>
-                  <span>
-                    فال‌بک:{" "}
-                    <strong className="text-foreground">
-                      {tpl.fallBackMethod}
-                    </strong>
-                  </span>
-                  <span>•</span>
-                  <span>
-                    طول:{" "}
-                    <strong className="text-foreground">
-                      {breakdown.resolvedLength.toLocaleString("fa-IR")} کاراکتر (
-                      {breakdown.partsCount.toLocaleString("fa-IR")} پیام)
-                    </strong>
-                  </span>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-]]></file>
-
-<file path="components/admin-dashboard/sms/TemplateManagerClient.tsx"><![CDATA[
-// components/admin-dashboard/sms/TemplateManagerClient.tsx
-"use client";
-
-import * as React from "react";
-import { useRouter } from "next/navigation";
-import { Unlink } from "lucide-react";
-import { toastManager } from "@/components/ui/toast";
-import { Button } from "@/components/ui/button";
-import {
-  deleteTemplateAction,
-  saveAndSendTemplateToKavenegarAction,
-  syncTemplatesFromKavenegarAction,
-  type TemplateDeleteScope,
-} from "@/app/admin-dashboard/(dashboard)/sms/templates/actions";
-import { unassignTemplateFromCategoryAction } from "@/app/admin-dashboard/(dashboard)/sms/categories/actions";
-import { TemplateFormCard, type TemplateFormValues } from "./TemplateFormCard";
-import { TemplateRemoteListCard } from "./TemplateRemoteListCard";
-import {
-  DEFAULT_SMS_CATEGORIES,
-  type AdminSmsTemplateItem,
+  type CategoryVariableButton,
+  type KavenegarTokenSlot,
   type SmsMessageCategoryItem,
 } from "./types";
 
-interface TemplateManagerClientProps {
-  initialTemplates: AdminSmsTemplateItem[];
-  clinicOptions: { id: string; name: string }[];
-  categories?: SmsMessageCategoryItem[];
-  lockedCategoryKey?: string;
-  pageTitle?: string;
-  pageDescription?: string;
+interface SmsCategoryManagerProps {
+  initialCategories: SmsMessageCategoryItem[];
+  templates?: AdminSmsTemplateItem[];
 }
 
-function extractActionError(res: unknown, fallback: string): string {
-  if (
-    res &&
-    typeof res === "object" &&
-    "error" in res &&
-    typeof (res as { error?: unknown }).error === "string" &&
-    (res as { error: string }).error.trim()
-  ) {
-    return (res as { error: string }).error;
-  }
-  return fallback;
-}
+type ButtonInsertKind = "STATIC_TEXT" | "TOKEN_TEXT" | "TOKEN_NUMERIC";
 
-export function TemplateManagerClient({
-  initialTemplates,
-  clinicOptions,
-  categories = DEFAULT_SMS_CATEGORIES,
-  lockedCategoryKey,
-  pageTitle = "مدیریت الگوهای اعتبارسنجی و پیام کاوه‌نگار",
-  pageDescription = "ایجاد، ارسال و دریافت لیست الگوها از کاوه‌نگار به همراه وضعیت تایید (Approved / PendingReview / Rejected)",
-}: TemplateManagerClientProps) {
+const TOKEN_SLOTS: KavenegarTokenSlot[] = [
+  "token",
+  "token2",
+  "token3",
+  "token10",
+  "token20",
+];
+
+export function SmsCategoryManager({
+  initialCategories,
+  templates = [],
+}: SmsCategoryManagerProps) {
   const router = useRouter();
   const [dismissedDefaultIds, setDismissedDefaultIds] = React.useState<
     string[]
   >([]);
-  const [editingTemplate, setEditingTemplate] =
-    React.useState<AdminSmsTemplateItem | null>(null);
-  const [isSubmitting, setIsSubmitting] = React.useState(false);
-  const [isSyncing, setIsSyncing] = React.useState(false);
-  const [deletingId, setDeletingId] = React.useState<string | null>(null);
+  const [editingCategory, setEditingCategory] =
+    React.useState<SmsMessageCategoryItem | null>(null);
+
+  const [title, setTitle] = React.useState("");
+  const [key, setKey] = React.useState("");
+  const [description, setDescription] = React.useState("");
+  const [isActive, setIsActive] = React.useState(true);
+  const [buttons, setButtons] = React.useState<CategoryVariableButton[]>([
+    {
+      id: "btn-1",
+      label: "نام مراجع",
+      variableKey: "clientName",
+      tokenSlot: "token",
+      isNumeric: false,
+      isStaticText: false,
+      sampleValue: "پویان خیراندیش",
+    },
+    {
+      id: "btn-2",
+      label: "نام کلینیک",
+      variableKey: "clinicName",
+      tokenSlot: "token2",
+      isNumeric: false,
+      isStaticText: true,
+      sampleValue: "کلینیک آراما",
+    },
+  ]);
+
+  const [buttonKind, setButtonKind] =
+    React.useState<ButtonInsertKind>("STATIC_TEXT");
+  const [newBtnVarKey, setNewBtnVarKey] = React.useState("clinicName");
+  const [newBtnLabel, setNewBtnLabel] = React.useState("نام کلینیک");
+  const [newBtnStaticValue, setNewBtnStaticValue] =
+    React.useState("کلینیک آراما");
+  const [newBtnSlot, setNewBtnSlot] =
+    React.useState<KavenegarTokenSlot>("token2");
+
+  const [selectedTemplateId, setSelectedTemplateId] = React.useState("");
+  const [targetCategoryKey, setTargetCategoryKey] = React.useState(
+    initialCategories[0]?.key || "APPOINTMENT"
+  );
+  const [isLinking, setIsLinking] = React.useState(false);
   const [unassigningId, setUnassigningId] = React.useState<string | null>(null);
 
-  const visibleTemplates = React.useMemo(
+  const [isSaving, setIsSaving] = React.useState(false);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
+
+  const visibleCategories = React.useMemo(
     () =>
-      initialTemplates.filter((tpl) => !dismissedDefaultIds.includes(tpl.id)),
-    [initialTemplates, dismissedDefaultIds]
+      initialCategories.filter((cat) => !dismissedDefaultIds.includes(cat.id)),
+    [initialCategories, dismissedDefaultIds]
   );
 
-  async function handleSubmit(
-    values: TemplateFormValues,
-    sendToKavenegar: boolean
-  ) {
-    setIsSubmitting(true);
+  React.useEffect(() => {
+    if (visibleCategories.length > 0 && !targetCategoryKey) {
+      setTargetCategoryKey(visibleCategories[0].key);
+    }
+  }, [visibleCategories, targetCategoryKey]);
+
+  function resetForm() {
+    setEditingCategory(null);
+    setTitle("");
+    setKey("");
+    setDescription("");
+    setIsActive(true);
+    setButtons([
+      {
+        id: `btn-${Date.now()}-1`,
+        label: "نام مراجع",
+        variableKey: "clientName",
+        tokenSlot: "token",
+        isNumeric: false,
+        isStaticText: false,
+        sampleValue: "پویان خیراندیش",
+      },
+      {
+        id: `btn-${Date.now()}-2`,
+        label: "نام کلینیک",
+        variableKey: "clinicName",
+        tokenSlot: "token2",
+        isNumeric: false,
+        isStaticText: true,
+        sampleValue: "کلینیک آراما",
+      },
+    ]);
+  }
+
+  function startEdit(cat: SmsMessageCategoryItem) {
+    setEditingCategory(cat);
+    setTitle(cat.title);
+    setKey(cat.key);
+    setDescription(cat.description || "");
+    setIsActive(cat.isActive);
+    setButtons(cat.buttons || []);
+  }
+
+  function handleSelectPresetVariable(varKey: string) {
+    setNewBtnVarKey(varKey);
+    const found = SITE_SMS_VARIABLES.find((v) => v.key === varKey);
+    if (found) {
+      setNewBtnLabel(found.label);
+      setNewBtnStaticValue(found.sampleValue);
+      if (buttonKind !== "STATIC_TEXT") {
+        setButtonKind(found.isNumeric ? "TOKEN_NUMERIC" : "TOKEN_TEXT");
+      }
+    }
+  }
+
+  function handleAddButton() {
+    const isStaticText = buttonKind === "STATIC_TEXT";
+    const isNumeric = buttonKind === "TOKEN_NUMERIC";
+    const cleanLabel =
+      newBtnLabel.trim() ||
+      (isStaticText ? newBtnStaticValue.trim() || "نام کلینیک" : "");
+
+    if (!cleanLabel) return;
+
+    const foundVar = SITE_SMS_VARIABLES.find((v) => v.key === newBtnVarKey);
+    const resolvedVarKey =
+      newBtnVarKey.trim() || (isStaticText ? "clinicName" : "customVar");
+    const resolvedStaticText = isStaticText
+      ? newBtnStaticValue.trim() || cleanLabel
+      : foundVar?.sampleValue || "";
+
+    setButtons((prev) => [
+      ...prev,
+      {
+        id: `btn-${Date.now()}-${prev.length + 1}`,
+        label: cleanLabel,
+        variableKey: resolvedVarKey,
+        tokenSlot: newBtnSlot,
+        isNumeric,
+        isStaticText,
+        sampleValue: resolvedStaticText,
+      },
+    ]);
+
+    if (isStaticText) {
+      setNewBtnLabel("");
+      setNewBtnStaticValue("");
+    } else {
+      setNewBtnLabel("");
+    }
+  }
+
+  function handleRemoveButton(btnId: string) {
+    setButtons((prev) => prev.filter((b) => b.id !== btnId));
+  }
+
+  async function handleSaveCategory(e: React.FormEvent) {
+    e.preventDefault();
+    if (!title.trim()) return;
+
+    setIsSaving(true);
     try {
-      const res = await saveAndSendTemplateToKavenegarAction({
-        ...values,
-        eventCategory: lockedCategoryKey || values.eventCategory,
-        sendToKavenegar,
+      const normalizedKey =
+        key.trim() ||
+        title
+          .trim()
+          .replace(/\s+/g, "_")
+          .replace(/[^A-Za-z0-9_]/g, "")
+          .toUpperCase() ||
+        `CAT_${Date.now().toString().slice(-4)}`;
+
+      const res = await upsertSmsCategoryAction({
+        id: editingCategory?.id,
+        key: normalizedKey,
+        title: title.trim(),
+        description: description.trim() || null,
+        buttons,
+        isActive,
+        sortOrder: editingCategory?.sortOrder ?? visibleCategories.length + 1,
       });
 
       if (!res.success) {
         toastManager.add({
           type: "error",
-          title: "خطا در ثبت الگو",
-          description: extractActionError(res, "عملیات انجام نشد."),
+          title: "خطا در ذخیره دسته‌بندی",
+          description: res.error || "ذخیره انجام نشد.",
         });
         return;
       }
 
       toastManager.add({
         type: "success",
-        title: sendToKavenegar
-          ? "الگو به کاوه‌نگار ارسال شد"
-          : "پیش‌نویس ذخیره شد",
-        description: sendToKavenegar
-          ? `الگوی ${res.templateName} برای بررسی و تایید در کاوه‌نگار ثبت شد.`
-          : "الگو به‌صورت محلی ذخیره شد.",
+        title: "دسته‌بندی ذخیره شد",
+        description: `دسته‌بندی «${title.trim()}» و دکمه‌های اختصاصی آن ثبت شد.`,
       });
-
-      setEditingTemplate(null);
+      resetForm();
       router.refresh();
     } finally {
-      setIsSubmitting(false);
+      setIsSaving(false);
     }
   }
 
-  async function handleSync() {
-    setIsSyncing(true);
-    try {
-      const res = await syncTemplatesFromKavenegarAction();
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در دریافت از کاوه‌نگار",
-          description: extractActionError(res, "لیست الگوها دریافت نشد."),
-        });
-        return;
-      }
-
-      toastManager.add({
-        type: "success",
-        title: "وضعیت الگوها به‌روز شد",
-        description: `${(res.syncedCount || 0).toLocaleString("fa-IR")} الگو از کاوه‌نگار دریافت و همگام شد.`,
-      });
-      router.refresh();
-    } finally {
-      setIsSyncing(false);
-    }
-  }
-
-  async function handleDelete(
-    id: string,
-    kavenegarTemplateId?: string | null,
-    scope: TemplateDeleteScope = "KAVENEGAR"
-  ) {
+  async function handleDeleteCategory(id: string) {
     setDeletingId(id);
     try {
-      const res = await deleteTemplateAction(id, kavenegarTemplateId, scope);
+      const res = await deleteSmsCategoryAction(id);
       if (!res.success) {
         toastManager.add({
           type: "error",
-          title:
-            scope === "DB"
-              ? "خطا در حذف از دیتابیس"
-              : "خطا در حذف از کاوه‌نگار",
-          description: extractActionError(res, "حذف انجام نشد."),
+          title: "خطا در حذف دسته‌بندی",
+          description: res.error || "حذف انجام نشد.",
         });
         return;
       }
 
-      if (id.startsWith("default-tpl-")) {
+      if (id.startsWith("default-cat-")) {
         setDismissedDefaultIds((prev) =>
           prev.includes(id) ? prev : [...prev, id]
         );
@@ -915,16 +282,11 @@ export function TemplateManagerClient({
 
       toastManager.add({
         type: "success",
-        title:
-          scope === "DB" ? "الگو از دیتابیس حذف شد" : "الگو حذف شد",
-        description:
-          scope === "DB"
-            ? "رکورد الگو با موفقیت از دیتابیس سیستم حذف شد."
-            : "الگو با موفقیت حذف شد.",
+        title: "دسته‌بندی حذف شد",
       });
 
-      if (editingTemplate?.id === id) {
-        setEditingTemplate(null);
+      if (editingCategory?.id === id) {
+        resetForm();
       }
       router.refresh();
     } finally {
@@ -932,21 +294,63 @@ export function TemplateManagerClient({
     }
   }
 
-  async function handleUnassign(tpl: AdminSmsTemplateItem) {
-    if (!lockedCategoryKey) return;
-    setUnassigningId(tpl.id);
+  async function handleAssignTemplate(e: React.FormEvent) {
+    e.preventDefault();
+    const tpl = templates.find(
+      (t) => t.id === selectedTemplateId || t.templateName === selectedTemplateId
+    );
+    if (!tpl || !targetCategoryKey) return;
+
+    setIsLinking(true);
+    try {
+      const res = await assignTemplateToCategoryAction({
+        templateId: tpl.id.startsWith("default-tpl-") ? null : tpl.id,
+        templateName: tpl.templateName,
+        kavenegarTemplateId: tpl.kavenegarTemplateId,
+        patternText: tpl.patternText,
+        sendMethod: tpl.sendMethod,
+        categoryKey: targetCategoryKey,
+      });
+
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در اتصال الگو",
+          description: res.error || "اتصال انجام نشد.",
+        });
+        return;
+      }
+
+      toastManager.add({
+        type: "success",
+        title: "الگو به دسته‌بندی متصل شد",
+        description: `الگوی «${tpl.title}» در دسته‌بندی انتخاب‌شده قرار گرفت.`,
+      });
+      setSelectedTemplateId("");
+      router.refresh();
+    } finally {
+      setIsLinking(false);
+    }
+  }
+
+  async function handleUnassignTemplate(
+    tpl: AdminSmsTemplateItem,
+    categoryKey: string
+  ) {
+    const busyKey = `${tpl.id}-${categoryKey}`;
+    setUnassigningId(busyKey);
     try {
       const res = await unassignTemplateFromCategoryAction({
         templateId: tpl.id,
         templateName: tpl.templateName,
-        categoryKey: lockedCategoryKey,
+        categoryKey,
       });
 
       if (!res.success) {
         toastManager.add({
           type: "error",
           title: "خطا در حذف الگو از دسته",
-          description: extractActionError(res, "عملیات انجام نشد."),
+          description: res.error || "عملیات انجام نشد.",
         });
         return;
       }
@@ -954,7 +358,7 @@ export function TemplateManagerClient({
       toastManager.add({
         type: "success",
         title: "الگو از دسته‌بندی جدا شد",
-        description: `الگوی «${tpl.title}» از این دسته‌بندی حذف شد.`,
+        description: `اتصال «${tpl.title}» از این دسته‌بندی برداشته شد.`,
       });
       router.refresh();
     } finally {
@@ -965,52 +369,426 @@ export function TemplateManagerClient({
   return (
     <div className="space-y-6 max-w-6xl mx-auto w-full" dir="rtl">
       <div>
-        <h1 className="text-xl font-bold tracking-tight">{pageTitle}</h1>
-        <p className="text-xs text-muted-foreground mt-1">{pageDescription}</p>
+        <h1 className="text-xl font-bold tracking-tight">
+          دسته‌بندی پیام‌ها، الگوها و دکمه‌های متغیر اختصاصی
+        </h1>
+        <p className="text-xs text-muted-foreground mt-1">
+          برای هر دسته‌بندی دکمه‌های متن ثابت بدون توکن (مثل نام کلینیک) یا دکمه‌های توکن‌دار تعریف کنید
+        </p>
       </div>
 
-      <TemplateFormCard
-        initialTemplate={editingTemplate}
-        clinicOptions={clinicOptions}
-        categories={categories}
-        lockedCategoryKey={lockedCategoryKey}
-        onSubmitForm={handleSubmit}
-        onReset={() => setEditingTemplate(null)}
-        isSubmitting={isSubmitting}
-      />
-
-      {lockedCategoryKey && visibleTemplates.length > 0 && (
-        <div className="rounded-xl border border-border/60 bg-muted/20 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-medium">
-            حذف سریع اتصال الگوها از این دسته‌بندی:
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {visibleTemplates.map((tpl) => (
-              <Button
-                key={tpl.id}
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={unassigningId === tpl.id}
-                onClick={() => handleUnassign(tpl)}
-                className="h-7 text-xs gap-1 bg-background text-destructive hover:text-destructive"
+      {templates.length > 0 && (
+        <Card className="border-border/60 shadow-xs">
+          <CardHeader className="pb-3 border-b border-border/40">
+            <CardTitle className="text-base font-semibold flex items-center gap-2">
+              <Link2 className="size-4 text-primary" />
+              اتصال الگوی موجود / دریافت‌شده از کاوه‌نگار به دسته‌بندی
+            </CardTitle>
+            <CardDescription className="text-xs">
+              هر الگو را به یک دسته‌بندی وصل کنید تا در مسیر اختصاصی همان دسته برای ادمین و کلینیک قابل استفاده باشد
+            </CardDescription>
+          </CardHeader>
+          <form onSubmit={handleAssignTemplate}>
+            <CardContent className="pt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <select
+                value={selectedTemplateId}
+                onChange={(e) => setSelectedTemplateId(e.target.value)}
+                className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
               >
-                <Unlink className="size-3" />
-                <span>جدا کردن «{tpl.title}»</span>
+                <option value="">انتخاب الگو...</option>
+                {templates.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {tpl.title} ({tpl.templateName})
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={targetCategoryKey}
+                onChange={(e) => setTargetCategoryKey(e.target.value)}
+                className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
+              >
+                {visibleCategories.map((cat) => (
+                  <option key={cat.key} value={cat.key}>
+                    {cat.title} ({cat.key})
+                  </option>
+                ))}
+              </select>
+
+              <Button
+                type="submit"
+                size="sm"
+                disabled={isLinking || !selectedTemplateId}
+                className="h-9 text-xs gap-1.5"
+              >
+                <Link2 className="size-3.5" />
+                {isLinking ? "در حال اتصال..." : "اتصال الگو به دسته"}
               </Button>
-            ))}
-          </div>
-        </div>
+            </CardContent>
+          </form>
+        </Card>
       )}
 
-      <TemplateRemoteListCard
-        templates={visibleTemplates}
-        onSyncFromKavenegar={handleSync}
-        onEditTemplate={(tpl) => setEditingTemplate(tpl)}
-        onDeleteTemplate={handleDelete}
-        isSyncing={isSyncing}
-        deletingId={deletingId}
-      />
+      <Card className="border-border/60 shadow-xs">
+        <CardHeader className="pb-3 border-b border-border/40 flex flex-row items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-base font-semibold flex items-center gap-2">
+              <FolderPlus className="size-4 text-primary" />
+              {editingCategory
+                ? `ویرایش دسته‌بندی «${editingCategory.title}»`
+                : "ایجاد دسته‌بندی جدید و تعریف دکمه‌های اختصاصی"}
+            </CardTitle>
+            <CardDescription className="text-xs">
+              برای درج نام کلینیک بدون توکن در متن الگو، نوع دکمه را روی «متن ثابت بدون توکن» بگذارید
+            </CardDescription>
+          </div>
+          {editingCategory && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={resetForm}
+              className="text-xs gap-1"
+            >
+              <RotateCcw className="size-3.5" />
+              دسته‌بندی جدید
+            </Button>
+          )}
+        </CardHeader>
+
+        <form onSubmit={handleSaveCategory}>
+          <CardContent className="space-y-5 pt-4">
+            <FieldGroup className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">عنوان دسته‌بندی *</label>
+                <Input
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="مثلاً: جابه‌جایی نوبت"
+                  className="text-xs"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">کلید سیستمی انگلیسی *</label>
+                <Input
+                  dir="ltr"
+                  value={key}
+                  onChange={(e) =>
+                    setKey(e.target.value.replace(/[^A-Za-z0-9_]/g, ""))
+                  }
+                  placeholder="APPOINTMENT_RESCHEDULE"
+                  className="text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">توضیح کوتاه</label>
+                <Input
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="مثلاً: دکمه‌های تاریخ و ساعت نوبت جدید"
+                  className="text-xs"
+                />
+              </div>
+            </FieldGroup>
+
+            <div className="rounded-xl border border-border/60 bg-muted/20 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold flex items-center gap-1.5">
+                  <Sparkles className="size-3.5 text-primary" />
+                  تعریف دکمه جدید برای این دسته‌بندی
+                </span>
+                <Badge variant="outline" className="text-[11px] tabular-nums">
+                  {buttons.length.toLocaleString("fa-IR")} دکمه
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <select
+                  value={buttonKind}
+                  onChange={(e) => {
+                    const nextKind = e.target.value as ButtonInsertKind;
+                    setButtonKind(nextKind);
+                    if (nextKind === "STATIC_TEXT") {
+                      setNewBtnVarKey("clinicName");
+                      if (!newBtnLabel.trim()) setNewBtnLabel("نام کلینیک");
+                      if (!newBtnStaticValue.trim())
+                        setNewBtnStaticValue("کلینیک آراما");
+                    }
+                  }}
+                  className="h-9 rounded-md border border-input bg-background px-2 text-xs font-medium"
+                >
+                  <option value="STATIC_TEXT">
+                    متن ثابت بدون توکن (مثلاً نام کلینیک)
+                  </option>
+                  <option value="TOKEN_TEXT">توکن متنی (%)</option>
+                  <option value="TOKEN_NUMERIC">توکن عددی ($ در صوت)</option>
+                </select>
+
+                <Input
+                  value={newBtnLabel}
+                  onChange={(e) => setNewBtnLabel(e.target.value)}
+                  placeholder="عنوان دکمه (مثلاً: نام کلینیک)"
+                  className="text-xs bg-background"
+                />
+
+                {buttonKind === "STATIC_TEXT" ? (
+                  <Input
+                    value={newBtnStaticValue}
+                    onChange={(e) => setNewBtnStaticValue(e.target.value)}
+                    placeholder="متن ثابت درج‌شونده (مثلاً: کلینیک آراما)"
+                    className="text-xs bg-background"
+                  />
+                ) : (
+                  <select
+                    value={newBtnVarKey}
+                    onChange={(e) => handleSelectPresetVariable(e.target.value)}
+                    className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+                  >
+                    {SITE_SMS_VARIABLES.map((v) => (
+                      <option key={v.key} value={v.key}>
+                        {v.label} ({v.key})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {buttonKind === "STATIC_TEXT" ? (
+                  <div className="h-9 rounded-md border border-dashed border-border bg-background/60 px-2.5 flex items-center text-[11px] text-muted-foreground">
+                    بدون توکن (% / $)
+                  </div>
+                ) : (
+                  <select
+                    value={newBtnSlot}
+                    onChange={(e) =>
+                      setNewBtnSlot(e.target.value as KavenegarTokenSlot)
+                    }
+                    className="h-9 rounded-md border border-input bg-background px-2 text-xs font-mono"
+                  >
+                    {TOKEN_SLOTS.map((slot) => (
+                      <option key={slot} value={slot}>
+                        {slot}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={handleAddButton}
+                  className="h-9 text-xs gap-1"
+                >
+                  <Plus className="size-3.5" />
+                  افزودن دکمه
+                </Button>
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                {buttons.length === 0 ? (
+                  <span className="text-xs text-muted-foreground">
+                    هنوز دکمه‌ای برای این دسته تعریف نشده است.
+                  </span>
+                ) : (
+                  buttons.map((btn) => (
+                    <div
+                      key={btn.id}
+                      className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-background px-3 py-1.5 text-xs"
+                    >
+                      <span className="font-medium">+ {btn.label}</span>
+                      {btn.isStaticText ? (
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] px-1.5 py-0"
+                        >
+                          بدون توکن: {btn.sampleValue || btn.label}
+                        </Badge>
+                      ) : (
+                        <>
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            ({btn.tokenSlot})
+                          </span>
+                          {btn.isNumeric && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] px-1.5 py-0"
+                            >
+                              $ عدد
+                            </Badge>
+                          )}
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveButton(btn.id)}
+                        className="text-destructive hover:opacity-80"
+                        aria-label={`حذف دکمه ${btn.label}`}
+                      >
+                        <Trash2 className="size-3" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </CardContent>
+
+          <CardFooter className="border-t border-border/40 pt-3 flex items-center justify-between">
+            <label className="flex items-center gap-2 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isActive}
+                onChange={(e) => setIsActive(e.target.checked)}
+              />
+              <span>دسته‌بندی فعال باشد</span>
+            </label>
+
+            <Button
+              type="submit"
+              size="sm"
+              disabled={isSaving}
+              className="gap-1.5 text-xs"
+            >
+              <Save className="size-3.5" />
+              {isSaving ? "در حال ذخیره..." : "ذخیره دسته‌بندی"}
+            </Button>
+          </CardFooter>
+        </form>
+      </Card>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {visibleCategories.map((cat) => {
+          const catTemplates = templates.filter(
+            (t) => t.eventCategory === cat.key
+          );
+
+          return (
+            <Card key={cat.id} className="border-border/60 shadow-xs">
+              <CardHeader className="pb-2 flex flex-row items-start justify-between gap-2">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle className="text-sm font-bold">
+                      {cat.title}
+                    </CardTitle>
+                    <Badge variant="outline" className="font-mono text-[10px]">
+                      {cat.key}
+                    </Badge>
+                    <Badge
+                      variant="secondary"
+                      className="text-[10px] tabular-nums"
+                    >
+                      {catTemplates.length.toLocaleString("fa-IR")} الگو
+                    </Badge>
+                  </div>
+                  {cat.description && (
+                    <CardDescription className="text-xs">
+                      {cat.description}
+                    </CardDescription>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <Button
+                    render={
+                      <Link
+                        href={`/admin-dashboard/sms/categories/${encodeURIComponent(
+                          cat.key
+                        )}`}
+                      />
+                    }
+                    nativeButton={false}
+                    size="sm"
+                    variant="secondary"
+                    className="h-7 text-xs gap-1"
+                  >
+                    <span>الگوها</span>
+                    <ArrowUpLeft className="size-3" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs"
+                    onClick={() => startEdit(cat)}
+                  >
+                    ویرایش
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 text-xs text-destructive hover:text-destructive"
+                    disabled={deletingId === cat.id}
+                    onClick={() => handleDeleteCategory(cat.id)}
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
+              </CardHeader>
+
+              <CardContent className="pt-2 space-y-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {cat.buttons.map((btn) => (
+                    <Badge
+                      key={btn.id}
+                      variant="secondary"
+                      className="text-[11px] font-normal gap-1"
+                    >
+                      <span>+ {btn.label}</span>
+                      <span className="font-mono text-[10px] opacity-75">
+                        {btn.isStaticText
+                          ? "بدون توکن"
+                          : btn.isNumeric
+                          ? `$${btn.tokenSlot}`
+                          : `%${btn.tokenSlot}`}
+                      </span>
+                    </Badge>
+                  ))}
+                </div>
+
+                {catTemplates.length > 0 && (
+                  <div className="rounded-lg border border-border/50 bg-muted/20 p-2.5 space-y-1.5">
+                    <div className="text-[11px] font-medium text-muted-foreground">
+                      الگوهای متصل به این دسته:
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {catTemplates.map((tpl) => {
+                        const busyKey = `${tpl.id}-${cat.key}`;
+                        return (
+                          <div
+                            key={tpl.id}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-border/70 bg-background px-2 py-1 text-[11px]"
+                          >
+                            <span className="font-medium">{tpl.title}</span>
+                            <span className="font-mono text-[10px] text-muted-foreground">
+                              ({tpl.templateName})
+                            </span>
+                            <button
+                              type="button"
+                              disabled={unassigningId === busyKey}
+                              onClick={() =>
+                                handleUnassignTemplate(tpl, cat.key)
+                              }
+                              className="text-destructive hover:opacity-80 inline-flex items-center gap-0.5 text-[10px]"
+                              title="حذف اتصال از این دسته"
+                            >
+                              <Unlink className="size-3" />
+                              <span>حذف از دسته</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
     </div>
   );
 }
