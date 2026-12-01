@@ -115,14 +115,13 @@ export function TemplateFormCard({
   );
   const [patternText, setPatternText] = React.useState(
     initialTemplate?.patternText ||
-      "%token عزیز نوبت شما در کلینک %token2 در تاریخ %token3 درساعت %token10 ثبت شد شماره تماس: %token20"
+      "%token عزیز نوبت شما در {{clinicName}} در تاریخ %token3 در ساعت %token10 ثبت شد شماره تماس: %token20"
   );
   const [tokenMapping, setTokenMapping] = React.useState<
     Partial<Record<KavenegarTokenSlot, string>>
   >(
     initialTemplate?.tokenMapping || {
       token: "clientName",
-      token2: "clinicName",
       token3: "appointmentDate",
       token10: "appointmentTime",
       token20: "contactPhone",
@@ -149,7 +148,7 @@ export function TemplateFormCard({
     setSourceName(initialTemplate?.sourceName || "Clinito");
     setPatternText(
       initialTemplate?.patternText ||
-        "%token عزیز نوبت شما در کلینک %token2 در تاریخ %token3 درساعت %token10 ثبت شد شماره تماس: %token20"
+        "%token عزیز نوبت شما در {{clinicName}} در تاریخ %token3 در ساعت %token10 ثبت شد شماره تماس: %token20"
     );
     setTokenMapping(initialTemplate?.tokenMapping || {});
   }, [initialTemplate, lockedCategoryKey, categories]);
@@ -158,11 +157,6 @@ export function TemplateFormCard({
     () => categories.find((c) => c.key === eventCategory) || categories[0],
     [categories, eventCategory]
   );
-
-  const selectedClinicName = React.useMemo(() => {
-    if (!clinicIdPrefix) return null;
-    return clinicOptions.find((c) => c.id === clinicIdPrefix)?.name || null;
-  }, [clinicIdPrefix, clinicOptions]);
 
   const metrics = React.useMemo(
     () => calculatePersianSmsBreakdown(patternText),
@@ -219,9 +213,11 @@ export function TemplateFormCard({
 
   function handleInsertCategoryButton(btn: CategoryVariableButton) {
     if (btn.isStaticText || btn.variableKey === "clinicName") {
-      const staticClinicText =
-        selectedClinicName || btn.sampleValue || btn.label;
-      insertAtCursor(staticClinicText);
+      const dynamicClinicTag =
+        btn.variableKey === "clinicName"
+          ? "{{clinicName}}"
+          : btn.sampleValue || "{{clinicName}}";
+      insertAtCursor(dynamicClinicTag);
       return;
     }
 
@@ -470,7 +466,7 @@ export function TemplateFormCard({
                   <span>+ {btn.label}</span>
                   <span className="font-mono text-[10px] text-muted-foreground">
                     {btn.isStaticText || btn.variableKey === "clinicName"
-                      ? "متن ثابت"
+                      ? "نام هر کلینیک (بدون توکن)"
                       : sendMethod === 1
                       ? `%${btn.tokenSlot}`
                       : `${btn.isNumeric ? "$" : "%"}` + btn.tokenSlot}
@@ -568,7 +564,7 @@ export function TemplateFormCard({
             className="w-full rounded-xl border border-input bg-background p-3 text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <p className="text-[11px] text-muted-foreground">
-            هر پیام فارسی ۷۰ کاراکتر است که ۶ کاراکتر آن مربوط به عبارت «لغو11» می‌باشد. دکمه‌های متن ثابت (مثل نام کلینیک) بدون توکن و به‌صورت متن مستقیم در پیام قرار می‌گیرند.
+            هر پیام فارسی ۷۰ کاراکتر است که ۶ کاراکتر آن مربوط به عبارت «لغو11» می‌باشد. دکمه نام کلینیک بدون توکن با نشانگر نام کلینیک درج می‌شود و در پنل هر کلینیک نام همان کلینیک قرار می‌گیرد.
           </p>
         </div>
       </CardContent>

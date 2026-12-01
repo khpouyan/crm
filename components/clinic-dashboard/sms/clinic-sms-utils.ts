@@ -1,5 +1,8 @@
 // components/clinic-dashboard/sms/clinic-sms-utils.ts
-import type { KavenegarTokenSlot } from "@/components/admin-dashboard/sms/types";
+import {
+  SITE_SMS_VARIABLES,
+  type KavenegarTokenSlot,
+} from "@/components/admin-dashboard/sms/types";
 
 export interface ClinicProfileInfo {
   id: string;
@@ -37,6 +40,7 @@ export interface ClinicSystemMessageItem {
   isDefaultAdmin: boolean;
   isActive: boolean;
   approvalStatus?: string;
+  tokenMapping?: Partial<Record<KavenegarTokenSlot, string>>;
 }
 
 export const DEFAULT_CLINIC_SYSTEM_CATEGORIES: ClinicSystemCategoryCardData[] = [
@@ -48,143 +52,10 @@ export const DEFAULT_CLINIC_SYSTEM_CATEGORIES: ClinicSystemCategoryCardData[] = 
     messagesCount: 1,
     buttons: [
       { id: "b-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "b-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
+      { id: "b-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "{{clinicName}}" },
       { id: "b-3", label: "تاریخ نوبت", variableKey: "appointmentDate", tokenSlot: "token3", isNumeric: false, sampleValue: "1405/09/10" },
       { id: "b-4", label: "زمان نوبت", variableKey: "appointmentTime", tokenSlot: "token10", isNumeric: false, sampleValue: "16:00" },
       { id: "b-5", label: "شماره تماس", variableKey: "contactPhone", tokenSlot: "token20", isNumeric: true, isStaticText: true, sampleValue: "" },
-    ],
-  },
-  {
-    key: "APPOINTMENT_EDITED",
-    title: "ویرایش نوبت",
-    description: "اطلاع‌رسانی تغییر تاریخ یا ساعت نوبت جدید",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "be-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "be-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "be-3", label: "تاریخ نوبت جدید", variableKey: "newAppointmentDate", tokenSlot: "token3", isNumeric: false, sampleValue: "1405/09/12" },
-      { id: "be-4", label: "ساعت نوبت جدید", variableKey: "newAppointmentTime", tokenSlot: "token10", isNumeric: false, sampleValue: "17:30" },
-    ],
-  },
-  {
-    key: "APPOINTMENT_CANCELED",
-    title: "حذف نوبت",
-    description: "اطلاع‌رسانی لغو یا حذف نوبت مراجع",
-    isEnabled: true,
-    messagesCount: 1,
-    buttons: [
-      { id: "bc-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bc-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bc-3", label: "تاریخ نوبت", variableKey: "appointmentDate", tokenSlot: "token3", isNumeric: false, sampleValue: "1405/09/10" },
-    ],
-  },
-  {
-    key: "APPOINTMENT_REMINDER",
-    title: "یادآوری نوبت",
-    description: "یادآوری زمان مراجعه پیش از نوبت",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "br-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "br-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "br-3", label: "تاریخ نوبت", variableKey: "appointmentDate", tokenSlot: "token3", isNumeric: false, sampleValue: "1405/09/10" },
-      { id: "br-4", label: "زمان نوبت", variableKey: "appointmentTime", tokenSlot: "token10", isNumeric: false, sampleValue: "16:00" },
-    ],
-  },
-  {
-    key: "SERVICE_REGISTERED",
-    title: "ثبت سرویس",
-    description: "پیام پس از ثبت خدمت و زیرسرویس",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bs-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bs-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bs-3", label: "خدمات", variableKey: "serviceTitle", tokenSlot: "token3", isNumeric: false, sampleValue: "سرویس" },
-    ],
-  },
-  {
-    key: "BIRTHDAY",
-    title: "تبریک روز تولد",
-    description: "ارسال پیام تبریک تولد همراه با کد تخفیف",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bb-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bb-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bb-3", label: "کد تخفیف", variableKey: "discountCode", tokenSlot: "token3", isNumeric: false, sampleValue: "BDAY" },
-    ],
-  },
-  {
-    key: "SURVEY",
-    title: "نظرسنجی",
-    description: "ارسال لینک نظرسنجی پس از مراجعه",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bsr-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bsr-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bsr-3", label: "لینک نظرسنجی", variableKey: "surveyLink", tokenSlot: "token3", isNumeric: false, sampleValue: "https://clinito.ir" },
-    ],
-  },
-  {
-    key: "PAYMENT",
-    title: "پرداختی",
-    description: "رسید ثبت پرداخت یا فاکتور",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bp-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bp-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bp-3", label: "مبلغ", variableKey: "walletCharge", tokenSlot: "token3", isNumeric: true, sampleValue: "1000000" },
-    ],
-  },
-  {
-    key: "FILE_REGISTERED",
-    title: "ثبت پرونده",
-    description: "خوش‌آمدگویی و تایید تشکیل پرونده جدید",
-    isEnabled: true,
-    messagesCount: 1,
-    buttons: [
-      { id: "bf-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bf-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-    ],
-  },
-  {
-    key: "DISCOUNT_CODE",
-    title: "کد تخفیف",
-    description: "ارسال کد تخفیف اختصاصی به مراجع",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bd-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bd-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bd-3", label: "کد تخفیف", variableKey: "discountCode", tokenSlot: "token3", isNumeric: false, sampleValue: "OFF15" },
-    ],
-  },
-  {
-    key: "WALLET_DECREASED",
-    title: "پیام کاهش کیف پول",
-    description: "اطلاع‌رسانی برداشت یا کسر از کیف پول",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bwd-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bwd-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bwd-3", label: "مبلغ", variableKey: "walletCharge", tokenSlot: "token3", isNumeric: true, sampleValue: "500000" },
-    ],
-  },
-  {
-    key: "WALLET_INCREASED",
-    title: "پیام افزایش کیف پول",
-    description: "اطلاع‌رسانی شارژ یا واریز به کیف پول",
-    isEnabled: true,
-    messagesCount: 1,
-    buttons: [
-      { id: "bwi-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bwi-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bwi-3", label: "مبلغ", variableKey: "walletCharge", tokenSlot: "token3", isNumeric: true, sampleValue: "1000000" },
     ],
   },
 ];
@@ -212,7 +83,7 @@ export function resolveClinicStaticButtonValue(
 ): string {
   switch (variableKey) {
     case "clinicName":
-      return clinic.name || fallback || "کلینیک";
+      return "{{clinicName}}";
     case "contactPhone":
     case "clinicPhone":
       return clinic.phone || fallback || "";
@@ -221,8 +92,43 @@ export function resolveClinicStaticButtonValue(
     case "clinicCity":
       return clinic.city || clinic.province || fallback || "";
     default:
-      return fallback || clinic.name || "";
+      return fallback || "{{clinicName}}";
   }
+}
+
+export function resolveClinicNameInText(
+  text: string,
+  clinicName: string
+): string {
+  const safeClinicName = (clinicName || "کلینیک").trim();
+  return text.replace(/\{\{\s*clinicName\s*\}\}/gi, safeClinicName);
+}
+
+export function getTokenButtonLabel(
+  tokenSlot: KavenegarTokenSlot,
+  categoryButtons?: ClinicSystemCategoryCardData["buttons"],
+  tokenMapping?: Partial<Record<KavenegarTokenSlot, string>>
+): string {
+  const mappedKey = tokenMapping?.[tokenSlot];
+  if (mappedKey) {
+    const foundVar = SITE_SMS_VARIABLES.find((v) => v.key === mappedKey);
+    if (foundVar) return foundVar.label;
+  }
+
+  const matchedBtn = categoryButtons?.find(
+    (b) => !b.isStaticText && b.tokenSlot === tokenSlot
+  );
+  if (matchedBtn?.label) return matchedBtn.label;
+
+  const defaultSlotLabels: Record<KavenegarTokenSlot, string> = {
+    token: "نام مراجع",
+    token2: "نام کلینیک",
+    token3: "تاریخ نوبت",
+    token10: "ساعت نوبت",
+    token20: "شماره تماس",
+  };
+
+  return defaultSlotLabels[tokenSlot] || tokenSlot;
 }
 
 export function findDuplicateTokensInText(text: string): string[] {

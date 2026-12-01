@@ -26,16 +26,60 @@ import {
 import {
   buildClinicPrefixedTemplateName,
   findDuplicateTokensInText,
+  getTokenButtonLabel,
+  resolveClinicNameInText,
   resolveClinicStaticButtonValue,
   type ClinicProfileInfo,
   type ClinicSystemCategoryCardData,
   type ClinicSystemMessageItem,
 } from "./clinic-sms-utils";
+import type { KavenegarTokenSlot } from "@/components/admin-dashboard/sms/types";
 
 interface SystemCategoryDetailClientProps {
   clinic: ClinicProfileInfo;
   category: ClinicSystemCategoryCardData;
   messages: ClinicSystemMessageItem[];
+}
+
+function FormattedClinicMessagePreview({
+  patternText,
+  clinicName,
+  categoryButtons,
+  tokenMapping,
+}: {
+  patternText: string;
+  clinicName: string;
+  categoryButtons: ClinicSystemCategoryCardData["buttons"];
+  tokenMapping?: Partial<Record<KavenegarTokenSlot, string>>;
+}) {
+  const resolvedText = resolveClinicNameInText(patternText, clinicName);
+  const parts = resolvedText.split(/([$%]token(?:20|10|2|3)?\b)/g);
+
+  return (
+    <div className="rounded-lg border border-dashed border-primary/30 bg-muted/20 p-3 text-xs leading-loose flex flex-wrap items-center gap-1">
+      {parts.map((part, idx) => {
+        if (!part) return null;
+        const tokenMatch = /^[$%]?(token(?:20|10|2|3)?)$/.exec(part);
+        if (tokenMatch) {
+          const slot = tokenMatch[1] as KavenegarTokenSlot;
+          const label = getTokenButtonLabel(slot, categoryButtons, tokenMapping);
+          return (
+            <span
+              key={idx}
+              className="inline-flex items-center rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary mx-0.5"
+            >
+              {label}
+            </span>
+          );
+        }
+        return (
+          <span key={idx} className="whitespace-pre-wrap">
+            {part}
+          </span>
+        );
+      })}
+    </div>
+  );
 }
 
 export function SystemCategoryDetailClient({
@@ -71,8 +115,14 @@ export function SystemCategoryDetailClient({
     [patternText]
   );
 
-  const charCount = patternText.length;
-  const partsCount = charCount === 0 ? 0 : Math.max(1, Math.ceil((charCount + 6) / 70));
+  const effectiveClinicPreviewText = React.useMemo(
+    () => resolveClinicNameInText(patternText, clinic.name),
+    [patternText, clinic.name]
+  );
+
+  const charCount = effectiveClinicPreviewText.length;
+  const partsCount =
+    charCount === 0 ? 0 : Math.max(1, Math.ceil((charCount + 6) / 70));
 
   function insertAtCursor(snippet: string) {
     const el = textareaRef.current;
@@ -110,13 +160,14 @@ export function SystemCategoryDetailClient({
   }
 
   function handleButtonClick(btn: ClinicSystemCategoryCardData["buttons"][number]) {
-    if (btn.isStaticText) {
+    if (btn.isStaticText || btn.variableKey === "clinicName") {
       const clinicRealValue = resolveClinicStaticButtonValue(
         btn.variableKey,
         clinic,
         btn.sampleValue
       );
-      insertAtCursor(clinicRealValue);
+      const resolved = resolveClinicNameInText(clinicRealValue, clinic.name);
+      insertAtCursor(resolved);
       return;
     }
 
@@ -142,7 +193,7 @@ export function SystemCategoryDetailClient({
       const res = await createClinicCustomSystemMessageAction({
         categoryKey: category.key,
         title: title.trim(),
-        patternText: patternText.trim(),
+        patternText: resolveClinicNameInText(patternText.trim(), clinic.name),
         sendMethod,
         activateNow,
       });
@@ -287,9 +338,12 @@ export function SystemCategoryDetailClient({
               </div>
             </div>
 
-            <div className="rounded-lg border border-dashed border-primary/30 bg-muted/20 p-3 text-xs leading-relaxed whitespace-pre-wrap">
-              {msg.patternText}
-            </div>
+            <FormattedClinicMessagePreview
+              patternText={msg.patternText}
+              clinicName={clinic.name}
+              categoryButtons={category.buttons}
+              tokenMapping={msg.tokenMapping}
+            />
 
             <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
               <Crown className="size-3.5 shrink-0" />
@@ -343,9 +397,12 @@ export function SystemCategoryDetailClient({
             </div>
           </div>
 
-          <div className="rounded-lg border bg-muted/20 p-3 text-xs leading-relaxed whitespace-pre-wrap">
-            {msg.patternText}
-          </div>
+          <FormattedClinicMessagePreview
+            patternText={msg.patternText}
+            clinicName={clinic.name}
+            categoryButtons={category.buttons}
+            tokenMapping={msg.tokenMapping}
+          />
         </Card>
       ))}
 
@@ -406,7 +463,10 @@ export function SystemCategoryDetailClient({
                 </div>
               </div>
 
-              <div className="text-[11px] text-muted-foreground font-mono" dir="ltr">
+              <div
+                className="text-[11px] text-muted-foreground font-mono"
+                dir="ltr"
+              >
                 Kavenegar name: {previewKavenegarName}
               </div>
 
@@ -423,9 +483,9 @@ export function SystemCategoryDetailClient({
                       className="h-7 text-xs gap-1 rounded-full bg-background"
                     >
                       <span>+ {btn.label}</span>
-                      {btn.isStaticText && (
+                      {(btn.isStaticText || btn.variableKey === "clinicName") && (
                         <span className="text-[10px] text-emerald-600">
-                          (اطلاعات کلینیک)
+                          ({clinic.name})
                         </span>
                       )}
                     </Button>
