@@ -17,6 +17,8 @@ import {
 } from "@/lib/kavenegar/kavenegar-templates";
 import type { SmsApprovalStatus } from "@/components/admin-dashboard/sms/types";
 
+export type TemplateDeleteScope = "KAVENEGAR" | "DB";
+
 async function requireSuperAdmin() {
   const cookieStore = await cookies();
   const token = cookieStore.get("admin_session_token")?.value;
@@ -152,7 +154,8 @@ export async function syncTemplatesFromKavenegarAction() {
       );
 
       const nextRemoteId = remoteId || existing?.kavenegarTemplateId || null;
-      const nextPatternText = fullPatternText || existing?.patternText || "%token";
+      const nextPatternText =
+        fullPatternText || existing?.patternText || "%token";
       const nextTextMessage =
         (remote.smsMessage && remote.smsMessage.trim()) ||
         existing?.textMessage ||
@@ -415,7 +418,8 @@ export async function saveAndSendTemplateToKavenegarAction(input: {
 
 export async function deleteTemplateAction(
   id: string,
-  kavenegarTemplateId?: string | null
+  kavenegarTemplateId?: string | null,
+  scope: TemplateDeleteScope = "KAVENEGAR"
 ) {
   try {
     await requireSuperAdmin();
@@ -442,25 +446,32 @@ export async function deleteTemplateAction(
       }
     }
 
-    let targetRemoteId = String(
-      kavenegarTemplateId || dbRecord?.kavenegarTemplateId || ""
-    ).trim();
-    const targetTemplateName = String(dbRecord?.templateName || "").trim();
-
     let deletedFromKavenegar = false;
     let endpoint404Empty = false;
 
-    if (!targetRemoteId && targetTemplateName) {
-      const { entries } = await listKavenegarTemplates(1);
-      const matched = entries.find(
-        (e) => e.name.toLowerCase() === targetTemplateName.toLowerCase()
-      );
-      if (matched?.id) {
-        targetRemoteId = String(matched.id).trim();
-      }
-    }
+    if (scope === "KAVENEGAR") {
+      let targetRemoteId = String(
+        kavenegarTemplateId || dbRecord?.kavenegarTemplateId || ""
+      ).trim();
+      const targetTemplateName = String(dbRecord?.templateName || "").trim();
 
-    if (targetRemoteId) {
+      if (!targetRemoteId && targetTemplateName) {
+        const { entries } = await listKavenegarTemplates(1);
+        const matched = entries.find(
+          (e) => e.name.toLowerCase() === targetTemplateName.toLowerCase()
+        );
+        if (matched?.id) {
+          targetRemoteId = String(matched.id).trim();
+        }
+      }
+
+      if (!targetRemoteId) {
+        throw new TemplateOperationError(
+          "KAVENEGAR",
+          "شناسه الگو در کاوه‌نگار یافت نشد. می‌توانید از گزینه «حذف از دیتابیس» استفاده کنید."
+        );
+      }
+
       const res = await deleteKavenegarTemplateById(targetRemoteId);
       deletedFromKavenegar = res.deleted;
       endpoint404Empty = res.endpoint404Empty;
@@ -482,6 +493,7 @@ export async function deleteTemplateAction(
     revalidatePath("/admin-dashboard/sms/templates");
     return {
       success: true,
+      scope,
       isLocalDefault: isLocalDefaultId,
       deletedFromKavenegar,
       endpoint404Empty,

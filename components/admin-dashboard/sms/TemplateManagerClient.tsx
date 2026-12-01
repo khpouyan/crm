@@ -10,6 +10,7 @@ import {
   deleteTemplateAction,
   saveAndSendTemplateToKavenegarAction,
   syncTemplatesFromKavenegarAction,
+  type TemplateDeleteScope,
 } from "@/app/admin-dashboard/(dashboard)/sms/templates/actions";
 import { unassignTemplateFromCategoryAction } from "@/app/admin-dashboard/(dashboard)/sms/categories/actions";
 import { TemplateFormCard, type TemplateFormValues } from "./TemplateFormCard";
@@ -129,14 +130,21 @@ export function TemplateManagerClient({
     }
   }
 
-  async function handleDelete(id: string, kavenegarTemplateId?: string | null) {
+  async function handleDelete(
+    id: string,
+    kavenegarTemplateId?: string | null,
+    scope: TemplateDeleteScope = "KAVENEGAR"
+  ) {
     setDeletingId(id);
     try {
-      const res = await deleteTemplateAction(id, kavenegarTemplateId);
+      const res = await deleteTemplateAction(id, kavenegarTemplateId, scope);
       if (!res.success) {
         toastManager.add({
           type: "error",
-          title: "خطا در حذف الگو",
+          title:
+            scope === "DB"
+              ? "خطا در حذف از دیتابیس"
+              : "خطا در حذف از کاوه‌نگار",
           description: extractActionError(res, "حذف انجام نشد."),
         });
         return;
@@ -150,8 +158,12 @@ export function TemplateManagerClient({
 
       toastManager.add({
         type: "success",
-        title: "الگو حذف شد",
-        description: "الگو با موفقیت از سیستم حذف شد.",
+        title:
+          scope === "DB" ? "الگو از دیتابیس حذف شد" : "الگو حذف شد",
+        description:
+          scope === "DB"
+            ? "رکورد الگو با موفقیت از دیتابیس سیستم حذف شد."
+            : "الگو با موفقیت حذف شد.",
       });
 
       if (editingTemplate?.id === id) {

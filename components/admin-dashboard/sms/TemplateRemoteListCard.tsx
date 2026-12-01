@@ -2,8 +2,23 @@
 "use client";
 
 import * as React from "react";
-import { RefreshCw, Pencil, Trash2, CheckCircle2, Clock, XCircle } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import {
+  RefreshCw,
+  Pencil,
+  Trash2,
+  Database,
+  CloudOff,
+  CheckCircle2,
+  Clock,
+  XCircle,
+} from "lucide-react";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -11,12 +26,17 @@ import {
   type AdminSmsTemplateItem,
   type SmsApprovalStatus,
 } from "./types";
+import type { TemplateDeleteScope } from "@/app/admin-dashboard/(dashboard)/sms/templates/actions";
 
 interface TemplateRemoteListCardProps {
   templates: AdminSmsTemplateItem[];
   onSyncFromKavenegar: () => Promise<void>;
   onEditTemplate: (tpl: AdminSmsTemplateItem) => void;
-  onDeleteTemplate: (id: string, kavenegarTemplateId?: string | null) => Promise<void>;
+  onDeleteTemplate: (
+    id: string,
+    kavenegarTemplateId?: string | null,
+    scope?: TemplateDeleteScope
+  ) => Promise<void>;
   isSyncing: boolean;
   deletingId: string | null;
 }
@@ -54,9 +74,9 @@ export function TemplateRemoteListCard({
   isSyncing,
   deletingId,
 }: TemplateRemoteListCardProps) {
-  const [statusFilter, setStatusFilter] = React.useState<"ALL" | SmsApprovalStatus>(
-    "ALL"
-  );
+  const [statusFilter, setStatusFilter] = React.useState<
+    "ALL" | SmsApprovalStatus
+  >("ALL");
 
   const visible = templates.filter((t) =>
     statusFilter === "ALL" ? true : t.approvalStatus === statusFilter
@@ -70,7 +90,7 @@ export function TemplateRemoteListCard({
             الگوها و وضعیت تایید در کاوه‌نگار ({visible.length.toLocaleString("fa-IR")})
           </CardTitle>
           <CardDescription className="text-xs">
-            وضعیت نهایی تایید الگو توسط پشتیبانی کاوه‌نگار مشخص می‌شود
+            امکان حذف الگو از کاوه‌نگار یا حذف مستقیم رکورد از دیتابیس محلی
           </CardDescription>
         </div>
 
@@ -96,7 +116,9 @@ export function TemplateRemoteListCard({
             onClick={onSyncFromKavenegar}
             className="h-8 text-xs gap-1.5"
           >
-            <RefreshCw className={`size-3.5 ${isSyncing ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`size-3.5 ${isSyncing ? "animate-spin" : ""}`}
+            />
             {isSyncing ? "دریافت از کاوه‌نگار..." : "دریافت وضعیت از کاوه‌نگار"}
           </Button>
         </div>
@@ -112,6 +134,7 @@ export function TemplateRemoteListCard({
             const fullText =
               tpl.patternText || tpl.textMessage || tpl.voiceMessage || "";
             const breakdown = calculatePersianSmsBreakdown(fullText);
+            const isBusy = deletingId === tpl.id;
             return (
               <div
                 key={tpl.id}
@@ -123,10 +146,15 @@ export function TemplateRemoteListCard({
                     <Badge variant="outline" className="font-mono text-[10px]">
                       {tpl.templateName}
                     </Badge>
+                    {tpl.kavenegarTemplateId && (
+                      <Badge variant="secondary" className="font-mono text-[10px]">
+                        ID: {tpl.kavenegarTemplateId}
+                      </Badge>
+                    )}
                     <ApprovalBadge status={tpl.approvalStatus} />
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <Button
                       type="button"
                       size="sm"
@@ -140,14 +168,35 @@ export function TemplateRemoteListCard({
                     <Button
                       type="button"
                       size="sm"
-                      variant="ghost"
-                      className="h-7 text-xs text-destructive hover:text-destructive"
-                      disabled={deletingId === tpl.id}
+                      variant="outline"
+                      className="h-7 text-xs gap-1 text-destructive hover:text-destructive border-destructive/30"
+                      disabled={isBusy}
                       onClick={() =>
-                        onDeleteTemplate(tpl.id, tpl.kavenegarTemplateId)
+                        onDeleteTemplate(
+                          tpl.id,
+                          tpl.kavenegarTemplateId,
+                          "KAVENEGAR"
+                        )
                       }
+                      title="حذف از کاوه‌نگار و دیتابیس"
                     >
-                      <Trash2 className="size-3.5" />
+                      <CloudOff className="size-3" />
+                      حذف از کاوه‌نگار
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 text-xs gap-1 text-destructive hover:text-destructive"
+                      disabled={isBusy}
+                      onClick={() =>
+                        onDeleteTemplate(tpl.id, tpl.kavenegarTemplateId, "DB")
+                      }
+                      title="حذف فقط از دیتابیس سیستم"
+                    >
+                      <Database className="size-3" />
+                      حذف از دیتابیس
+                      <Trash2 className="size-3" />
                     </Button>
                   </div>
                 </div>
@@ -171,7 +220,9 @@ export function TemplateRemoteListCard({
                   <span>•</span>
                   <span>
                     فال‌بک:{" "}
-                    <strong className="text-foreground">{tpl.fallBackMethod}</strong>
+                    <strong className="text-foreground">
+                      {tpl.fallBackMethod}
+                    </strong>
                   </span>
                   <span>•</span>
                   <span>
