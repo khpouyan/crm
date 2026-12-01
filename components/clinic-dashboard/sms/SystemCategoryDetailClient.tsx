@@ -53,29 +53,48 @@ function FormattedClinicMessagePreview({
   tokenMapping?: Partial<Record<KavenegarTokenSlot, string>>;
 }) {
   const resolvedText = resolveClinicNameInText(patternText, clinicName);
-  const parts = resolvedText.split(/([$%]token(?:20|10|2|3)?\b)/g);
+  const lines = resolvedText.split(/\r?\n/);
 
   return (
-    <div className="rounded-lg border border-dashed border-primary/30 bg-muted/20 p-3 text-xs leading-loose flex flex-wrap items-center gap-1">
-      {parts.map((part, idx) => {
-        if (!part) return null;
-        const tokenMatch = /^[$%]?(token(?:20|10|2|3)?)$/.exec(part);
-        if (tokenMatch) {
-          const slot = tokenMatch[1] as KavenegarTokenSlot;
-          const label = getTokenButtonLabel(slot, categoryButtons, tokenMapping);
-          return (
-            <span
-              key={idx}
-              className="inline-flex items-center rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary mx-0.5"
-            >
-              {label}
-            </span>
-          );
+    <div className="rounded-lg border border-dashed border-primary/30 bg-muted/20 p-3.5 text-xs leading-loose space-y-1.5">
+      {lines.map((line, lineIdx) => {
+        if (!line.trim()) {
+          return <div key={lineIdx} className="h-3" />;
         }
+
+        const parts = line.split(/([$%]token(?:20|10|2|3)?\b)/g);
+
         return (
-          <span key={idx} className="whitespace-pre-wrap">
-            {part}
-          </span>
+          <div
+            key={lineIdx}
+            className="flex flex-wrap items-center gap-1 min-h-6"
+          >
+            {parts.map((part, partIdx) => {
+              if (!part) return null;
+              const tokenMatch = /^[$%]?(token(?:20|10|2|3)?)$/.exec(part);
+              if (tokenMatch) {
+                const slot = tokenMatch[1] as KavenegarTokenSlot;
+                const label = getTokenButtonLabel(
+                  slot,
+                  categoryButtons,
+                  tokenMapping
+                );
+                return (
+                  <span
+                    key={partIdx}
+                    className="inline-flex items-center rounded-md border border-primary/35 bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary mx-0.5"
+                  >
+                    {label}
+                  </span>
+                );
+              }
+              return (
+                <span key={partIdx} className="whitespace-pre-wrap">
+                  {part}
+                </span>
+              );
+            })}
+          </div>
         );
       })}
     </div>
