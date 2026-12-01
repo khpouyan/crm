@@ -1,3 +1,4 @@
+// app/clinic-dashboard/(dashboard)/clients/[id]/messages/page.tsx
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
@@ -48,6 +49,7 @@ export default async function ClientMessagesPage({
         title: log.title || "پیامک سیستمی",
         messageBody: log.messageBody,
         status: log.status,
+        kavenegarMessageId: log.kavenegarMessageId,
         sentAt: log.sentAt.toISOString(),
       }))}
       canSendSms={hasPermission(ctx.clinicUser, "other.messages")}

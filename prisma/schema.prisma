@@ -1149,9 +1149,10 @@ model BulkSmsCampaign {
 }
 
 model SmsLog {
-  id       String  @id @default(uuid())
-  clinicId String
-  clientId String?
+  id               String  @id @default(uuid())
+  clinicId         String
+  clientId         String?
+  kavenegarMessageId String?
 
   mobileNumber String
   title        String?
@@ -1164,4 +1165,6 @@ model SmsLog {
 
   clinic Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
   client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@index([kavenegarMessageId])
 }

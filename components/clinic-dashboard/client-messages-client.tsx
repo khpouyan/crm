@@ -1,11 +1,22 @@
+// components/clinic-dashboard/client-messages-client.tsx
 "use client";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { MessageSquare, Send, RotateCcw, Phone } from "lucide-react";
+import {
+  MessageSquare,
+  Send,
+  RotateCcw,
+  Phone,
+  RefreshCw,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -27,13 +38,64 @@ import {
 } from "@/components/ui/responsive-dialog";
 import { formatJalali } from "@/lib/jalali";
 import { sendClientQuickSmsAction } from "@/app/clinic-dashboard/(dashboard)/clients/actions";
+import { refreshClientSmsStatusesAction } from "@/app/clinic-dashboard/(dashboard)/clients/[id]/messages/actions";
 
 interface SmsLogItem {
   id: string;
   title: string;
   messageBody: string;
   status: string;
+  kavenegarMessageId?: string | null;
   sentAt: string;
+}
+
+function renderStatusBadge(status: string) {
+  const upper = (status || "").toUpperCase();
+  if (
+    upper === "DELIVERED" ||
+    upper === "10" ||
+    upper === "KAVENEGAR_10" ||
+    status.includes("رسیده")
+  ) {
+    return (
+      <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-0 gap-1 text-[11px]">
+        <CheckCircle2 className="size-3" />
+        دلیور شده (رسیده به گیرنده)
+      </Badge>
+    );
+  }
+
+  if (
+    upper === "FAILED" ||
+    upper === "6" ||
+    upper === "11" ||
+    upper === "KAVENEGAR_6" ||
+    upper === "KAVENEGAR_11"
+  ) {
+    return (
+      <Badge variant="destructive" className="gap-1 text-[11px]">
+        <AlertCircle className="size-3" />
+        نرسیده / خطای ارسال
+      </Badge>
+    );
+  }
+
+  if (upper.startsWith("KAVENEGAR_")) {
+    const code = upper.replace("KAVENEGAR_", "");
+    return (
+      <Badge variant="secondary" className="gap-1 text-[11px]">
+        <Clock className="size-3" />
+        وضعیت کاوه‌نگار ({code})
+      </Badge>
+    );
+  }
+
+  return (
+    <Badge variant="outline" className="gap-1 text-[11px]">
+      <Clock className="size-3" />
+      {status === "SENT" ? "ارسال‌شده (در انتظار دلیوری)" : status || "نامشخص"}
+    </Badge>
+  );
 }
 
 export function ClientMessagesClient({
@@ -47,6 +109,7 @@ export function ClientMessagesClient({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
 
   const [title, setTitle] = useState("");
@@ -81,12 +144,57 @@ export function ClientMessagesClient({
     setIsOpen(true);
   }
 
+  async function handleRefreshStatuses() {
+    setIsRefreshingStatus(true);
+    try {
+      const res = await refreshClientSmsStatusesAction(client.id);
+      if (!res.success) {
+        toast.error(res.error || "خطا در دریافت وضعیت از کاوه‌نگار");
+        return;
+      }
+      toast.success(
+        res.updatedCount && res.updatedCount > 0
+          ? `وضعیت ${res.updatedCount.toLocaleString("fa-IR")} پیامک از کاوه‌نگار به‌روزرسانی شد.`
+          : "وضعیت پیامک‌ها از کاوه‌نگار بررسی شد."
+      );
+      router.refresh();
+    } finally {
+      setIsRefreshingStatus(false);
+    }
+  }
+
   return (
-    <div className="space-y-6 p-4 pb-24 md:p-6">
+    <div className="space-y-4 p-4 pb-24 md:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">
+          گزارش پیامک‌های ارسالی به {client.fullName}
+        </h2>
+
+        {smsLogs.length > 0 && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={isRefreshingStatus}
+            onClick={handleRefreshStatuses}
+            className="h-8 text-xs gap-1.5"
+          >
+            <RefreshCw
+              className={`size-3.5 ${isRefreshingStatus ? "animate-spin" : ""}`}
+            />
+            {isRefreshingStatus
+              ? "استعلام از کاوه‌نگار..."
+              : "دریافت وضعیت از کاوه‌نگار"}
+          </Button>
+        )}
+      </div>
+
       {smsLogs.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed bg-card py-16 text-center">
           <MessageSquare className="mb-3 size-12 text-muted-foreground/50" />
-          <p className="text-base font-medium">هنوز پیامکی برای این مراجع ارسال نشده است</p>
+          <p className="text-base font-medium">
+            هنوز پیامکی برای این مراجع ارسال نشده است
+          </p>
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border bg-card">
@@ -96,6 +204,7 @@ export function ClientMessagesClient({
                 <TableHead className="text-right">عنوان</TableHead>
                 <TableHead className="text-right">تاریخ</TableHead>
                 <TableHead className="text-right">ساعت</TableHead>
+                <TableHead className="text-right">وضعیت تحویل</TableHead>
                 <TableHead className="text-right">متن پیام</TableHead>
                 <TableHead className="text-left">عملیات</TableHead>
               </TableRow>
@@ -111,6 +220,7 @@ export function ClientMessagesClient({
                       minute: "2-digit",
                     })}
                   </TableCell>
+                  <TableCell>{renderStatusBadge(log.status)}</TableCell>
                   <TableCell className="max-w-md whitespace-pre-wrap text-xs">
                     {log.messageBody}
                   </TableCell>
@@ -147,7 +257,11 @@ export function ClientMessagesClient({
       )}
 
       <ResponsiveDialog open={isOpen} onOpenChange={setIsOpen}>
-        <ResponsiveDialogTrigger className="sr-only" tabIndex={-1} aria-hidden="true"/>
+        <ResponsiveDialogTrigger
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+        />
         <ResponsiveDialogContent className="sm:max-w-md">
           <ResponsiveDialogHeader>
             <ResponsiveDialogTitle>

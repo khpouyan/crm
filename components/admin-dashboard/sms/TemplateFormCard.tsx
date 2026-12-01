@@ -84,6 +84,8 @@ export function TemplateFormCard({
     categories[0]?.key ||
     "APPOINTMENT";
 
+  const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+
   const [title, setTitle] = React.useState(initialTemplate?.title || "");
   const [templateName, setTemplateName] = React.useState(
     initialTemplate?.templateName || ""
@@ -180,13 +182,46 @@ export function TemplateFormCard({
     return cleanName;
   }, [clinicIdPrefix, templateName]);
 
+  function insertAtCursor(snippet: string) {
+    const el = textareaRef.current;
+    const currentValue = patternText;
+    const start =
+      el && typeof el.selectionStart === "number"
+        ? el.selectionStart
+        : currentValue.length;
+    const end =
+      el && typeof el.selectionEnd === "number"
+        ? el.selectionEnd
+        : currentValue.length;
+
+    const before = currentValue.slice(0, start);
+    const after = currentValue.slice(end);
+    const needsLeadingSpace =
+      before.length > 0 && !/\s$/.test(before) && !/^\s/.test(snippet);
+    const needsTrailingSpace =
+      after.length > 0 && !/^\s/.test(after) && !/\s$/.test(snippet);
+
+    const inserted = `${needsLeadingSpace ? " " : ""}${snippet}${
+      needsTrailingSpace ? " " : ""
+    }`;
+    const nextValue = `${before}${inserted}${after}`;
+    const nextCaretPos = before.length + inserted.length;
+
+    setPatternText(nextValue);
+
+    requestAnimationFrame(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        textareaRef.current.setSelectionRange(nextCaretPos, nextCaretPos);
+      }
+    });
+  }
+
   function handleInsertCategoryButton(btn: CategoryVariableButton) {
     if (btn.isStaticText || btn.variableKey === "clinicName") {
       const staticClinicText =
         selectedClinicName || btn.sampleValue || btn.label;
-      setPatternText((prev) =>
-        prev ? `${prev} ${staticClinicText}` : staticClinicText
-      );
+      insertAtCursor(staticClinicText);
       return;
     }
 
@@ -199,7 +234,7 @@ export function TemplateFormCard({
       ...prev,
       [btn.tokenSlot]: btn.variableKey,
     }));
-    setPatternText((prev) => (prev ? `${prev} ${placeholder}` : placeholder));
+    insertAtCursor(placeholder);
   }
 
   function buildPayload(): TemplateFormValues {
@@ -474,11 +509,7 @@ export function TemplateFormCard({
                     </span>
                     <button
                       type="button"
-                      onClick={() =>
-                        setPatternText((prev) =>
-                          prev ? `${prev} ${placeholder}` : placeholder
-                        )
-                      }
+                      onClick={() => insertAtCursor(placeholder)}
                       className="text-[10px] underline text-muted-foreground hover:text-foreground"
                     >
                       درج
@@ -530,6 +561,7 @@ export function TemplateFormCard({
           </div>
 
           <textarea
+            ref={textareaRef}
             rows={4}
             value={patternText}
             onChange={(e) => setPatternText(e.target.value)}
