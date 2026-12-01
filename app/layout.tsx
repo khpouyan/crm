@@ -1,4 +1,4 @@
-//app/clinic-dashboard/
+// app/layout.tsx
 import { DirectionProvider } from "@base-ui/react/direction-provider"
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"

@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/sidebar";
 import { ClinicSidebar } from "@/components/clinic-dashboard/ClinicSidebar";
 import { ModeToggle } from "@/components/mode-toggle";
+import { UserAppearanceSync } from "@/components/clinic-dashboard/user-appearance-sync";
 
 export default async function ClinicLayout({
   children,
@@ -60,6 +61,7 @@ export default async function ClinicLayout({
 
   return (
     <SidebarProvider>
+      <UserAppearanceSync userId={ctx.clinicUserId} />
       {/* سایدبار سراسری کلینیک با اعمال سطح دسترسی و ماژول‌های پلن */}
       <ClinicSidebar clinic={sidebarClinic} user={sidebarUser} />
       {/* ناحیه محتوای متغیر صفحات (تمام‌عرض در موبایل) */}

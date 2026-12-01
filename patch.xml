@@ -1,729 +1,549 @@
-<file path="components/clinic-dashboard/ClinicSidebar.tsx"><![CDATA[
-"use client"
+<file path="app/layout.tsx"><![CDATA[
+// app/layout.tsx
+import { DirectionProvider } from "@base-ui/react/direction-provider"
+import "./globals.css"
+import { ThemeProvider } from "@/components/theme-provider"
+import { ToastProvider } from "@/components/ui/toast"
+import { fontVariables } from "@/lib/fonts"
 
-import * as React from "react"
-import Link from "next/link"
-import { usePathname } from "next/navigation"
-import {
-  ChartColumn,
-  ChevronRight,
-  ChevronsUpDown,
-  CreditCard,
-  FolderArchive,
-  Mail,
-  MessageCircleCheck,
-  Package,
-  Settings2,
-  Toolbox,
-  User,
-  Users,
-  Wallet,
-} from "lucide-react"
-
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
-  SidebarRail,
-  useSidebar,
-} from "@/components/ui/sidebar"
-import { LogoutButton } from "@/components/clinic-dashboard/logout-button"
-import { PermissionKey } from "@/lib/permissions"
-
-export interface SidebarUserProp {
-  name: string
-  phone: string
-  avatar?: string
-  jobTitle: string
-  isOwner: boolean
-  permissions: string[]
-}
-
-export interface SidebarClinicProp {
-  name: string
-  planName?: string
-  daysRemaining?: number
-  enabledModules?: string[]
-}
-
-interface NavSingleItem {
-  name: string
-  icon: React.ElementType
-  href: string
-  requiredAnyPermissions?: PermissionKey[]
-  requiredModule?: string
-}
-
-interface NavLeafItem {
-  title: string
-  href: string
-  requiredAnyPermissions?: PermissionKey[]
-  requiredModule?: string
-}
-
-interface NavSubItem {
-  title: string
-  href?: string
-  requiredAnyPermissions?: PermissionKey[]
-  requiredModule?: string
-  items?: NavLeafItem[]
-}
-
-interface NavGroupItem {
-  title: string
-  icon: React.ElementType
-  requiredAnyPermissions?: PermissionKey[]
-  requiredModule?: string
-  items: NavSubItem[]
-}
-
-const SINGLE_TOP_ITEMS: NavSingleItem[] = [
-  {
-    name: "داشبورد",
-    icon: ChartColumn,
-    href: "/clinic-dashboard",
-  },
-  {
-    name: "پرونده و مراجعین",
-    icon: FolderArchive,
-    href: "/clinic-dashboard/clients",
-    requiredAnyPermissions: [
-      "patients.view",
-      "patients.create",
-      "patients.edit",
-      "patients.visit_report",
-    ],
-  },
-]
-
-const COLLAPSIBLE_GROUPS: NavGroupItem[] = [
-  {
-    title: "تقویم نوبت دهی",
-    icon: MessageCircleCheck,
-    requiredAnyPermissions: [
-      "appointments.view",
-      "appointments.create",
-      "appointments.edit",
-    ],
-    items: [
-      {
-        title: "روزانه",
-        href: "/clinic-dashboard/calendar",
-        requiredAnyPermissions: ["appointments.view"],
-      },
-      {
-        title: "ماهانه",
-        href: "/clinic-dashboard/calendar?view=month",
-        requiredAnyPermissions: ["appointments.view"],
-      },
-      {
-        title: "جدولی",
-        href: "/clinic-dashboard/calendar?view=table",
-        requiredAnyPermissions: ["appointments.view"],
-      },
-      {
-        title: "افزودن نوبت جدید",
-        href: "/clinic-dashboard/calendar?action=new",
-        requiredAnyPermissions: ["appointments.create"],
-      },
-      {
-        title: "نوبت های در انتظار تایید",
-        href: "/clinic-dashboard/calendar?status=pending",
-        requiredAnyPermissions: ["appointments.view", "appointments.edit"],
-      },
-      {
-        title: "گزارش",
-        href: "/clinic-dashboard/calendar/reports",
-        requiredAnyPermissions: [
-          "patients.visit_report",
-          "finance.visit_report",
-        ],
-      },
-    ],
-  },
-  {
-    title: "صندوق و حسابداری",
-    icon: Wallet,
-    requiredAnyPermissions: [
-      "finance.accounting",
-      "finance.visit_report",
-      "patients.visit_report",
-    ],
-    items: [
-      {
-        title: "خدمات",
-        href: "/clinic-dashboard/accounting/services",
-        requiredAnyPermissions: ["finance.accounting", "finance.visit_report"],
-      },
-      {
-        title: "دریافتی",
-        href: "/clinic-dashboard/accounting/receivables",
-        requiredAnyPermissions: ["finance.accounting"],
-      },
-      {
-        title: "مطالبات",
-        href: "/clinic-dashboard/accounting/claims",
-        requiredAnyPermissions: ["finance.accounting"],
-      },
-      {
-        title: "کیف پول",
-        href: "/clinic-dashboard/accounting/wallet",
-        requiredAnyPermissions: ["finance.accounting"],
-      },
-      {
-        title: "پرداختی‌ها",
-        href: "/clinic-dashboard/accounting/payouts",
-        requiredAnyPermissions: ["finance.accounting"],
-      },
-      {
-        title: "بدهی‌ها",
-        href: "/clinic-dashboard/accounting/debts",
-        requiredAnyPermissions: ["finance.accounting"],
-      },
-      {
-        title: "محاسبه کمیسیون",
-        href: "/clinic-dashboard/accounting/commission",
-        requiredAnyPermissions: ["finance.accounting"],
-        requiredModule: "commission",
-      },
-      {
-        title: "تنظیمات حسابداری",
-        href: "/clinic-dashboard/accounting/settings",
-        requiredAnyPermissions: ["finance.accounting", "management.settings"],
-      },
-    ],
-  },
-  {
-    title: "انبار کالا",
-    icon: Package,
-    requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
-    items: [
-      {
-        title: "تعریف کالا و مصرفی",
-        href: "/clinic-dashboard/inventory/products",
-        requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
-      },
-      {
-        title: "ورود کالا به انبار",
-        href: "/clinic-dashboard/inventory/stock-in",
-        requiredAnyPermissions: ["finance.inventory"],
-      },
-      {
-        title: "خروج کالا از انبار",
-        href: "/clinic-dashboard/inventory/stock-out",
-        requiredAnyPermissions: ["finance.inventory"],
-      },
-      {
-        title: "کالاهای تمام‌شده و رو به اتمام",
-        href: "/clinic-dashboard/inventory/low-stock",
-        requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
-      },
-      {
-        title: "کالاهای وارد شده با تامین کننده ها",
-        href: "/clinic-dashboard/inventory/suppliers",
-        requiredAnyPermissions: ["finance.inventory"],
-      },
-      {
-        title: "کالاهای کسر شده با خدمات",
-        href: "/clinic-dashboard/inventory/service-usage",
-        requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
-      },
-      {
-        title: "گزارش فروش و مصرف کالاها",
-        href: "/clinic-dashboard/inventory/sales-report",
-        requiredAnyPermissions: ["finance.inventory", "finance.accounting"],
-      },
-    ],
-  },
-  {
-    title: "پیامک‌ها",
-    icon: Mail,
-    items: [
-      {
-        title: "پیام‌های سیستمی",
-        href: "/clinic-dashboard/sms/system-messages",
-      },
-      {
-        title: "پیام‌های مراقبتی",
-        href: "/clinic-dashboard/sms/care-messages",
-      },
-      {
-        title: "پیام‌های انبوه",
-        href: "/clinic-dashboard/sms/bulk-messages",
-      },
-      {
-        title: "گزارشات",
-        href: "/clinic-dashboard/sms/reports",
-      },
-    ],
-  },
-  {
-    title: "تنظیمات",
-    icon: Settings2,
-    requiredAnyPermissions: [
-      "management.settings",
-      "finance.accounting",
-      "appointments.settings",
-      "appointments.self_schedule",
-    ],
-    items: [
-      {
-        title: "تنظیمات پنل",
-        href: "/clinic-dashboard/settings/panel",
-        requiredAnyPermissions: ["management.settings"],
-      },
-      {
-        title: "مشخصات و اطلاعات مرکز",
-        href: "/clinic-dashboard/settings/clinic-profile",
-        requiredAnyPermissions: ["management.settings"],
-      },
-      {
-        title: "تنظیمات مالی و اعتباری",
-        href: "/clinic-dashboard/settings/financial",
-        requiredAnyPermissions: ["management.settings", "finance.accounting"],
-      },
-      {
-        title: "تنظیمات نوبت دهی",
-        items: [
-          {
-            title: "ساعت کاری",
-            href: "/clinic-dashboard/settings/appointments/working-hours",
-            requiredAnyPermissions: ["appointments.settings"],
-          },
-          {
-            title: "مکان‌ها",
-            href: "/clinic-dashboard/settings/appointments/spaces",
-            requiredAnyPermissions: ["appointments.settings", "management.settings"],
-          },
-          {
-            title: "زمان‌بندی پرسنل",
-            href: "/clinic-dashboard/settings/appointments/staff-schedule",
-            requiredAnyPermissions: [
-              "appointments.settings",
-              "management.settings",
-              "appointments.self_schedule",
-            ],
-          },
-        ],
-      },
-    ],
-  },
-]
-
-const SECONDARY_ITEMS: NavSingleItem[] = [
-  {
-    name: "پرسنل",
-    icon: Users,
-    href: "/clinic-dashboard/staffs",
-    requiredAnyPermissions: ["management.settings"],
-  },
-  {
-    name: "ابزارها",
-    icon: Toolbox,
-    href: "/clinic-dashboard/tools",
-    requiredAnyPermissions: ["tools.inventory_view"],
-  },
-]
-
-function hasAccessToItem(
-  user: SidebarUserProp,
-  enabledModules: string[] | undefined,
-  requiredAnyPermissions?: PermissionKey[],
-  requiredModule?: string
-): boolean {
-  if (requiredModule && Array.isArray(enabledModules)) {
-    if (!enabledModules.includes(requiredModule)) {
-      return false;
-    }
-  }
-
-  if (user.isOwner) {
-    return true;
-  }
-
-  if (!requiredAnyPermissions || requiredAnyPermissions.length === 0) {
-    return true;
-  }
-
-  return requiredAnyPermissions.some((perm) => user.permissions.includes(perm));
-}
-
-function ClinicBrandHeader({ clinic }: { clinic: SidebarClinicProp }) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode
+}>) {
   return (
-    <SidebarMenu>
-      <SidebarMenuItem className="flex items-center gap-2.5 p-1.5">
-        <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-          <User className="size-4" />
-        </div>
-        <div className="grid flex-1 text-start text-sm leading-tight">
-          <span className="truncate font-semibold">{clinic.name}</span>
-          <span className="truncate text-xs text-muted-foreground">
-            {clinic.planName || "پنل کلینیک"}
-          </span>
-        </div>
-      </SidebarMenuItem>
-    </SidebarMenu>
+    <html
+      lang="fa-IR"
+      dir="rtl"
+      suppressHydrationWarning
+      className={`${fontVariables} antialiased font-sans`}
+    >
+      <body>
+        <DirectionProvider direction="rtl">
+          <ThemeProvider>
+            <ToastProvider>{children}</ToastProvider>
+          </ThemeProvider>
+        </DirectionProvider>
+      </body>
+    </html>
   )
 }
+]]></file>
 
-function NavSingleList({
-  items,
-  user,
-  enabledModules,
-}: {
-  items: NavSingleItem[]
-  user: SidebarUserProp
-  enabledModules?: string[]
-}) {
-  const pathname = usePathname()
-  const { isMobile, setOpenMobile } = useSidebar()
+<file path="components/clinic-dashboard/panel-settings/theme-presets-section.tsx"><![CDATA[
+// components/clinic-dashboard/panel-settings/theme-presets-section.tsx
+"use client";
 
-  const visibleItems = items.filter((item) =>
-    hasAccessToItem(
-      user,
-      enabledModules,
-      item.requiredAnyPermissions,
-      item.requiredModule
-    )
-  )
+import * as React from "react";
+import { useTheme } from "next-themes";
+import { Check, Moon, Sun, Monitor, Palette } from "lucide-react";
+import { toastManager } from "@/components/ui/toast";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
-  return (
-    <SidebarMenu>
-      {visibleItems.map((item) => {
-        const isActive =
-          item.href === "/clinic-dashboard"
-            ? pathname === item.href
-            : pathname === item.href || pathname.startsWith(`${item.href}/`)
-
-        return (
-          <SidebarMenuItem className="px-3" key={item.name}>
-            <SidebarMenuButton
-              tooltip={item.name}
-              isActive={isActive}
-              className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
-              render={
-                <Link
-                  href={item.href}
-                  onClick={() => {
-                    if (isMobile) setOpenMobile(false)
-                  }}
-                />
-              }
-            >
-              <item.icon className="size-4" />
-              <span className="font-medium">{item.name}</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        )
-      })}
-    </SidebarMenu>
-  )
+export interface ShadcnThemePreset {
+  id: string;
+  name: string;
+  description: string;
+  primaryHex: string;
+  ringHex: string;
+  accentBgHex: string;
 }
 
-function NavCollapsibleGroupRow({
-  group,
-  pathname,
-  isMobile,
-  setOpenMobile,
-}: {
-  group: NavGroupItem & { items: NavSubItem[] }
-  pathname: string
-  isMobile: boolean
-  setOpenMobile: (open: boolean) => void
-}) {
-  const isGroupActive = React.useMemo(
-    () =>
-      group.items.some((sub) => {
-        if (sub.href) {
-          const clean = sub.href.split("?")[0]
-          return pathname === clean || pathname.startsWith(`${clean}/`)
-        }
-        return sub.items?.some((leaf) => {
-          const clean = leaf.href.split("?")[0]
-          return pathname === clean || pathname.startsWith(`${clean}/`)
-        })
-      }),
-    [group.items, pathname]
-  )
+export const SHADCN_THEME_PRESETS: ShadcnThemePreset[] = [
+  {
+    id: "zinc-neutral",
+    name: "Zinc کلاسیک (دیفالت shadcn)",
+    description: "طراحی خنثی، شفاف و استاندارد سبک shadcn/ui",
+    primaryHex: "#18181b",
+    ringHex: "#71717a",
+    accentBgHex: "#f4f4f5",
+  },
+  {
+    id: "violet-clinic",
+    name: "Violet مدرن کلینیک",
+    description: "پالت بنفش و یاسی نرم مناسب داشبوردهای درمانی و زیبایی",
+    primaryHex: "#7c3aed",
+    ringHex: "#8b5cf6",
+    accentBgHex: "#f5f3ff",
+  },
+  {
+    id: "emerald-medical",
+    name: "Emerald درمانی و سلامت",
+    description: "رنگ سبز زمردی آرامش‌بخش با کنتراست خوانا",
+    primaryHex: "#059669",
+    ringHex: "#10b981",
+    accentBgHex: "#ecfdf5",
+  },
+  {
+    id: "rose-beauty",
+    name: "Rose کلینیک زیبایی",
+    description: "پالت رز و سرخابی لطیف ویژه مراکز پوست و زیبایی",
+    primaryHex: "#e11d48",
+    ringHex: "#f43f5e",
+    accentBgHex: "#fff1f2",
+  },
+];
 
-  const [isOpen, setIsOpen] = React.useState<boolean>(
-    () => isGroupActive || group.title === "پیامک‌ها"
-  )
+const PRESET_STORAGE_PREFIX = "clinito_shadcn_preset";
+
+export function getUserPresetStorageKey(userId?: string | null) {
+  return userId ? `${PRESET_STORAGE_PREFIX}:${userId}` : PRESET_STORAGE_PREFIX;
+}
+
+export function applyShadcnThemePreset(presetId: string) {
+  if (typeof document === "undefined") return;
+  const preset =
+    SHADCN_THEME_PRESETS.find((p) => p.id === presetId) ||
+    SHADCN_THEME_PRESETS[0];
+  const root = document.documentElement;
+  root.dataset.shadcnPreset = preset.id;
+  root.style.setProperty("--primary", preset.primaryHex);
+  root.style.setProperty("--ring", preset.ringHex);
+}
+
+export function ThemePresetsSection({
+  userId,
+}: {
+  userId?: string | null;
+}) {
+  const { theme, setTheme } = useTheme();
+  const [mounted, setMounted] = React.useState(false);
+  const [selectedPreset, setSelectedPreset] = React.useState<string>("zinc-neutral");
 
   React.useEffect(() => {
-    if (isGroupActive) {
-      setIsOpen(true)
-    }
-  }, [isGroupActive])
+    setMounted(true);
+    const key = getUserPresetStorageKey(userId);
+    const saved =
+      window.localStorage.getItem(key) ||
+      window.localStorage.getItem(PRESET_STORAGE_PREFIX) ||
+      "zinc-neutral";
+    setSelectedPreset(saved);
+    applyShadcnThemePreset(saved);
+  }, [userId]);
+
+  function handleSelectPreset(presetId: string) {
+    const preset = SHADCN_THEME_PRESETS.find((p) => p.id === presetId);
+    setSelectedPreset(presetId);
+    window.localStorage.setItem(getUserPresetStorageKey(userId), presetId);
+    applyShadcnThemePreset(presetId);
+    toastManager.add({
+      type: "success",
+      title: "قالب ذخیره شد",
+      description: `قالب «${preset?.name || presetId}» روی پنل اعمال شد.`,
+    });
+  }
+
+  function handleModeSelect(mode: "light" | "dark" | "system") {
+    setTheme(mode);
+    const label =
+      mode === "light" ? "روشن" : mode === "dark" ? "تیره" : "سیستمی";
+    toastManager.add({
+      type: "success",
+      title: "حالت نمایش ذخیره شد",
+      description: `حالت «${label}» برای پنل فعال شد.`,
+    });
+  }
 
   return (
-    <Collapsible
-      open={isOpen}
-      onOpenChange={setIsOpen}
-      className="group/collapsible"
-    >
-      <SidebarMenuItem>
-        <CollapsibleTrigger
-          render={
-            <SidebarMenuButton
-              tooltip={group.title}
-              isActive={isGroupActive}
-              className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
-            />
-          }
-        >
-          <group.icon className="size-4" />
-          <span>{group.title}</span>
-          <ChevronRight className="ms-auto transition-transform duration-200 group-data-[open]/collapsible:rotate-90 rtl:-scale-x-100 rtl:group-data-[open]/collapsible:-rotate-90" />
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <SidebarMenuSub>
-            {group.items.map((sub) => {
-              if (sub.items && sub.items.length > 0) {
-                return (
-                  <SidebarMenuSubItem key={sub.title}>
-                    <div className="py-1 text-[11px] font-semibold text-muted-foreground">
-                      {sub.title}
-                    </div>
-                    <div className="space-y-0.5 ps-2">
-                      {sub.items.map((leaf) => {
-                        const cleanLeaf = leaf.href.split("?")[0]
-                        const isLeafActive =
-                          pathname === cleanLeaf ||
-                          pathname.startsWith(`${cleanLeaf}/`)
-                        return (
-                          <SidebarMenuSubButton
-                            key={leaf.title}
-                            isActive={isLeafActive}
-                            className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
-                            render={
-                              <Link
-                                href={leaf.href}
-                                onClick={() => {
-                                  if (isMobile) setOpenMobile(false)
-                                }}
-                              >
-                                {leaf.title}
-                              </Link>
-                            }
-                          />
-                        )
-                      })}
-                    </div>
-                  </SidebarMenuSubItem>
-                )
-              }
+    <div className="space-y-4 rounded-2xl border bg-card p-5 shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Palette className="size-4 text-primary" />
+          <div>
+            <h2 className="text-sm font-bold">مدیریت قالب‌ها (قالب‌های آماده shadcn)</h2>
+            <p className="text-xs text-muted-foreground">
+              انتخاب حالت روشن/تیره و پالت رنگ آماده shadcn برای کل پنل
+            </p>
+          </div>
+        </div>
 
-              const cleanHref = (sub.href || "#").split("?")[0]
-              const isSubActive =
-                pathname === cleanHref ||
-                pathname.startsWith(`${cleanHref}/`)
+        <div className="flex items-center gap-1.5 rounded-xl border bg-muted/40 p-1">
+          <Button
+            type="button"
+            size="sm"
+            variant={mounted && theme === "light" ? "default" : "ghost"}
+            className="h-8 gap-1 text-xs"
+            onClick={() => handleModeSelect("light")}
+          >
+            <Sun className="size-3.5" />
+            روشن
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={mounted && theme === "dark" ? "default" : "ghost"}
+            className="h-8 gap-1 text-xs"
+            onClick={() => handleModeSelect("dark")}
+          >
+            <Moon className="size-3.5" />
+            تیره
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={mounted && theme === "system" ? "default" : "ghost"}
+            className="h-8 gap-1 text-xs"
+            onClick={() => handleModeSelect("system")}
+          >
+            <Monitor className="size-3.5" />
+            سیستم
+          </Button>
+        </div>
+      </div>
 
-              return (
-                <SidebarMenuSubItem key={sub.title}>
-                  <SidebarMenuSubButton
-                    isActive={isSubActive}
-                    className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
-                    render={
-                      <Link
-                        href={sub.href || "#"}
-                        onClick={() => {
-                          if (isMobile) setOpenMobile(false)
-                        }}
-                      >
-                        {sub.title}
-                      </Link>
-                    }
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {SHADCN_THEME_PRESETS.map((preset) => {
+          const active = selectedPreset === preset.id;
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => handleSelectPreset(preset.id)}
+              className={cn(
+                "flex flex-col justify-between gap-3 rounded-xl border p-3.5 text-right transition-all",
+                active
+                  ? "border-primary bg-primary/5 ring-2 ring-primary/20"
+                  : "bg-background hover:bg-muted/40"
+              )}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="size-5 shrink-0 rounded-full border shadow-2xs"
+                    style={{ backgroundColor: preset.primaryHex }}
                   />
-                </SidebarMenuSubItem>
-              )
-            })}
-          </SidebarMenuSub>
-        </CollapsibleContent>
-      </SidebarMenuItem>
-    </Collapsible>
-  )
+                  <span className="text-xs font-bold">{preset.name}</span>
+                </div>
+                {active && <Check className="size-4 shrink-0 text-primary" />}
+              </div>
+
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                {preset.description}
+              </p>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+]]></file>
+
+<file path="components/clinic-dashboard/panel-settings/font-settings-section.tsx"><![CDATA[
+// components/clinic-dashboard/panel-settings/font-settings-section.tsx
+"use client";
+
+import * as React from "react";
+import { Type } from "lucide-react";
+import { toastManager } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
+
+export interface FontOption {
+  id: string;
+  label: string;
+  fontFamily: string;
+  note: string;
 }
 
-function NavCollapsibleGroups({
-  groups,
-  user,
-  enabledModules,
+export const PERSIAN_FONT_OPTIONS: FontOption[] = [
+  {
+    id: "iransansx",
+    label: "ایران‌سنس X (IRANSansX)",
+    fontFamily: '"IRANSansX", "Vazirmatn", Tahoma, sans-serif',
+    note: "تمام وزن‌ها از Thin تا Black با خوانایی عالی",
+  },
+  {
+    id: "yekan",
+    label: "یکان (Yekan)",
+    fontFamily: '"Yekan", "Vazirmatn", Tahoma, sans-serif',
+    note: "مناسب جداول، اعداد و رابط‌های فارسی",
+  },
+  {
+    id: "vazirmatn",
+    label: "وزیرمتن (Vazirmatn)",
+    fontFamily: '"Vazirmatn", Tahoma, sans-serif',
+    note: "فونت استاندارد و روان وب فارسی",
+  },
+];
+
+export interface FontSizeOption {
+  id: "sm" | "md" | "lg" | "xl";
+  label: string;
+  percent: string;
+}
+
+export const FONT_SIZE_OPTIONS: FontSizeOption[] = [
+  { id: "sm", label: "کوچک", percent: "92%" },
+  { id: "md", label: "استاندارد", percent: "100%" },
+  { id: "lg", label: "بزرگ", percent: "108%" },
+  { id: "xl", label: "خیلی بزرگ", percent: "116%" },
+];
+
+const FONT_STORAGE_PREFIX = "clinito_panel_font";
+const FONT_SIZE_STORAGE_PREFIX = "clinito_panel_font_size";
+
+export function getUserFontStorageKey(userId?: string | null) {
+  return userId ? `${FONT_STORAGE_PREFIX}:${userId}` : FONT_STORAGE_PREFIX;
+}
+
+export function getUserFontSizeStorageKey(userId?: string | null) {
+  return userId
+    ? `${FONT_SIZE_STORAGE_PREFIX}:${userId}`
+    : FONT_SIZE_STORAGE_PREFIX;
+}
+
+export function applyFontPreferences(fontId: string, sizeId: string) {
+  if (typeof document === "undefined") return;
+  const font =
+    PERSIAN_FONT_OPTIONS.find((f) => f.id === fontId) || PERSIAN_FONT_OPTIONS[0];
+  const size =
+    FONT_SIZE_OPTIONS.find((s) => s.id === sizeId) || FONT_SIZE_OPTIONS[1];
+
+  const root = document.documentElement;
+  root.style.setProperty("--font-sans", font.fontFamily);
+  root.style.fontFamily = font.fontFamily;
+  root.style.fontSize = size.percent;
+}
+
+export function FontSettingsSection({
+  userId,
 }: {
-  groups: NavGroupItem[]
-  user: SidebarUserProp
-  enabledModules?: string[]
+  userId?: string | null;
 }) {
-  const pathname = usePathname()
-  const { isMobile, setOpenMobile } = useSidebar()
+  const [selectedFont, setSelectedFont] = React.useState<string>("iransansx");
+  const [selectedSize, setSelectedSize] = React.useState<string>("md");
 
-  const visibleGroups = groups
-    .filter((group) =>
-      hasAccessToItem(
-        user,
-        enabledModules,
-        group.requiredAnyPermissions,
-        group.requiredModule
-      )
-    )
-    .map((group) => {
-      const filteredItems = group.items
-        .filter((sub) =>
-          hasAccessToItem(
-            user,
-            enabledModules,
-            sub.requiredAnyPermissions,
-            sub.requiredModule
-          )
+  React.useEffect(() => {
+    const fKey = getUserFontStorageKey(userId);
+    const sKey = getUserFontSizeStorageKey(userId);
+
+    const savedFont =
+      window.localStorage.getItem(fKey) ||
+      window.localStorage.getItem(FONT_STORAGE_PREFIX) ||
+      "iransansx";
+    const savedSize =
+      window.localStorage.getItem(sKey) ||
+      window.localStorage.getItem(FONT_SIZE_STORAGE_PREFIX) ||
+      "md";
+
+    setSelectedFont(savedFont);
+    setSelectedSize(savedSize);
+    applyFontPreferences(savedFont, savedSize);
+  }, [userId]);
+
+  function handleFontChange(nextFont: string) {
+    const font = PERSIAN_FONT_OPTIONS.find((f) => f.id === nextFont);
+    setSelectedFont(nextFont);
+    window.localStorage.setItem(getUserFontStorageKey(userId), nextFont);
+    applyFontPreferences(nextFont, selectedSize);
+    toastManager.add({
+      type: "success",
+      title: "فونت تغییر کرد",
+      description: `فونت «${font?.label || nextFont}» ذخیره و اعمال شد.`,
+    });
+  }
+
+  function handleSizeChange(nextSize: string) {
+    const size = FONT_SIZE_OPTIONS.find((s) => s.id === nextSize);
+    setSelectedSize(nextSize);
+    window.localStorage.setItem(getUserFontSizeStorageKey(userId), nextSize);
+    applyFontPreferences(selectedFont, nextSize);
+    toastManager.add({
+      type: "success",
+      title: "اندازه فونت تغییر کرد",
+      description: `اندازه فونت «${size?.label || nextSize} (${size?.percent || ""})» ذخیره شد.`,
+    });
+  }
+
+  return (
+    <div className="space-y-5 rounded-2xl border bg-card p-5 shadow-2xs">
+      <div className="flex items-center gap-2">
+        <Type className="size-4 text-primary" />
+        <div>
+          <h2 className="text-sm font-bold">مدیریت فونت و اندازه فونت</h2>
+          <p className="text-xs text-muted-foreground">
+            انتخاب فونت فارسی (ایران‌سنس X، یکان و وزیرمتن) و اندازه متن پنل
+          </p>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <div className="text-xs font-bold text-muted-foreground">نوع فونت</div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {PERSIAN_FONT_OPTIONS.map((font) => {
+            const active = selectedFont === font.id;
+            return (
+              <button
+                key={font.id}
+                type="button"
+                style={{ fontFamily: font.fontFamily }}
+                onClick={() => handleFontChange(font.id)}
+                className={cn(
+                  "flex flex-col justify-between gap-1.5 rounded-xl border p-3.5 text-right transition-all",
+                  active
+                    ? "border-primary bg-primary/5 ring-2 ring-primary/20"
+                    : "bg-background hover:bg-muted/40"
+                )}
+              >
+                <span className="text-xs font-bold">{font.label}</span>
+                <span className="text-[11px] text-muted-foreground">
+                  {font.note}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <div className="text-xs font-bold text-muted-foreground">
+          اندازه فونت پنل
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {FONT_SIZE_OPTIONS.map((sz) => {
+            const active = selectedSize === sz.id;
+            return (
+              <button
+                key={sz.id}
+                type="button"
+                onClick={() => handleSizeChange(sz.id)}
+                className={cn(
+                  "flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs transition-all",
+                  active
+                    ? "border-primary bg-primary font-bold text-primary-foreground"
+                    : "bg-background hover:bg-muted/40"
+                )}
+              >
+                <span>{sz.label}</span>
+                <span dir="ltr" className="opacity-80">
+                  {sz.percent}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+]]></file>
+
+<file path="components/clinic-dashboard/user-appearance-sync.tsx"><![CDATA[
+// components/clinic-dashboard/user-appearance-sync.tsx
+"use client";
+
+import * as React from "react";
+import {
+  applyShadcnThemePreset,
+  getUserPresetStorageKey,
+} from "./panel-settings/theme-presets-section";
+import {
+  applyFontPreferences,
+  getUserFontSizeStorageKey,
+  getUserFontStorageKey,
+} from "./panel-settings/font-settings-section";
+
+export function UserAppearanceSync({ userId }: { userId: string }) {
+  React.useEffect(() => {
+    const presetKey = getUserPresetStorageKey(userId);
+    const fontKey = getUserFontStorageKey(userId);
+    const sizeKey = getUserFontSizeStorageKey(userId);
+
+    const preset = window.localStorage.getItem(presetKey);
+    const font = window.localStorage.getItem(fontKey);
+    const fontSize = window.localStorage.getItem(sizeKey);
+
+    if (preset) applyShadcnThemePreset(preset);
+    if (font || fontSize) {
+      applyFontPreferences(font || "iransansx", fontSize || "md");
+    }
+  }, [userId]);
+
+  return null;
+}
+]]></file>
+
+<file path="app/clinic-dashboard/(dashboard)/layout.tsx"><![CDATA[
+// app/clinic-dashboard/(dashboard)/layout.tsx
+import { redirect } from "next/navigation";
+import { prisma } from "@/lib/prisma";
+import { getCurrentClinicContext } from "@/lib/auth/session";
+import { getClinicEnabledModuleKeys } from "@/lib/clinic-permissions";
+import {
+  SidebarProvider,
+  SidebarInset,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
+import { ClinicSidebar } from "@/components/clinic-dashboard/ClinicSidebar";
+import { ModeToggle } from "@/components/mode-toggle";
+import { UserAppearanceSync } from "@/components/clinic-dashboard/user-appearance-sync";
+
+export default async function ClinicLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) {
+    redirect("/clinic-dashboard/login");
+  }
+
+  const [enabledModules, clinicPlanData] = await Promise.all([
+    getClinicEnabledModuleKeys(ctx.clinicId),
+    prisma.clinic.findUnique({
+      where: { id: ctx.clinicId },
+      select: {
+        planExpiresAt: true,
+        activePlan: { select: { name: true } },
+      },
+    }),
+  ]);
+
+  const daysRemaining = clinicPlanData?.planExpiresAt
+    ? Math.max(
+        0,
+        Math.ceil(
+          (new Date(clinicPlanData.planExpiresAt).getTime() - Date.now()) /
+            86400000
         )
-        .map((sub) => {
-          if (sub.items) {
-            const filteredLeafs = sub.items.filter((leaf) =>
-              hasAccessToItem(
-                user,
-                enabledModules,
-                leaf.requiredAnyPermissions,
-                leaf.requiredModule
-              )
-            )
-            return { ...sub, items: filteredLeafs }
-          }
-          return sub
-        })
-        .filter((sub) => (sub.items ? sub.items.length > 0 : Boolean(sub.href)))
+      )
+    : 0;
 
-      return { ...group, items: filteredItems }
-    })
-    .filter((group) => group.items.length > 0)
+  const sidebarUser = {
+    name: ctx.fullName || "کاربر کلینیک",
+    phone: ctx.phone,
+    avatar: ctx.clinicUser.avatarUrl || "",
+    jobTitle: ctx.clinicUser.isOwner ? "مدیر کلینیک" : ctx.clinicUser.jobTitle,
+    isOwner: ctx.clinicUser.isOwner,
+    permissions: ctx.clinicUser.permissions,
+  };
 
-  return (
-    <SidebarGroup>
-      <SidebarMenu>
-        {visibleGroups.map((group) => (
-          <NavCollapsibleGroupRow
-            key={group.title}
-            group={group}
-            pathname={pathname}
-            isMobile={isMobile}
-            setOpenMobile={setOpenMobile}
-          />
-        ))}
-      </SidebarMenu>
-    </SidebarGroup>
-  )
-}
-
-function NavFooterUser({ user }: { user: SidebarUserProp }) {
-  const { isMobile } = useSidebar()
+  const sidebarClinic = {
+    name: ctx.clinic.name,
+    planName: clinicPlanData?.activePlan?.name || "بدون پلن فعال",
+    daysRemaining,
+    enabledModules,
+  };
 
   return (
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <SidebarMenuButton
-                size="lg"
-                className="data-[popup-open]:bg-sidebar-accent data-[popup-open]:text-sidebar-accent-foreground"
-              />
-            }
-          >
-            <Avatar className="size-8 rounded-lg">
-              {user.avatar ? <AvatarImage src={user.avatar} alt={user.name} /> : null}
-              <AvatarFallback className="rounded-lg">
-                {user.name.slice(0, 2)}
-              </AvatarFallback>
-            </Avatar>
-            <div className="grid flex-1 text-start text-sm leading-tight">
-              <span className="truncate font-semibold">{user.name}</span>
-              <span className="truncate text-xs text-muted-foreground">
-                {user.jobTitle}
-              </span>
-            </div>
-            <ChevronsUpDown className="ms-auto size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            className="min-w-56 rounded-lg"
-            side={isMobile ? "bottom" : "left"}
-            align="end"
-            sideOffset={4}
-          >
-            <DropdownMenuGroup>
-              <DropdownMenuItem render={<Link href="/clinic-dashboard/settings/panel" />}>
-                <CreditCard className="size-4" />
-                وضعیت اشتراک
-              </DropdownMenuItem>
-              <DropdownMenuItem render={<Link href="/clinic-dashboard/settings/clinic-profile" />}>
-                <Settings2 className="size-4" />
-                اطلاعات مرکز
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <LogoutButton />
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </SidebarMenuItem>
-    </SidebarMenu>
-  )
-}
-
-export function ClinicSidebar({
-  clinic,
-  user,
-  ...props
-}: React.ComponentProps<typeof Sidebar> & {
-  clinic: SidebarClinicProp
-  user: SidebarUserProp
-}) {
-  return (
-    <Sidebar side="right" dir="rtl" collapsible="icon" {...props}>
-      <SidebarHeader>
-        <ClinicBrandHeader clinic={clinic} />
-      </SidebarHeader>
-      <SidebarContent className="space-y-2">
-        <NavSingleList
-          items={SINGLE_TOP_ITEMS}
-          user={user}
-          enabledModules={clinic.enabledModules}
-        />
-        <NavCollapsibleGroups
-          groups={COLLAPSIBLE_GROUPS}
-          user={user}
-          enabledModules={clinic.enabledModules}
-        />
-        <NavSingleList
-          items={SECONDARY_ITEMS}
-          user={user}
-          enabledModules={clinic.enabledModules}
-        />
-      </SidebarContent>
-      <SidebarFooter>
-        <NavFooterUser user={user} />
-      </SidebarFooter>
-      <SidebarRail />
-    </Sidebar>
-  )
+    <SidebarProvider>
+      <UserAppearanceSync userId={ctx.clinicUserId} />
+      {/* سایدبار سراسری کلینیک با اعمال سطح دسترسی و ماژول‌های پلن */}
+      <ClinicSidebar clinic={sidebarClinic} user={sidebarUser} />
+      {/* ناحیه محتوای متغیر صفحات (تمام‌عرض در موبایل) */}
+      <SidebarInset className="min-w-0 overflow-x-hidden">
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 md:px-4">
+          <SidebarTrigger />
+          <div className="ms-auto flex items-center gap-2">
+            <ModeToggle />
+          </div>
+        </header>
+        <div className="flex flex-1 flex-col p-0 md:p-6" dir="rtl">
+          {children}
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
+  );
 }
 ]]></file>

@@ -52,7 +52,11 @@ export const SHADCN_THEME_PRESETS: ShadcnThemePreset[] = [
   },
 ];
 
-const PRESET_STORAGE_KEY = "clinito_shadcn_preset";
+const PRESET_STORAGE_PREFIX = "clinito_shadcn_preset";
+
+export function getUserPresetStorageKey(userId?: string | null) {
+  return userId ? `${PRESET_STORAGE_PREFIX}:${userId}` : PRESET_STORAGE_PREFIX;
+}
 
 export function applyShadcnThemePreset(presetId: string) {
   if (typeof document === "undefined") return;
@@ -65,22 +69,30 @@ export function applyShadcnThemePreset(presetId: string) {
   root.style.setProperty("--ring", preset.ringHex);
 }
 
-export function ThemePresetsSection() {
+export function ThemePresetsSection({
+  userId,
+}: {
+  userId?: string | null;
+}) {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = React.useState(false);
   const [selectedPreset, setSelectedPreset] = React.useState<string>("zinc-neutral");
 
   React.useEffect(() => {
     setMounted(true);
-    const saved = window.localStorage.getItem(PRESET_STORAGE_KEY) || "zinc-neutral";
+    const key = getUserPresetStorageKey(userId);
+    const saved =
+      window.localStorage.getItem(key) ||
+      window.localStorage.getItem(PRESET_STORAGE_PREFIX) ||
+      "zinc-neutral";
     setSelectedPreset(saved);
     applyShadcnThemePreset(saved);
-  }, []);
+  }, [userId]);
 
   function handleSelectPreset(presetId: string) {
     const preset = SHADCN_THEME_PRESETS.find((p) => p.id === presetId);
     setSelectedPreset(presetId);
-    window.localStorage.setItem(PRESET_STORAGE_KEY, presetId);
+    window.localStorage.setItem(getUserPresetStorageKey(userId), presetId);
     applyShadcnThemePreset(presetId);
     toastManager.add({
       type: "success",

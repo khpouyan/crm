@@ -47,8 +47,18 @@ export const FONT_SIZE_OPTIONS: FontSizeOption[] = [
   { id: "xl", label: "خیلی بزرگ", percent: "116%" },
 ];
 
-const FONT_STORAGE_KEY = "clinito_panel_font";
-const FONT_SIZE_STORAGE_KEY = "clinito_panel_font_size";
+const FONT_STORAGE_PREFIX = "clinito_panel_font";
+const FONT_SIZE_STORAGE_PREFIX = "clinito_panel_font_size";
+
+export function getUserFontStorageKey(userId?: string | null) {
+  return userId ? `${FONT_STORAGE_PREFIX}:${userId}` : FONT_STORAGE_PREFIX;
+}
+
+export function getUserFontSizeStorageKey(userId?: string | null) {
+  return userId
+    ? `${FONT_SIZE_STORAGE_PREFIX}:${userId}`
+    : FONT_SIZE_STORAGE_PREFIX;
+}
 
 export function applyFontPreferences(fontId: string, sizeId: string) {
   if (typeof document === "undefined") return;
@@ -63,24 +73,36 @@ export function applyFontPreferences(fontId: string, sizeId: string) {
   root.style.fontSize = size.percent;
 }
 
-export function FontSettingsSection() {
+export function FontSettingsSection({
+  userId,
+}: {
+  userId?: string | null;
+}) {
   const [selectedFont, setSelectedFont] = React.useState<string>("iransansx");
   const [selectedSize, setSelectedSize] = React.useState<string>("md");
 
   React.useEffect(() => {
+    const fKey = getUserFontStorageKey(userId);
+    const sKey = getUserFontSizeStorageKey(userId);
+
     const savedFont =
-      window.localStorage.getItem(FONT_STORAGE_KEY) || "iransansx";
+      window.localStorage.getItem(fKey) ||
+      window.localStorage.getItem(FONT_STORAGE_PREFIX) ||
+      "iransansx";
     const savedSize =
-      window.localStorage.getItem(FONT_SIZE_STORAGE_KEY) || "md";
+      window.localStorage.getItem(sKey) ||
+      window.localStorage.getItem(FONT_SIZE_STORAGE_PREFIX) ||
+      "md";
+
     setSelectedFont(savedFont);
     setSelectedSize(savedSize);
     applyFontPreferences(savedFont, savedSize);
-  }, []);
+  }, [userId]);
 
   function handleFontChange(nextFont: string) {
     const font = PERSIAN_FONT_OPTIONS.find((f) => f.id === nextFont);
     setSelectedFont(nextFont);
-    window.localStorage.setItem(FONT_STORAGE_KEY, nextFont);
+    window.localStorage.setItem(getUserFontStorageKey(userId), nextFont);
     applyFontPreferences(nextFont, selectedSize);
     toastManager.add({
       type: "success",
@@ -92,7 +114,7 @@ export function FontSettingsSection() {
   function handleSizeChange(nextSize: string) {
     const size = FONT_SIZE_OPTIONS.find((s) => s.id === nextSize);
     setSelectedSize(nextSize);
-    window.localStorage.setItem(FONT_SIZE_STORAGE_KEY, nextSize);
+    window.localStorage.setItem(getUserFontSizeStorageKey(userId), nextSize);
     applyFontPreferences(selectedFont, nextSize);
     toastManager.add({
       type: "success",
