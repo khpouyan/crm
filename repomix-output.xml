@@ -32,7 +32,7 @@ The content is organized as follows:
 <notes>
 - Some files may have been excluded based on .gitignore rules and Repomix's configuration
 - Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
-- Only files matching these patterns are included: app/admin-dashboard/(dashboard)/sms/categories/**, app/clinic-dashboard/(dashboard)/sms/system-messages/**, components/clinic-dashboard/sms/**
+- Only files matching these patterns are included: prisma/schema.prisma, lib/auth/**, app/clinic-dashboard/login/**
 - Files matching patterns in .gitignore are excluded
 - Files matching default ignore patterns are excluded
 - Files are sorted by Git change count (files with more changes are at the bottom)
@@ -41,2197 +41,1365 @@ The content is organized as follows:
 </file_summary>
 
 <directory_structure>
-app/
-  admin-dashboard/
-    (dashboard)/
-      sms/
-        categories/
-          [categoryKey]/
-            page.tsx
-          actions.ts
-          page.tsx
-  clinic-dashboard/
-    (dashboard)/
-      sms/
-        system-messages/
-          [categoryKey]/
-            page.tsx
-          page.tsx
-components/
-  clinic-dashboard/
-    sms/
-      BulkMessagesClient.tsx
-      CareMessagesClient.tsx
-      clinic-sms-utils.ts
-      SmsReportsClient.tsx
-      SystemCategoryDetailClient.tsx
-      SystemMessagesOverviewClient.tsx
+lib/
+  auth/
+    admin-session.ts
+    session.ts
+prisma/
+  schema.prisma
 </directory_structure>
 
 <files>
 This section contains the contents of the repository's files.
 
-<file path="app/admin-dashboard/(dashboard)/sms/categories/[categoryKey]/page.tsx">
-// app/admin-dashboard/(dashboard)/sms/categories/[categoryKey]/page.tsx
-import Link from "next/link";
-import { ArrowRight } from "lucide-react";
-import { prisma } from "@/lib/prisma";
-import { Button } from "@/components/ui/button";
-import { TemplateManagerClient } from "@/components/admin-dashboard/sms/TemplateManagerClient";
-import {
-  DEFAULT_SMS_CATEGORIES,
-  type AdminSmsTemplateItem,
-  type CategoryVariableButton,
-  type KavenegarTokenSlot,
-  type SmsApprovalStatus,
-  type SmsMessageCategoryItem,
-} from "@/components/admin-dashboard/sms/types";
-
-export const dynamic = "force-dynamic";
-
-interface CategoryTemplatesPageProps {
-  params: Promise<{ categoryKey: string }>;
-}
-
-export default async function CategoryTemplatesPage({
-  params,
-}: CategoryTemplatesPageProps) {
-  const { categoryKey: rawKey } = await params;
-  const decodedKey = decodeURIComponent(rawKey || "").trim();
-
-  const [dbCategories, dbTemplates, clinics] = await Promise.all([
-    prisma.smsMessageCategory.findMany({
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-    }),
-    prisma.platformSmsTemplate.findMany({
-      where: { eventCategory: decodedKey },
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
-    }),
-    prisma.clinic.findMany({
-      orderBy: { name: "asc" },
-      select: { id: true, name: true },
-    }),
-  ]);
-
-  const categories: SmsMessageCategoryItem[] =
-    dbCategories.length > 0
-      ? dbCategories.map((c) => ({
-          id: c.id,
-          key: c.key,
-          title: c.title,
-          description: c.description,
-          buttons: Array.isArray(c.buttons)
-            ? (c.buttons as unknown as CategoryVariableButton[])
-            : [],
-          isActive: c.isActive,
-          sortOrder: c.sortOrder,
-        }))
-      : DEFAULT_SMS_CATEGORIES;
-
-  const currentCategory =
-    categories.find(
-      (c) => c.key.toLowerCase() === decodedKey.toLowerCase()
-    ) || {
-      id: `custom-cat-${decodedKey}`,
-      key: decodedKey,
-      title: decodedKey,
-      description: null,
-      buttons: [],
-      isActive: true,
-      sortOrder: 0,
-    };
-
-  const templates: AdminSmsTemplateItem[] = dbTemplates.map((t) => ({
-    id: t.id,
-    key: t.key,
-    title: t.title,
-    templateName: t.templateName,
-    kavenegarTemplateId: t.kavenegarTemplateId,
-    clinicIdPrefix: t.clinicIdPrefix,
-    eventCategory: t.eventCategory,
-    sourceType: t.sourceType === 1 ? 1 : 0,
-    sendMethod: t.sendMethod === 2 ? 2 : 1,
-    fallBackMethod: [0, 1, 2, 3].includes(t.fallBackMethod)
-      ? (t.fallBackMethod as 0 | 1 | 2 | 3)
-      : 3,
-    switchTTL: t.switchTTL,
-    sourceUrl: t.sourceUrl,
-    sourceName: t.sourceName,
-    primaryLineNumber: t.primaryLineNumber,
-    secondaryLineNumber: t.secondaryLineNumber,
-    approvalStatus: t.approvalStatus as SmsApprovalStatus,
-    patternText: t.patternText,
-    textMessage: t.textMessage,
-    voiceMessage: t.voiceMessage,
-    tokenMapping:
-      t.tokenMapping && typeof t.tokenMapping === "object"
-        ? (t.tokenMapping as Partial<Record<KavenegarTokenSlot, string>>)
-        : {},
-    isActive: t.isActive,
-  }));
-
-  return (
-    <div className="space-y-4 max-w-6xl mx-auto w-full" dir="rtl">
-      <div>
-        <Button
-          render={<Link href="/admin-dashboard/sms/categories" />}
-          nativeButton={false}
-          variant="ghost"
-          size="sm"
-          className="gap-1.5 text-xs"
-        >
-          <ArrowRight className="size-3.5" />
-          بازگشت به لیست دسته‌بندی‌ها
-        </Button>
-      </div>
-
-      <TemplateManagerClient
-        initialTemplates={templates}
-        clinicOptions={clinics}
-        categories={categories}
-        lockedCategoryKey={currentCategory.key}
-        pageTitle={`الگوهای دسته‌بندی «${currentCategory.title}»`}
-        pageDescription={`الگوهای اختصاصی دسته‌بندی ${currentCategory.key} همراه با دکمه‌های متغیر همین بخش`}
-      />
-    </div>
-  );
-}
-</file>
-
-<file path="app/clinic-dashboard/(dashboard)/sms/system-messages/[categoryKey]/page.tsx">
-// app/clinic-dashboard/(dashboard)/sms/system-messages/[categoryKey]/page.tsx
-import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
-import { getCurrentClinicContext } from "@/lib/auth/session";
-import { SystemCategoryDetailClient } from "@/components/clinic-dashboard/sms/SystemCategoryDetailClient";
-import {
-  DEFAULT_CLINIC_SYSTEM_CATEGORIES,
-  type ClinicSystemMessageItem,
-} from "@/components/clinic-dashboard/sms/clinic-sms-utils";
-import type { CategoryVariableButton } from "@/components/admin-dashboard/sms/types";
-
-export const dynamic = "force-dynamic";
-
-export default async function ClinicSystemCategoryDetailPage({
-  params,
-}: {
-  params: Promise<{ categoryKey: string }>;
-}) {
-  const ctx = await getCurrentClinicContext();
-  if (!ctx) redirect("/clinic-dashboard/login");
-
-  const { categoryKey: rawKey } = await params;
-  const categoryKey = decodeURIComponent(rawKey || "").trim();
-
-  const [clinicData, dbCategory, dbTemplates] = await Promise.all([
-    prisma.clinic.findUnique({
-      where: { id: ctx.clinicId },
-      select: {
-        id: true,
-        name: true,
-        landlinePhone: true,
-        secondaryPhone: true,
-        city: true,
-        province: true,
-        address: true,
-      },
-    }),
-    prisma.smsMessageCategory.findUnique({
-      where: { key: categoryKey },
-    }),
-    prisma.platformSmsTemplate.findMany({
-      where: { eventCategory: categoryKey },
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
-    }),
-  ]);
-
-  const fallbackCat = DEFAULT_CLINIC_SYSTEM_CATEGORIES.find(
-    (c) => c.key === categoryKey
-  );
-
-  const category = dbCategory
-    ? {
-        key: dbCategory.key,
-        title: dbCategory.title,
-        description: dbCategory.description,
-        isEnabled: dbCategory.isActive,
-        messagesCount: dbTemplates.length + 1,
-        buttons: Array.isArray(dbCategory.buttons)
-          ? (dbCategory.buttons as unknown as CategoryVariableButton[])
-          : [],
-      }
-    : fallbackCat || {
-        key: categoryKey,
-        title: categoryKey,
-        description: null,
-        isEnabled: true,
-        messagesCount: dbTemplates.length + 1,
-        buttons: DEFAULT_CLINIC_SYSTEM_CATEGORIES[0].buttons,
-      };
-
-  const clinicInfo = {
-    id: ctx.clinicId,
-    name: clinicData?.name || ctx.clinic.name,
-    phone: clinicData?.landlinePhone || clinicData?.secondaryPhone || ctx.phone,
-    city: clinicData?.city,
-    province: clinicData?.province,
-    address: clinicData?.address,
-  };
-
-  const defaultAdminItem: ClinicSystemMessageItem = {
-    id: `admin-def-${category.key}`,
-    categoryKey: category.key,
-    title: category.title,
-    templateName: `default-${category.key.toLowerCase()}`,
-    patternText: `%token عزیز، ${category.title} شما در ${clinicInfo.name} ثبت شد.`,
-    sendMethod: 1,
-    isDefaultAdmin: true,
-    isActive: true,
-    approvalStatus: "Approved",
-  };
-
-  const clinicAndAdminTemplates: ClinicSystemMessageItem[] = dbTemplates.map(
-    (t) => ({
-      id: t.id,
-      categoryKey: t.eventCategory,
-      title: t.title,
-      templateName: t.templateName,
-      patternText: t.patternText,
-      sendMethod: t.sendMethod === 2 ? 2 : 1,
-      isDefaultAdmin: !t.clinicIdPrefix,
-      isActive: t.isActive,
-      approvalStatus: t.approvalStatus,
-    })
-  );
-
-  return (
-    <SystemCategoryDetailClient
-      clinic={clinicInfo}
-      category={category}
-      messages={[defaultAdminItem, ...clinicAndAdminTemplates]}
-    />
-  );
-}
-</file>
-
-<file path="app/clinic-dashboard/(dashboard)/sms/system-messages/page.tsx">
-// app/clinic-dashboard/(dashboard)/sms/system-messages/page.tsx
-import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
-import { getCurrentClinicContext } from "@/lib/auth/session";
-import { SystemMessagesOverviewClient } from "@/components/clinic-dashboard/sms/SystemMessagesOverviewClient";
-import {
-  DEFAULT_CLINIC_SYSTEM_CATEGORIES,
-  type ClinicSystemCategoryCardData,
-} from "@/components/clinic-dashboard/sms/clinic-sms-utils";
-import type { CategoryVariableButton } from "@/components/admin-dashboard/sms/types";
-
-export const dynamic = "force-dynamic";
-
-export default async function ClinicSystemMessagesPage() {
-  const ctx = await getCurrentClinicContext();
-  if (!ctx) redirect("/clinic-dashboard/login");
-
-  const [dbCategories, smsSetting] = await Promise.all([
-    prisma.smsMessageCategory.findMany({
-      where: { isActive: true },
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-    }),
-    prisma.clinicSmsSetting.findUnique({
-      where: { clinicId: ctx.clinicId },
-    }),
-  ]);
-
-  const enabledByCategory: Record<string, boolean> = {
-    APPOINTMENT_BOOKED: smsSetting?.appointmentBooked ?? true,
-    APPOINTMENT: smsSetting?.appointmentBooked ?? true,
-    APPOINTMENT_EDITED: smsSetting?.appointmentEdited ?? false,
-    APPOINTMENT_RESCHEDULE: smsSetting?.appointmentEdited ?? false,
-    APPOINTMENT_CANCELED: smsSetting?.appointmentCanceled ?? true,
-    APPOINTMENT_REMINDER: smsSetting?.appointmentReminder ?? false,
-    SERVICE_REGISTERED: smsSetting?.serviceRegistered ?? false,
-    BIRTHDAY: smsSetting?.birthdayGreeting ?? false,
-    SURVEY: smsSetting?.surveySent ?? false,
-    PAYMENT: smsSetting?.paymentReceived ?? false,
-    FILE_REGISTERED: smsSetting?.fileRegistered ?? true,
-    DISCOUNT_CODE: smsSetting?.discountCodeCreated ?? false,
-    WALLET_DECREASED: smsSetting?.walletDecreased ?? false,
-    WALLET_INCREASED: smsSetting?.walletIncreased ?? true,
-  };
-
-  const baseCategories =
-    dbCategories.length > 0
-      ? dbCategories.map((c) => ({
-          key: c.key,
-          title: c.title,
-          description: c.description,
-          buttons: Array.isArray(c.buttons)
-            ? (c.buttons as unknown as CategoryVariableButton[])
-            : [],
-        }))
-      : DEFAULT_CLINIC_SYSTEM_CATEGORIES;
-
-  const categories: ClinicSystemCategoryCardData[] = baseCategories.map(
-    (c, idx) => ({
-      id: `sys-cat-${idx}`,
-      key: c.key,
-      title: c.title,
-      description: c.description,
-      isEnabled: enabledByCategory[c.key] ?? true,
-      messagesCount: 1,
-      buttons: c.buttons,
-    })
-  );
-
-  return <SystemMessagesOverviewClient categories={categories} />;
-}
-</file>
-
-<file path="components/clinic-dashboard/sms/BulkMessagesClient.tsx">
-// components/clinic-dashboard/sms/BulkMessagesClient.tsx
-"use client";
-
-import * as React from "react";
-import { useRouter } from "next/navigation";
-import { Send, Plus, X } from "lucide-react";
-import { toast } from "sonner";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { formatJalali } from "@/lib/jalali";
-import { createBulkSmsCampaignAction } from "@/app/clinic-dashboard/(dashboard)/sms/actions";
-
-export interface BulkCampaignRow {
-  id: string;
-  title: string;
-  messageBody: string;
-  scheduledFor: string | null;
-  status: string;
-  createdAt: string;
-}
-
-export function BulkMessagesClient({
-  campaigns,
-}: {
-  campaigns: BulkCampaignRow[];
-}) {
-  const router = useRouter();
-  const [modalOpen, setModalOpen] = React.useState(false);
-  const [title, setTitle] = React.useState("");
-  const [messageBody, setMessageBody] = React.useState("");
-  const [scheduledDate, setScheduledDate] = React.useState("");
-  const [scheduledTime, setScheduledTime] = React.useState("");
-  const [isSaving, setIsSaving] = React.useState(false);
-
-  const charCount = messageBody.length;
-  const partsCount = Math.max(1, Math.ceil((charCount + 6) / 70));
-
-  async function handleCreate(e: React.FormEvent) {
-    e.preventDefault();
-    setIsSaving(true);
-    try {
-      const combinedSchedule =
-        scheduledDate && scheduledTime
-          ? `${scheduledDate}T${scheduledTime}`
-          : scheduledDate || null;
-
-      const res = await createBulkSmsCampaignAction({
-        title: title.trim(),
-        messageBody: messageBody.trim(),
-        scheduledFor: combinedSchedule,
-      });
-
-      if (!res.success) {
-        toast.error(res.error || "خطا در ثبت پیامک انبوه");
-        return;
-      }
-
-      toast.success("پیامک انبوه ثبت شد.");
-      setModalOpen(false);
-      setTitle("");
-      setMessageBody("");
-      setScheduledDate("");
-      setScheduledTime("");
-      router.refresh();
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  return (
-    <div className="space-y-6 max-w-5xl mx-auto w-full pb-24" dir="rtl">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">پیام‌های انبوه</h1>
-        <p className="text-xs text-muted-foreground mt-1">
-          ارسال و زمان‌بندی پیامک انبوه برای مراجعین کلینیک
-        </p>
-      </div>
-
-      {campaigns.length === 0 ? (
-        <Card className="border-dashed">
-          <CardContent className="py-14 text-center space-y-2">
-            <Send className="size-10 mx-auto text-muted-foreground/50" />
-            <p className="text-sm font-medium">
-              هنوز پیامک انبوهی ثبت نشده است
-            </p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-3">
-          {campaigns.map((c) => (
-            <Card key={c.id} className="border-border/60 shadow-xs">
-              <CardHeader className="pb-2 flex flex-row items-center justify-between">
-                <CardTitle className="text-sm font-bold">{c.title}</CardTitle>
-                <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="text-[11px]">
-                    {c.status}
-                  </Badge>
-                  <span className="text-xs text-muted-foreground">
-                    {formatJalali(new Date(c.createdAt))}
-                  </span>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <p className="text-xs leading-relaxed whitespace-pre-wrap">
-                  {c.messageBody}
-                </p>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      <Button
-        type="button"
-        size="icon"
-        onClick={() => setModalOpen(true)}
-        className="fixed bottom-6 left-6 z-40 size-13 rounded-full shadow-lg"
-        title="افزودن پیامک انبوه"
-      >
-        <Plus className="size-6" />
-      </Button>
-
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-xl rounded-2xl border bg-background p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="text-base font-bold">افزودن پیامک انبوه</h3>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreate} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">عنوان *</label>
-                <Input
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="عنوان پیامک انبوه"
-                  className="text-xs"
-                />
-              </div>
-
-              <div className="rounded-xl border bg-muted/20 p-3 space-y-3">
-                <div className="text-xs font-semibold">زمان‌بندی پیام</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs">تاریخ ارسال</label>
-                    <Input
-                      value={scheduledDate}
-                      onChange={(e) => setScheduledDate(e.target.value)}
-                      placeholder="1405/09/15"
-                      className="text-xs bg-background"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs">ساعت ارسال</label>
-                    <Input
-                      value={scheduledTime}
-                      onChange={(e) => setScheduledTime(e.target.value)}
-                      placeholder="10:30"
-                      className="text-xs bg-background"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-xl border bg-muted/20 p-3 space-y-2">
-                <div className="text-xs font-semibold">محتوای پیام</div>
-                <textarea
-                  required
-                  rows={4}
-                  value={messageBody}
-                  onChange={(e) => setMessageBody(e.target.value)}
-                  placeholder="متن پیام..."
-                  className="w-full rounded-lg border border-input bg-background p-2.5 text-xs"
-                />
-                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                  <span>
-                    کاراکتر: {charCount.toLocaleString("fa-IR")} | پیام:{" "}
-                    {partsCount.toLocaleString("fa-IR")}
-                  </span>
-                  <span>«لغو11» (۶ کاراکتر) در محاسبه لحاظ می‌شود</span>
-                </div>
-              </div>
-
-              <Button type="submit" disabled={isSaving} className="w-full text-xs">
-                {isSaving ? "در حال افزودن..." : "افزودن"}
-              </Button>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-</file>
-
-<file path="components/clinic-dashboard/sms/CareMessagesClient.tsx">
-// components/clinic-dashboard/sms/CareMessagesClient.tsx
-"use client";
-
-import * as React from "react";
-import { useRouter } from "next/navigation";
-import { HeartPulse, Plus, Trash2, X } from "lucide-react";
-import { toast } from "sonner";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import {
-  createCareSmsTemplateAction,
-  deleteCareSmsTemplateAction,
-  toggleCareSmsTemplateAction,
-} from "@/app/clinic-dashboard/(dashboard)/sms/actions";
-
-export interface CareMessageRow {
-  id: string;
-  title: string;
-  serviceId: string | null;
-  serviceTitle: string | null;
-  triggerType: string;
-  offsetHours: number;
-  messageBody: string;
-  isActive: boolean;
-}
-
-export function CareMessagesClient({
-  careMessages,
-  services,
-}: {
-  careMessages: CareMessageRow[];
-  services: Array<{ id: string; title: string }>;
-}) {
-  const router = useRouter();
-  const [modalOpen, setModalOpen] = React.useState(false);
-  const [title, setTitle] = React.useState("");
-  const [serviceId, setServiceId] = React.useState("ALL");
-  const [beforeEnabled, setBeforeEnabled] = React.useState(true);
-  const [beforeOffsetHours, setBeforeOffsetHours] = React.useState("3");
-  const [beforeMessageBody, setBeforeMessageBody] = React.useState("");
-  const [afterEnabled, setAfterEnabled] = React.useState(true);
-  const [afterOffsetHours, setAfterOffsetHours] = React.useState("4");
-  const [afterMessageBody, setAfterMessageBody] = React.useState("");
-  const [isSaving, setIsSaving] = React.useState(false);
-
-  async function handleCreate(e: React.FormEvent) {
-    e.preventDefault();
-    setIsSaving(true);
-    try {
-      const res = await createCareSmsTemplateAction({
-        title: title.trim(),
-        serviceId,
-        beforeEnabled,
-        beforeOffsetHours: Number(beforeOffsetHours) || 3,
-        beforeMessageBody,
-        afterEnabled,
-        afterOffsetHours: Number(afterOffsetHours) || 4,
-        afterMessageBody,
-      });
-
-      if (!res.success) {
-        toast.error(res.error || "خطا در ثبت پیام مراقبتی");
-        return;
-      }
-
-      toast.success("پیام مراقبتی ثبت شد.");
-      setModalOpen(false);
-      setTitle("");
-      setBeforeMessageBody("");
-      setAfterMessageBody("");
-      router.refresh();
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  async function handleToggle(row: CareMessageRow) {
-    const res = await toggleCareSmsTemplateAction(row.id, !row.isActive);
-    if (!res.success) {
-      toast.error(res.error || "خطا در تغییر وضعیت");
-      return;
-    }
-    router.refresh();
-  }
-
-  async function handleDelete(id: string) {
-    const res = await deleteCareSmsTemplateAction(id);
-    if (!res.success) {
-      toast.error(res.error || "خطا در حذف");
-      return;
-    }
-    toast.success("پیام مراقبتی حذف شد.");
-    router.refresh();
-  }
-
-  return (
-    <div className="space-y-6 max-w-5xl mx-auto w-full pb-24" dir="rtl">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">پیام‌های مراقبتی</h1>
-        <p className="text-xs text-muted-foreground mt-1">
-          ارسال خودکار پیام مراقبتی پیش و پس از ویزیت برای خدمات کلینیک
-        </p>
-      </div>
-
-      {careMessages.length === 0 ? (
-        <Card className="border-dashed">
-          <CardContent className="py-14 text-center space-y-2">
-            <HeartPulse className="size-10 mx-auto text-muted-foreground/50" />
-            <p className="text-sm font-medium">
-              هنوز پیام مراقبتی ثبت نشده است
-            </p>
-            <p className="text-xs text-muted-foreground">
-              با دکمه «+» در پایین صفحه پیام مراقبتی قبل یا بعد از ویزیت بسازید.
-            </p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {careMessages.map((item) => (
-            <Card key={item.id} className="border-border/60 shadow-xs">
-              <CardHeader className="pb-2 flex flex-row items-start justify-between gap-2">
-                <div>
-                  <CardTitle className="text-sm font-bold">{item.title}</CardTitle>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {item.serviceTitle || "همه بخش‌ها"} •{" "}
-                    {item.triggerType === "BEFORE_VISIT"
-                      ? `${item.offsetHours.toLocaleString("fa-IR")} ساعت قبل از ویزیت`
-                      : `${item.offsetHours.toLocaleString("fa-IR")} ساعت بعد از ویزیت`}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <Badge
-                    variant={item.isActive ? "default" : "secondary"}
-                    className="text-[10px]"
-                  >
-                    {item.isActive ? "فعال" : "غیرفعال"}
-                  </Badge>
-                  <button
-                    type="button"
-                    onClick={() => handleToggle(item)}
-                    className="text-xs underline text-muted-foreground hover:text-foreground"
-                  >
-                    تغییر
-                  </button>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    onClick={() => handleDelete(item.id)}
-                    className="size-7 text-destructive hover:text-destructive"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <p className="text-xs rounded-lg bg-muted/30 p-3 leading-relaxed">
-                  {item.messageBody}
-                </p>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      <Button
-        type="button"
-        size="icon"
-        onClick={() => setModalOpen(true)}
-        className="fixed bottom-6 left-6 z-40 size-13 rounded-full shadow-lg"
-        title="افزودن پیام مراقبتی"
-      >
-        <Plus className="size-6" />
-      </Button>
-
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-xl rounded-2xl border bg-background p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="text-base font-bold">افزودن پیام‌های مراقبتی</h3>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreate} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium">عنوان *</label>
-                  <Input
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="مثلاً: مراقبت بعد از بوتاکس"
-                    className="text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium">بخش / خدمت</label>
-                  <select
-                    value={serviceId}
-                    onChange={(e) => setServiceId(e.target.value)}
-                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                  >
-                    <option value="ALL">همه بخش‌ها</option>
-                    {services.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="rounded-xl border bg-muted/20 p-3 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">پیام قبل از ویزیت</span>
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <Input
-                      type="number"
-                      min={1}
-                      value={beforeOffsetHours}
-                      onChange={(e) => setBeforeOffsetHours(e.target.value)}
-                      className="h-7 w-16 text-xs"
-                    />
-                    <span>ساعت قبل</span>
-                    <input
-                      type="checkbox"
-                      checked={beforeEnabled}
-                      onChange={(e) => setBeforeEnabled(e.target.checked)}
-                    />
-                  </div>
-                </div>
-                <textarea
-                  rows={2}
-                  value={beforeMessageBody}
-                  onChange={(e) => setBeforeMessageBody(e.target.value)}
-                  placeholder="متن پیام قبل از ویزیت..."
-                  className="w-full rounded-lg border border-input bg-background p-2.5 text-xs"
-                />
-              </div>
-
-              <div className="rounded-xl border bg-muted/20 p-3 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">پیام بعد از ویزیت</span>
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <Input
-                      type="number"
-                      min={1}
-                      value={afterOffsetHours}
-                      onChange={(e) => setAfterOffsetHours(e.target.value)}
-                      className="h-7 w-16 text-xs"
-                    />
-                    <span>ساعت بعد</span>
-                    <input
-                      type="checkbox"
-                      checked={afterEnabled}
-                      onChange={(e) => setAfterEnabled(e.target.checked)}
-                    />
-                  </div>
-                </div>
-                <textarea
-                  rows={2}
-                  value={afterMessageBody}
-                  onChange={(e) => setAfterMessageBody(e.target.value)}
-                  placeholder="متن پیام بعد از ویزیت..."
-                  className="w-full rounded-lg border border-input bg-background p-2.5 text-xs"
-                />
-              </div>
-
-              <Button type="submit" disabled={isSaving} className="w-full text-xs">
-                {isSaving ? "در حال افزودن..." : "افزودن"}
-              </Button>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-</file>
-
-<file path="components/clinic-dashboard/sms/clinic-sms-utils.ts">
-// components/clinic-dashboard/sms/clinic-sms-utils.ts
-import type { KavenegarTokenSlot } from "@/components/admin-dashboard/sms/types";
-
-export interface ClinicProfileInfo {
-  id: string;
-  name: string;
-  phone?: string | null;
-  city?: string | null;
-  province?: string | null;
-  address?: string | null;
-}
-
-export interface ClinicSystemCategoryCardData {
-  key: string;
-  title: string;
-  description?: string | null;
-  isEnabled: boolean;
-  messagesCount: number;
-  buttons: Array<{
-    id: string;
-    label: string;
-    variableKey: string;
-    tokenSlot: KavenegarTokenSlot;
-    isNumeric: boolean;
-    isStaticText?: boolean;
-    sampleValue: string;
-  }>;
-}
-
-export interface ClinicSystemMessageItem {
-  id: string;
-  categoryKey: string;
-  title: string;
-  templateName: string;
-  patternText: string;
-  sendMethod: 1 | 2;
-  isDefaultAdmin: boolean;
-  isActive: boolean;
-  approvalStatus?: string;
-}
-
-export const DEFAULT_CLINIC_SYSTEM_CATEGORIES: ClinicSystemCategoryCardData[] = [
-  {
-    key: "APPOINTMENT_BOOKED",
-    title: "ثبت نوبت",
-    description: "ارسال پیام پس از ثبت نوبت جدید برای مراجع",
-    isEnabled: true,
-    messagesCount: 1,
-    buttons: [
-      { id: "b-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "b-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "b-3", label: "تاریخ نوبت", variableKey: "appointmentDate", tokenSlot: "token3", isNumeric: false, sampleValue: "1405/09/10" },
-      { id: "b-4", label: "زمان نوبت", variableKey: "appointmentTime", tokenSlot: "token10", isNumeric: false, sampleValue: "16:00" },
-      { id: "b-5", label: "شماره تماس", variableKey: "contactPhone", tokenSlot: "token20", isNumeric: true, isStaticText: true, sampleValue: "" },
-    ],
-  },
-  {
-    key: "APPOINTMENT_EDITED",
-    title: "ویرایش نوبت",
-    description: "اطلاع‌رسانی تغییر تاریخ یا ساعت نوبت جدید",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "be-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "be-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "be-3", label: "تاریخ نوبت جدید", variableKey: "newAppointmentDate", tokenSlot: "token3", isNumeric: false, sampleValue: "1405/09/12" },
-      { id: "be-4", label: "ساعت نوبت جدید", variableKey: "newAppointmentTime", tokenSlot: "token10", isNumeric: false, sampleValue: "17:30" },
-    ],
-  },
-  {
-    key: "APPOINTMENT_CANCELED",
-    title: "حذف نوبت",
-    description: "اطلاع‌رسانی لغو یا حذف نوبت مراجع",
-    isEnabled: true,
-    messagesCount: 1,
-    buttons: [
-      { id: "bc-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bc-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bc-3", label: "تاریخ نوبت", variableKey: "appointmentDate", tokenSlot: "token3", isNumeric: false, sampleValue: "1405/09/10" },
-    ],
-  },
-  {
-    key: "APPOINTMENT_REMINDER",
-    title: "یادآوری نوبت",
-    description: "یادآوری زمان مراجعه پیش از نوبت",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "br-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "br-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "br-3", label: "تاریخ نوبت", variableKey: "appointmentDate", tokenSlot: "token3", isNumeric: false, sampleValue: "1405/09/10" },
-      { id: "br-4", label: "زمان نوبت", variableKey: "appointmentTime", tokenSlot: "token10", isNumeric: false, sampleValue: "16:00" },
-    ],
-  },
-  {
-    key: "SERVICE_REGISTERED",
-    title: "ثبت سرویس",
-    description: "پیام پس از ثبت خدمت و زیرسرویس",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bs-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bs-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bs-3", label: "خدمات", variableKey: "serviceTitle", tokenSlot: "token3", isNumeric: false, sampleValue: "سرویس" },
-    ],
-  },
-  {
-    key: "BIRTHDAY",
-    title: "تبریک روز تولد",
-    description: "ارسال پیام تبریک تولد همراه با کد تخفیف",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bb-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bb-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bb-3", label: "کد تخفیف", variableKey: "discountCode", tokenSlot: "token3", isNumeric: false, sampleValue: "BDAY" },
-    ],
-  },
-  {
-    key: "SURVEY",
-    title: "نظرسنجی",
-    description: "ارسال لینک نظرسنجی پس از مراجعه",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bsr-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bsr-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bsr-3", label: "لینک نظرسنجی", variableKey: "surveyLink", tokenSlot: "token3", isNumeric: false, sampleValue: "https://clinito.ir" },
-    ],
-  },
-  {
-    key: "PAYMENT",
-    title: "پرداختی",
-    description: "رسید ثبت پرداخت یا فاکتور",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bp-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bp-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bp-3", label: "مبلغ", variableKey: "walletCharge", tokenSlot: "token3", isNumeric: true, sampleValue: "1000000" },
-    ],
-  },
-  {
-    key: "FILE_REGISTERED",
-    title: "ثبت پرونده",
-    description: "خوش‌آمدگویی و تایید تشکیل پرونده جدید",
-    isEnabled: true,
-    messagesCount: 1,
-    buttons: [
-      { id: "bf-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bf-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-    ],
-  },
-  {
-    key: "DISCOUNT_CODE",
-    title: "کد تخفیف",
-    description: "ارسال کد تخفیف اختصاصی به مراجع",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bd-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bd-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bd-3", label: "کد تخفیف", variableKey: "discountCode", tokenSlot: "token3", isNumeric: false, sampleValue: "OFF15" },
-    ],
-  },
-  {
-    key: "WALLET_DECREASED",
-    title: "پیام کاهش کیف پول",
-    description: "اطلاع‌رسانی برداشت یا کسر از کیف پول",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bwd-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bwd-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bwd-3", label: "مبلغ", variableKey: "walletCharge", tokenSlot: "token3", isNumeric: true, sampleValue: "500000" },
-    ],
-  },
-  {
-    key: "WALLET_INCREASED",
-    title: "پیام افزایش کیف پول",
-    description: "اطلاع‌رسانی شارژ یا واریز به کیف پول",
-    isEnabled: true,
-    messagesCount: 1,
-    buttons: [
-      { id: "bwi-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bwi-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bwi-3", label: "مبلغ", variableKey: "walletCharge", tokenSlot: "token3", isNumeric: true, sampleValue: "1000000" },
-    ],
-  },
-];
-
-export function buildClinicPrefixedTemplateName(
-  clinicId: string,
-  rawName: string
-): string {
-  const cleanClinicId = (clinicId || "").replace(/[^A-Za-z0-9]/g, "");
-  const cleanBase = (rawName || "").replace(/[^A-Za-z0-9]/g, "");
-  if (!cleanBase) return "";
-  if (
-    cleanClinicId &&
-    !cleanBase.toLowerCase().startsWith(cleanClinicId.toLowerCase())
-  ) {
-    return `${cleanClinicId}${cleanBase}`;
-  }
-  return cleanBase;
-}
-
-export function resolveClinicStaticButtonValue(
-  variableKey: string,
-  clinic: ClinicProfileInfo,
-  fallback?: string
-): string {
-  switch (variableKey) {
-    case "clinicName":
-      return clinic.name || fallback || "کلینیک";
-    case "contactPhone":
-    case "clinicPhone":
-      return clinic.phone || fallback || "";
-    case "clinicAddress":
-      return clinic.address || fallback || "";
-    case "clinicCity":
-      return clinic.city || clinic.province || fallback || "";
-    default:
-      return fallback || clinic.name || "";
-  }
-}
-
-export function findDuplicateTokensInText(text: string): string[] {
-  const matches = text.match(/[$%]token(?:20|10|2|3)?\b/g) || [];
-  const counts = new Map<string, number>();
-  for (const m of matches) {
-    const normalizedSlot = m.replace(/^[$%]/, "");
-    counts.set(normalizedSlot, (counts.get(normalizedSlot) || 0) + 1);
-  }
-  const duplicates: string[] = [];
-  for (const [slot, count] of counts.entries()) {
-    if (count > 1) {
-      duplicates.push(slot);
-    }
-  }
-  return duplicates;
-}
-</file>
-
-<file path="components/clinic-dashboard/sms/SmsReportsClient.tsx">
-// components/clinic-dashboard/sms/SmsReportsClient.tsx
-"use client";
-
-import * as React from "react";
-import { Filter } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { formatJalali } from "@/lib/jalali";
-
-export interface ClinicSmsReportRow {
-  id: string;
-  title: string;
-  messageBody: string;
-  partsCount: number;
-  mobileNumber: string;
-  clientName: string;
-  status: string;
-  sentAt: string;
-}
-
-export function SmsReportsClient({ logs }: { logs: ClinicSmsReportRow[] }) {
-  const [titleFilter, setTitleFilter] = React.useState("");
-  const [phoneFilter, setPhoneFilter] = React.useState("");
-  const [clientFilter, setClientFilter] = React.useState("");
-
-  const filtered = logs.filter((row) => {
-    if (
-      titleFilter.trim() &&
-      !row.title.toLowerCase().includes(titleFilter.trim().toLowerCase())
-    ) {
-      return false;
-    }
-    if (phoneFilter.trim() && !row.mobileNumber.includes(phoneFilter.trim())) {
-      return false;
-    }
-    if (
-      clientFilter.trim() &&
-      !row.clientName.toLowerCase().includes(clientFilter.trim().toLowerCase())
-    ) {
-      return false;
-    }
-    return true;
-  });
-
-  return (
-    <div className="space-y-6 max-w-6xl mx-auto w-full" dir="rtl">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">گزارش ارسال پیامک‌ها</h1>
-        <p className="text-xs text-muted-foreground mt-1">
-          لیست پیامک‌های ارسال‌شده کلینیک همراه با وضعیت و تعداد پیام
-        </p>
-      </div>
-
-      <Card className="border-border/60 shadow-xs">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-bold flex items-center gap-1.5">
-            <Filter className="size-4 text-primary" />
-            فیلترها
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-          <Input
-            value={titleFilter}
-            onChange={(e) => setTitleFilter(e.target.value)}
-            placeholder="عنوان پیام"
-            className="text-xs"
-          />
-          <Input
-            value={clientFilter}
-            onChange={(e) => setClientFilter(e.target.value)}
-            placeholder="نام کاربر / مراجع"
-            className="text-xs"
-          />
-          <Input
-            value={phoneFilter}
-            onChange={(e) => setPhoneFilter(e.target.value)}
-            placeholder="شماره موبایل"
-            className="text-xs"
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setTitleFilter("");
-              setPhoneFilter("");
-              setClientFilter("");
-            }}
-            className="h-9 text-xs"
-          >
-            پاک کردن فیلترها
-          </Button>
-        </CardContent>
-      </Card>
-
-      <div className="overflow-hidden rounded-xl border bg-card">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-right">ردیف</TableHead>
-              <TableHead className="text-right">عنوان</TableHead>
-              <TableHead className="text-right">پیام</TableHead>
-              <TableHead className="text-right">تعداد پیام</TableHead>
-              <TableHead className="text-right">تاریخ</TableHead>
-              <TableHead className="text-right">ساعت</TableHead>
-              <TableHead className="text-right">کاربر</TableHead>
-              <TableHead className="text-right">شماره موبایل</TableHead>
-              <TableHead className="text-right">وضعیت</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filtered.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={9}
-                  className="py-10 text-center text-xs text-muted-foreground"
-                >
-                  گزارشی یافت نشد.
-                </TableCell>
-              </TableRow>
-            ) : (
-              filtered.map((row, idx) => (
-                <TableRow key={row.id}>
-                  <TableCell className="tabular-nums">
-                    {(idx + 1).toLocaleString("fa-IR")}
-                  </TableCell>
-                  <TableCell className="font-medium">{row.title}</TableCell>
-                  <TableCell className="max-w-xs truncate text-xs">
-                    {row.messageBody}
-                  </TableCell>
-                  <TableCell className="tabular-nums">
-                    {row.partsCount.toLocaleString("fa-IR")}
-                  </TableCell>
-                  <TableCell>{formatJalali(new Date(row.sentAt))}</TableCell>
-                  <TableCell>
-                    {new Date(row.sentAt).toLocaleTimeString("fa-IR", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </TableCell>
-                  <TableCell>{row.clientName}</TableCell>
-                  <TableCell dir="ltr" className="font-mono text-xs">
-                    {row.mobileNumber}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className="text-[10px]">
-                      {row.status}
-                    </Badge>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
-    </div>
-  );
-}
-</file>
-
-<file path="components/clinic-dashboard/sms/SystemCategoryDetailClient.tsx">
-// components/clinic-dashboard/sms/SystemCategoryDetailClient.tsx
-"use client";
-
-import * as React from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import {
-  ArrowRight,
-  Plus,
-  Crown,
-  ShieldCheck,
-  Trash2,
-  CheckCircle2,
-  X,
-} from "lucide-react";
-import { toast } from "sonner";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import {
-  createClinicCustomSystemMessageAction,
-  deleteClinicCustomSystemMessageAction,
-  setActiveClinicSystemMessageAction,
-} from "@/app/clinic-dashboard/(dashboard)/sms/actions";
-import {
-  buildClinicPrefixedTemplateName,
-  findDuplicateTokensInText,
-  resolveClinicStaticButtonValue,
-  type ClinicProfileInfo,
-  type ClinicSystemCategoryCardData,
-  type ClinicSystemMessageItem,
-} from "./clinic-sms-utils";
-
-interface SystemCategoryDetailClientProps {
-  clinic: ClinicProfileInfo;
-  category: ClinicSystemCategoryCardData;
-  messages: ClinicSystemMessageItem[];
-}
-
-export function SystemCategoryDetailClient({
-  clinic,
-  category,
-  messages,
-}: SystemCategoryDetailClientProps) {
-  const router = useRouter();
-  const [modalOpen, setModalOpen] = React.useState(false);
-  const [title, setTitle] = React.useState("");
-  const [sendMethod, setSendMethod] = React.useState<1 | 2>(1);
-  const [patternText, setPatternText] = React.useState("");
-  const [activateNow, setActivateNow] = React.useState(true);
-  const [formError, setFormError] = React.useState<string | null>(null);
-  const [isSaving, setIsSaving] = React.useState(false);
-  const [busyId, setBusyId] = React.useState<string | null>(null);
-
-  const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
-
-  const defaultAdminMessages = React.useMemo(
-    () => messages.filter((m) => m.isDefaultAdmin),
-    [messages]
-  );
-  const customMessages = React.useMemo(
-    () => messages.filter((m) => !m.isDefaultAdmin),
-    [messages]
-  );
-
-  const hasAnyActiveCustom = customMessages.some((m) => m.isActive);
-
-  const duplicates = React.useMemo(
-    () => findDuplicateTokensInText(patternText),
-    [patternText]
-  );
-
-  const charCount = patternText.length;
-  const partsCount = charCount === 0 ? 0 : Math.max(1, Math.ceil((charCount + 6) / 70));
-
-  function insertAtCursor(snippet: string) {
-    const el = textareaRef.current;
-    const start =
-      el && typeof el.selectionStart === "number"
-        ? el.selectionStart
-        : patternText.length;
-    const end =
-      el && typeof el.selectionEnd === "number"
-        ? el.selectionEnd
-        : patternText.length;
-
-    const before = patternText.slice(0, start);
-    const after = patternText.slice(end);
-    const needsLeading =
-      before.length > 0 && !/\s$/.test(before) && !/^\s/.test(snippet);
-    const needsTrailing =
-      after.length > 0 && !/^\s/.test(after) && !/\s$/.test(snippet);
-
-    const inserted = `${needsLeading ? " " : ""}${snippet}${
-      needsTrailing ? " " : ""
-    }`;
-    const nextVal = `${before}${inserted}${after}`;
-    const nextPos = before.length + inserted.length;
-
-    setPatternText(nextVal);
-    setFormError(null);
-
-    requestAnimationFrame(() => {
-      if (textareaRef.current) {
-        textareaRef.current.focus();
-        textareaRef.current.setSelectionRange(nextPos, nextPos);
-      }
-    });
-  }
-
-  function handleButtonClick(btn: ClinicSystemCategoryCardData["buttons"][number]) {
-    if (btn.isStaticText) {
-      const clinicRealValue = resolveClinicStaticButtonValue(
-        btn.variableKey,
-        clinic,
-        btn.sampleValue
-      );
-      insertAtCursor(clinicRealValue);
-      return;
-    }
-
-    const tokenPrefix = sendMethod === 2 && btn.isNumeric ? "$" : "%";
-    insertAtCursor(`${tokenPrefix}${btn.tokenSlot}`);
-  }
-
-  async function handleCreateMessage(e: React.FormEvent) {
-    e.preventDefault();
-    setFormError(null);
-
-    if (duplicates.length > 0) {
-      setFormError(
-        `در متن پیام از توکن تکراری (${duplicates
-          .map((d) => `%${d}`)
-          .join(" ، ")}) استفاده شده است.`
-      );
-      return;
-    }
-
-    setIsSaving(true);
-    try {
-      const res = await createClinicCustomSystemMessageAction({
-        categoryKey: category.key,
-        title: title.trim(),
-        patternText: patternText.trim(),
-        sendMethod,
-        activateNow,
-      });
-
-      if (!res.success) {
-        setFormError(res.error || "خطا در ثبت پیام سیستمی");
-        return;
-      }
-
-      toast.success("پیام سیستمی جدید ثبت شد.");
-      setModalOpen(false);
-      setTitle("");
-      setPatternText("");
-      router.refresh();
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  async function handleSetActive(msg: ClinicSystemMessageItem) {
-    setBusyId(msg.id);
-    try {
-      const res = await setActiveClinicSystemMessageAction({
-        categoryKey: category.key,
-        templateId: msg.id,
-        isDefaultAdmin: msg.isDefaultAdmin,
-      });
-      if (!res.success) {
-        toast.error(res.error || "خطا در فعال‌سازی پیام");
-        return;
-      }
-      toast.success("پیام فعال در این دسته به‌روزرسانی شد.");
-      router.refresh();
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleDeleteCustom(msg: ClinicSystemMessageItem) {
-    setBusyId(msg.id);
-    try {
-      const res = await deleteClinicCustomSystemMessageAction(
-        msg.id,
-        category.key
-      );
-      if (!res.success) {
-        toast.error(res.error || "خطا در حذف پیام");
-        return;
-      }
-      toast.success("پیام سفارشی حذف شد.");
-      router.refresh();
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  const previewKavenegarName = buildClinicPrefixedTemplateName(
-    clinic.id,
-    title.replace(/[^A-Za-z0-9]/g, "") || "CustomMsg"
-  );
-
-  return (
-    <div className="space-y-6 max-w-4xl mx-auto w-full pb-24" dir="rtl">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-sm font-bold">
-          <Link
-            href="/clinic-dashboard/sms/system-messages"
-            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
-          >
-            <ArrowRight className="size-3.5" />
-            پیام‌ها
-          </Link>
-          <span>/</span>
-          <span>پیام سیستمی {category.title}</span>
-        </div>
-      </div>
-
-      <Card className="border-border/60 shadow-xs">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-bold">
-            راهنمای استفاده از پیام‌های سیستمی
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-1.5 text-xs text-muted-foreground">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-3.5 text-emerald-600 shrink-0" />
-            <span>فقط یک پیام می‌تواند در هر زمان فعال باشد.</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="size-3.5 text-amber-600 shrink-0" />
-            <span>
-              پیام پیش‌فرض ساخته‌شده توسط ادمین همیشه وجود دارد و قابل ویرایش یا حذف نیست.
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Plus className="size-3.5 text-primary shrink-0" />
-            <span>
-              با دکمه «+» در پایین صفحه می‌توانید پیام سفارشی جدید بسازید؛ در متن پیام هیچ توکنی نباید تکراری باشد.
-            </span>
-          </div>
-        </CardContent>
-      </Card>
-
-      {defaultAdminMessages.map((msg) => {
-        const isCurrentlyActive = msg.isActive && !hasAnyActiveCustom;
-        return (
-          <Card
-            key={msg.id}
-            className="border-primary/30 shadow-xs space-y-3 p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm">{msg.title}</span>
-                <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-0 gap-1 text-[11px]">
-                  <Crown className="size-3" />
-                  پیام پیش‌فرض
-                </Badge>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Badge
-                  className={
-                    isCurrentlyActive
-                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-0"
-                      : "bg-muted text-muted-foreground border-0"
-                  }
-                >
-                  {isCurrentlyActive ? "فعال" : "غیرفعال"}
-                </Badge>
-                {!isCurrentlyActive && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={busyId === msg.id}
-                    onClick={() => handleSetActive(msg)}
-                    className="h-7 text-xs"
-                  >
-                    فعال‌سازی پیش‌فرض
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-dashed border-primary/30 bg-muted/20 p-3 text-xs leading-relaxed whitespace-pre-wrap">
-              {msg.patternText}
-            </div>
-
-            <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
-              <Crown className="size-3.5 shrink-0" />
-              <span>این پیام پیش‌فرض ادمین است و قابل ویرایش یا حذف نیست.</span>
-            </div>
-          </Card>
-        );
-      })}
-
-      {customMessages.map((msg) => (
-        <Card key={msg.id} className="border-border/60 shadow-xs space-y-3 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-sm">{msg.title}</span>
-              <Badge variant="secondary" className="text-[11px]">
-                سفارشی
-              </Badge>
-              <Badge variant="outline" className="font-mono text-[10px]">
-                {msg.templateName}
-              </Badge>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={msg.isActive}
-                disabled={busyId === msg.id}
-                onClick={() => handleSetActive(msg)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                  msg.isActive ? "bg-primary" : "bg-muted"
-                }`}
-              >
-                <span
-                  className={`pointer-events-none inline-block size-5 transform rounded-full bg-background shadow-xs transition-transform ${
-                    msg.isActive ? "-translate-x-5" : "translate-x-0"
-                  }`}
-                />
-              </button>
-
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                disabled={busyId === msg.id}
-                onClick={() => handleDeleteCustom(msg)}
-                className="size-8 text-destructive hover:text-destructive"
-              >
-                <Trash2 className="size-3.5" />
-              </Button>
-            </div>
-          </div>
-
-          <div className="rounded-lg border bg-muted/20 p-3 text-xs leading-relaxed whitespace-pre-wrap">
-            {msg.patternText}
-          </div>
-        </Card>
-      ))}
-
-      <Button
-        type="button"
-        size="icon"
-        onClick={() => {
-          setFormError(null);
-          setModalOpen(true);
-        }}
-        className="fixed bottom-6 left-6 z-40 size-13 rounded-full shadow-lg"
-        title="افزودن پیام سیستمی"
-      >
-        <Plus className="size-6" />
-      </Button>
-
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-xl rounded-2xl border bg-background p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="text-base font-bold">
-                افزودن پیام سیستمی ({category.title})
-              </h3>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateMessage} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium">عنوان *</label>
-                  <Input
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="مثلاً: پیام تایید نوبت"
-                    className="text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium">نوع پیام</label>
-                  <select
-                    value={sendMethod}
-                    onChange={(e) =>
-                      setSendMethod(Number(e.target.value) as 1 | 2)
-                    }
-                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                  >
-                    <option value={1}>پیام متنی</option>
-                    <option value={2}>پیام صوتی</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="text-[11px] text-muted-foreground font-mono" dir="ltr">
-                Kavenegar name: {previewKavenegarName}
-              </div>
-
-              <div className="rounded-xl border bg-muted/20 p-3 space-y-2.5">
-                <div className="text-xs font-semibold">محتوای پیام</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {category.buttons.map((btn) => (
-                    <Button
-                      key={btn.id}
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleButtonClick(btn)}
-                      className="h-7 text-xs gap-1 rounded-full bg-background"
-                    >
-                      <span>+ {btn.label}</span>
-                      {btn.isStaticText && (
-                        <span className="text-[10px] text-emerald-600">
-                          (اطلاعات کلینیک)
-                        </span>
-                      )}
-                    </Button>
-                  ))}
-                </div>
-
-                <textarea
-                  ref={textareaRef}
-                  required
-                  rows={4}
-                  value={patternText}
-                  onChange={(e) => {
-                    setPatternText(e.target.value);
-                    setFormError(null);
-                  }}
-                  placeholder="متن پیام خود را وارد کنید..."
-                  className="w-full rounded-xl border border-input bg-background p-3 text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-
-                <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
-                  <span>{charCount.toLocaleString("fa-IR")} کاراکتر</span>
-                  <span>{partsCount.toLocaleString("fa-IR")} پیام</span>
-                </div>
-              </div>
-
-              {formError && (
-                <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                  {formError}
-                </div>
-              )}
-
-              <label className="flex items-center gap-2 text-xs cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={activateNow}
-                  onChange={(e) => setActivateNow(e.target.checked)}
-                />
-                <span>این پیام بلافاصله به‌عنوان پیام فعال این دسته انتخاب شود</span>
-              </label>
-
-              <Button
-                type="submit"
-                disabled={isSaving}
-                className="w-full text-xs"
-              >
-                {isSaving ? "در حال افزودن..." : "افزودن"}
-              </Button>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-</file>
-
-<file path="components/clinic-dashboard/sms/SystemMessagesOverviewClient.tsx">
-// components/clinic-dashboard/sms/SystemMessagesOverviewClient.tsx
-"use client";
-
-import * as React from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ChevronLeft, MessageSquare } from "lucide-react";
-import { toast } from "sonner";
-import { Card, CardContent } from "@/components/ui/card";
-import { toggleClinicSystemCategoryAction } from "@/app/clinic-dashboard/(dashboard)/sms/actions";
-import type { ClinicSystemCategoryCardData } from "./clinic-sms-utils";
-
-export function SystemMessagesOverviewClient({
-  categories,
-}: {
-  categories: ClinicSystemCategoryCardData[];
-}) {
-  const router = useRouter();
-  const [busyKey, setBusyKey] = React.useState<string | null>(null);
-
-  async function handleToggle(
-    e: React.MouseEvent,
-    key: string,
-    nextVal: boolean
-  ) {
-    e.preventDefault();
-    e.stopPropagation();
-    setBusyKey(key);
-    try {
-      const res = await toggleClinicSystemCategoryAction(key, nextVal);
-      if (!res.success) {
-        toast.error(res.error || "خطا در تغییر وضعیت");
-        return;
-      }
-      toast.success(nextVal ? "پیام سیستمی فعال شد" : "پیام سیستمی غیرفعال شد");
-      router.refresh();
-    } finally {
-      setBusyKey(null);
-    }
-  }
-
-  return (
-    <div className="space-y-6 max-w-6xl mx-auto w-full" dir="rtl">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">پیام‌ها</h1>
-        <p className="text-xs text-muted-foreground mt-1">
-          مدیریت پیام‌های سیستمی کلینیک — با کلیک روی هر مورد وارد جزئیات و پیام‌های آن شوید
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {categories.map((cat) => (
-          <Card
-            key={cat.key}
-            className="border-border/60 shadow-xs hover:border-primary/40 transition-colors"
-          >
-            <CardContent className="p-4 flex items-center justify-between gap-3">
-              <Link
-                href={`/clinic-dashboard/sms/system-messages/${encodeURIComponent(
-                  cat.key
-                )}`}
-                className="flex items-center gap-3 flex-1 min-w-0 text-right"
-              >
-                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <MessageSquare className="size-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="font-bold text-sm truncate">{cat.title}</div>
-                  {cat.description && (
-                    <div className="text-[11px] text-muted-foreground truncate mt-0.5">
-                      {cat.description}
-                    </div>
-                  )}
-                </div>
-                <ChevronLeft className="size-4 text-muted-foreground shrink-0" />
-              </Link>
-
-              <button
-                type="button"
-                role="switch"
-                aria-checked={cat.isEnabled}
-                disabled={busyKey === cat.key}
-                onClick={(e) => handleToggle(e, cat.key, !cat.isEnabled)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                  cat.isEnabled ? "bg-primary" : "bg-muted"
-                }`}
-              >
-                <span
-                  className={`pointer-events-none inline-block size-5 transform rounded-full bg-background shadow-xs transition-transform ${
-                    cat.isEnabled ? "-translate-x-5" : "translate-x-0"
-                  }`}
-                />
-              </button>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-    </div>
-  );
-}
-</file>
-
-<file path="app/admin-dashboard/(dashboard)/sms/categories/page.tsx">
-// app/admin-dashboard/(dashboard)/sms/categories/page.tsx
-import { prisma } from "@/lib/prisma";
-import { SmsCategoryManager } from "@/components/admin-dashboard/sms/SmsCategoryManager";
-import {
-  DEFAULT_SMS_CATEGORIES,
-  type AdminSmsTemplateItem,
-  type CategoryVariableButton,
-  type KavenegarTokenSlot,
-  type SmsApprovalStatus,
-  type SmsMessageCategoryItem,
-} from "@/components/admin-dashboard/sms/types";
-
-export const dynamic = "force-dynamic";
-
-export default async function AdminSmsCategoriesPage() {
-  const [dbCategories, dbTemplates] = await Promise.all([
-    prisma.smsMessageCategory.findMany({
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
-    }),
-    prisma.platformSmsTemplate.findMany({
-      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
-    }),
-  ]);
-
-  const categories: SmsMessageCategoryItem[] =
-    dbCategories.length > 0
-      ? dbCategories.map((c) => ({
-          id: c.id,
-          key: c.key,
-          title: c.title,
-          description: c.description,
-          buttons: Array.isArray(c.buttons)
-            ? (c.buttons as unknown as CategoryVariableButton[])
-            : [],
-          isActive: c.isActive,
-          sortOrder: c.sortOrder,
-        }))
-      : DEFAULT_SMS_CATEGORIES;
-
-  const templates: AdminSmsTemplateItem[] = dbTemplates.map((t) => ({
-    id: t.id,
-    key: t.key,
-    title: t.title,
-    templateName: t.templateName,
-    kavenegarTemplateId: t.kavenegarTemplateId,
-    clinicIdPrefix: t.clinicIdPrefix,
-    eventCategory: t.eventCategory,
-    sourceType: t.sourceType === 1 ? 1 : 0,
-    sendMethod: t.sendMethod === 2 ? 2 : 1,
-    fallBackMethod: [0, 1, 2, 3].includes(t.fallBackMethod)
-      ? (t.fallBackMethod as 0 | 1 | 2 | 3)
-      : 3,
-    switchTTL: t.switchTTL,
-    sourceUrl: t.sourceUrl,
-    sourceName: t.sourceName,
-    primaryLineNumber: t.primaryLineNumber,
-    secondaryLineNumber: t.secondaryLineNumber,
-    approvalStatus: t.approvalStatus as SmsApprovalStatus,
-    patternText: t.patternText,
-    textMessage: t.textMessage,
-    voiceMessage: t.voiceMessage,
-    tokenMapping:
-      t.tokenMapping && typeof t.tokenMapping === "object"
-        ? (t.tokenMapping as Partial<Record<KavenegarTokenSlot, string>>)
-        : {},
-    isActive: t.isActive,
-  }));
-
-  return (
-    <SmsCategoryManager
-      initialCategories={categories}
-      templates={templates}
-    />
-  );
-}
-</file>
-
-<file path="app/admin-dashboard/(dashboard)/sms/categories/actions.ts">
-// app/admin-dashboard/(dashboard)/sms/categories/actions.ts
-"use server";
-
-import { revalidatePath } from "next/cache";
+<file path="lib/auth/admin-session.ts">
+// lib/auth/admin-session.ts
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import type {
-  CategoryVariableButton,
-  KavenegarTokenSlot,
-} from "@/components/admin-dashboard/sms/types";
 
-async function requireSuperAdmin() {
+export const ADMIN_SESSION_COOKIE_NAME = "admin_session_token";
+
+export async function getCurrentSuperAdmin() {
   const cookieStore = await cookies();
-  const token = cookieStore.get("admin_session_token")?.value;
-  if (!token) {
-    throw new Error("[خطای سیستم] نشست سوپرادمین معتبر نیست.");
-  }
+  const token = cookieStore.get(ADMIN_SESSION_COOKIE_NAME)?.value;
+
+  if (!token) return null;
 
   const session = await prisma.session.findUnique({
     where: { token },
     include: {
       user: {
-        include: { systemAdmins: true },
+        include: {
+          systemAdmins: true,
+        },
       },
     },
   });
 
-  if (
-    !session ||
-    session.expiresAt < new Date() ||
-    !session.user?.systemAdmins?.length
-  ) {
-    throw new Error("[خطای سیستم] دسترسی سوپرادمین تایید نشد.");
+  if (!session) return null;
+
+  if (session.expiresAt < new Date()) {
+    await prisma.session.delete({ where: { id: session.id } }).catch(() => {});
+    cookieStore.delete(ADMIN_SESSION_COOKIE_NAME);
+    return null;
+  }
+
+  const adminRecord = session.user?.systemAdmins?.[0];
+  if (!adminRecord) {
+    return null;
+  }
+
+  return {
+    userId: session.user.id,
+    fullName: session.user.fullName || "مدیرکل",
+    phone: session.user.phone,
+    adminId: adminRecord.id,
+    level: adminRecord.level,
+  };
+}
+
+export async function destroyAdminSession() {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(ADMIN_SESSION_COOKIE_NAME)?.value;
+
+  if (token) {
+    await prisma.session.deleteMany({ where: { token } }).catch(() => {});
+  }
+
+  cookieStore.delete(ADMIN_SESSION_COOKIE_NAME);
+}
+</file>
+
+<file path="lib/auth/session.ts">
+// lib/auth/session.ts
+import { cookies } from "next/headers";
+import crypto from "crypto";
+import { prisma } from "@/lib/prisma";
+
+export const SESSION_COOKIE_NAME = "clinic_session_token";
+const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // ۷ روز به میلی‌ثانیه
+
+/**
+ * ایجاد سشن جدید در دیتابیس و ست کردن کوکی ۷ روزه
+ */
+export async function createSession(userId: string) {
+  const token = crypto.randomBytes(32).toString("hex");
+  const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
+
+  await prisma.session.create({
+    data: {
+      userId,
+      token,
+      expiresAt,
+    },
+  });
+
+  const cookieStore = await cookies();
+  cookieStore.set(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    expires: expiresAt,
+    path: "/",
+  });
+
+  return token;
+}
+
+/**
+ * دریافت اطلاعات کاربر لاگین‌شده از روی کوکی و دیتابیس
+ */
+export async function getCurrentUser() {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+
+  if (!token) return null;
+
+  const session = await prisma.session.findUnique({
+    where: { token },
+    include: {
+      user: {
+        include: {
+          clinicUsers: {
+            where: { deletedAt: null }, // نادیده گرفتن سوابق حذف نرم‌شده
+            include: {
+              clinic: true,
+              role: true,
+              assignedServices: {
+                select: { id: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!session) return null;
+
+  // بررسی انقضای سشن ۷ روزه
+  if (session.expiresAt < new Date()) {
+    await prisma.session.delete({ where: { id: session.id } }).catch(() => {});
+    cookieStore.delete(SESSION_COOKIE_NAME);
+    return null;
   }
 
   return session.user;
 }
 
-const VALID_SLOTS: KavenegarTokenSlot[] = [
-  "token",
-  "token2",
-  "token3",
-  "token10",
-  "token20",
-];
+/**
+ * حذف سشن از دیتابیس و پاک کردن کوکی (خروج از حساب)
+ */
+export async function destroySession() {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
 
-export async function upsertSmsCategoryAction(input: {
-  id?: string;
-  key: string;
-  title: string;
-  description?: string | null;
-  buttons: CategoryVariableButton[];
-  isActive: boolean;
-  sortOrder?: number;
-}) {
-  try {
-    await requireSuperAdmin();
-
-    const cleanTitle = String(input.title || "").trim();
-    const cleanKey = String(input.key || "")
-      .trim()
-      .toUpperCase()
-      .replace(/[^A-Z0-9_]/g, "_");
-
-    if (!cleanTitle || !cleanKey) {
-      return {
-        success: false,
-        error: "[خطای سیستم] عنوان فارسی و کلید انگلیسی دسته‌بندی الزامی است.",
-      };
-    }
-
-    const sanitizedButtons: CategoryVariableButton[] = Array.isArray(
-      input.buttons
-    )
-      ? input.buttons
-          .map((btn, index) => ({
-            id: String(btn.id || `btn-${index + 1}`),
-            label: String(btn.label || "").trim(),
-            variableKey: String(btn.variableKey || "").trim(),
-            tokenSlot: VALID_SLOTS.includes(btn.tokenSlot)
-              ? btn.tokenSlot
-              : "token",
-            isNumeric: Boolean(btn.isNumeric),
-            sampleValue: String(btn.sampleValue || "").trim(),
-          }))
-          .filter((btn) => btn.label.length > 0 && btn.variableKey.length > 0)
-      : [];
-
-    const payload = {
-      key: cleanKey,
-      title: cleanTitle,
-      description: String(input.description || "").trim() || null,
-      buttons: sanitizedButtons as never,
-      isActive: Boolean(input.isActive),
-      sortOrder: Number.isFinite(Number(input.sortOrder))
-        ? Number(input.sortOrder)
-        : 0,
-    };
-
-    if (input.id && !input.id.startsWith("default-cat-")) {
-      await prisma.smsMessageCategory.update({
-        where: { id: input.id },
-        data: payload,
-      });
-    } else {
-      await prisma.smsMessageCategory.upsert({
-        where: { key: cleanKey },
-        update: payload,
-        create: payload,
-      });
-    }
-
-    revalidatePath("/admin-dashboard/sms/categories");
-    revalidatePath(`/admin-dashboard/sms/categories/${cleanKey}`);
-    revalidatePath("/admin-dashboard/sms/templates");
-    return { success: true };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "[خطای سیستم] خطا در ذخیره دسته‌بندی پیام.",
-    };
+  if (token) {
+    await prisma.session.deleteMany({
+      where: { token },
+    });
   }
+
+  cookieStore.delete(SESSION_COOKIE_NAME);
 }
 
-export async function deleteSmsCategoryAction(id: string) {
-  try {
-    await requireSuperAdmin();
+/**
+ * دریافت کلینیک فعال کاربر لاگین‌شده (با بررسی فعال بودن، عدم حذف و مجوز ورود به پنل)
+ */
+export async function getCurrentClinicContext() {
+  const user = await getCurrentUser();
+  if (!user) return null;
 
-    if (!id.startsWith("default-cat-")) {
-      await prisma.smsMessageCategory.deleteMany({ where: { id } });
-    }
+  // پیدا کردن اولین کلینیکی که کاربر در آن عضویت فعال دارد و اجازه ورود به پنل دارد
+  const activeMembership = user.clinicUsers.find(
+    (cu) => cu.isActive && cu.canLogin && !cu.deletedAt
+  );
 
-    revalidatePath("/admin-dashboard/sms/categories");
-    revalidatePath("/admin-dashboard/sms/templates");
-    return { success: true };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "[خطای سیستم] خطا در حذف دسته‌بندی پیام.",
-    };
-  }
+  if (!activeMembership) return null;
+
+  return {
+    userId: user.id,
+    fullName: user.fullName,
+    phone: user.phone,
+    clinicId: activeMembership.clinicId,
+    clinicUserId: activeMembership.id,
+    clinic: activeMembership.clinic,
+    role: activeMembership.role,
+    clinicUser: activeMembership, // شامل isOwner، permissions، jobTitle و دسترسی خدمات
+  };
+}
+</file>
+
+<file path="prisma/schema.prisma">
+// prisma/schema.prisma
+generator client {
+  provider = "prisma-client-js"
 }
 
-export async function assignTemplateToCategoryAction(input: {
-  templateId?: string | null;
-  templateName: string;
-  kavenegarTemplateId?: string | null;
-  patternText?: string | null;
-  sendMethod?: 1 | 2;
-  categoryKey: string;
-}) {
-  try {
-    await requireSuperAdmin();
-
-    const cleanCategoryKey = String(input.categoryKey || "").trim();
-    const cleanTemplateName = String(input.templateName || "").trim();
-    if (!cleanCategoryKey || !cleanTemplateName) {
-      return {
-        success: false,
-        error: "[خطای سیستم] انتخاب دسته‌بندی و نام الگو الزامی است.",
-      };
-    }
-
-    const existing = input.templateId
-      ? await prisma.platformSmsTemplate.findUnique({
-          where: { id: input.templateId },
-        })
-      : await prisma.platformSmsTemplate.findFirst({
-          where: { templateName: cleanTemplateName },
-        });
-
-    if (existing) {
-      await prisma.platformSmsTemplate.update({
-        where: { id: existing.id },
-        data: {
-          eventCategory: cleanCategoryKey,
-          kavenegarTemplateId:
-            input.kavenegarTemplateId ?? existing.kavenegarTemplateId,
-        },
-      });
-    } else {
-      const safeKey = `kv_${cleanTemplateName
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, "")}_${Date.now().toString().slice(-4)}`;
-      await prisma.platformSmsTemplate.create({
-        data: {
-          key: safeKey,
-          title: cleanTemplateName,
-          templateName: cleanTemplateName,
-          kavenegarTemplateId: input.kavenegarTemplateId || null,
-          eventCategory: cleanCategoryKey,
-          sendMethod: input.sendMethod === 2 ? 2 : 1,
-          approvalStatus: "Approved",
-          patternText: (input.patternText || "%token").trim(),
-          isActive: true,
-        },
-      });
-    }
-
-    revalidatePath("/admin-dashboard/sms/categories");
-    revalidatePath(`/admin-dashboard/sms/categories/${cleanCategoryKey}`);
-    revalidatePath("/admin-dashboard/sms/templates");
-    return { success: true };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "[خطای سیستم] خطا در اتصال الگو به دسته‌بندی.",
-    };
-  }
+datasource db {
+  provider = "postgresql"
 }
 
-export async function unassignTemplateFromCategoryAction(input: {
-  templateId?: string | null;
-  templateName?: string | null;
-  categoryKey?: string | null;
-}) {
-  try {
-    await requireSuperAdmin();
+// ==========================================
+// ENUMS (مقادیر استاندارد سیستمی)
+// ==========================================
+enum TicketStatus {
+  OPEN
+  PENDING_ADMIN
+  ANSWERED
+  CLOSED
+}
 
-    const cleanId = String(input.templateId || "").trim();
-    const cleanName = String(input.templateName || "").trim();
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
 
-    if (!cleanId && !cleanName) {
-      return {
-        success: false,
-        error: "[خطای سیستم] شناسه یا نام الگو برای جدا کردن از دسته مشخص نیست.",
-      };
-    }
+enum ClinicSpaceType {
+  ROOM       // اتاق کلینیک
+  MULTI_UNIT // فضای چندیونیتی / چندتخته
+  HOSPITAL   // بیمارستان / اتاق عمل / آنکال
+}
 
-    if (cleanId && !cleanId.startsWith("default-tpl-")) {
-      await prisma.platformSmsTemplate.updateMany({
-        where: { id: cleanId },
-        data: { eventCategory: "UNASSIGNED" },
-      });
-    } else if (cleanName) {
-      await prisma.platformSmsTemplate.updateMany({
-        where: { templateName: cleanName },
-        data: { eventCategory: "UNASSIGNED" },
-      });
-    }
+enum ServiceTimingMode {
+  SINGLE_STAGE // تک‌مرحله‌ای عادی
+  SPLIT_STAGE  // چندمرحله‌ای با تایم آزاد میانی
+}
 
-    revalidatePath("/admin-dashboard/sms/categories");
-    if (input.categoryKey) {
-      revalidatePath(`/admin-dashboard/sms/categories/${input.categoryKey}`);
-    }
-    revalidatePath("/admin-dashboard/sms/templates");
-    return { success: true };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "[خطای سیستم] خطا در حذف الگو از دسته‌بندی.",
-    };
-  }
+enum StaffScheduleStatus {
+  IN_CLINIC      // حضور عادی در کلینیک / مطب برای نوبت‌دهی
+  ON_CALL        // آنکال بیمارستان
+  RESIDENT       // مقیم بیمارستان/مرکز
+  HOSPITAL_SHIFT // شیفت بیمارستان
+  DAY_OFF        // مرخصی / عدم حضور
+}
+
+enum AppointmentBookingSource {
+  MANUAL // رزرو دستی توسط پذیرش / پرسنل کلینیک
+  AUTO   // رزرو اتوماتیک / دستیار هوشمند
+}
+
+enum AppointmentStatus {
+  PENDING     // در انتظار تایید
+  CONFIRMED   // تایید شده
+  IN_PROGRESS // در حال انجام
+  COMPLETED   // انجام شده
+  CANCELED    // لغو شده
+  NO_SHOW     // عدم حضور مراجع
+}
+
+enum AccountingEntryType {
+  PAYOUT // پرداختی به ذی‌نفع
+  DEBT   // بدهی به ذی‌نفع
+}
+
+enum SmsTemplateApprovalStatus {
+  Rejected
+  PendingReview
+  Approved
+}
+
+// ==========================================
+// 1. هویت، احراز هویت و دسترسی‌های سراسری
+// ==========================================
+model User {
+  id         String   @id @default(uuid())
+  phone      String   @unique
+  fullName   String?
+  password   String?
+  nationalId String?  @unique
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  sessions       Session[]
+  systemAdmins   SystemAdmin[]
+  clinicUsers    ClinicUser[]
+  clientProfiles Client[]
+  ticketMessages TicketMessage[]
+}
+
+model OtpVerification {
+  id        String   @id @default(uuid())
+  phone     String
+  code      String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([phone])
+  @@index([phone, expiresAt])
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model SystemAdmin {
+  id     String @id @default(uuid())
+  userId String
+  level  String @default("SUPER_ADMIN")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// 2. پلن‌های داینامیک، ماژول‌های قابل‌توسعه و دسترسی کلینیک
+// ==========================================
+model PlatformModule {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  title       String
+  description String?  @db.Text
+  routePrefix String?
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  planModules  PlanModule[]
+  clinicAccess ClinicModuleAccess[]
+}
+
+model Plan {
+  id           String   @id @default(uuid())
+  name         String
+  description  String?  @db.Text
+  durationDays Int
+  price        Int
+  maxStaff     Int      @default(5)
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  modules       PlanModule[]
+  subscriptions ClinicSubscription[]
+  clinics       Clinic[]             @relation("ActiveClinicPlan")
+}
+
+model PlanModule {
+  id       String @id @default(uuid())
+  planId   String
+  moduleId String
+
+  plan   Plan           @relation(fields: [planId], references: [id], onDelete: Cascade)
+  module PlatformModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, moduleId])
+  @@index([moduleId])
+}
+
+model ClinicModuleAccess {
+  id        String    @id @default(uuid())
+  clinicId  String
+  moduleId  String
+  isEnabled Boolean   @default(true)
+  source    String    @default("PLAN")
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @default(now()) @updatedAt
+
+  clinic Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  module PlatformModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, moduleId])
+  @@index([clinicId, isEnabled])
+}
+
+// ==========================================
+// 3. ساختار کلینیک، اشتراک و پرسنل (Multi-tenant)
+// ==========================================
+model Clinic {
+  id        String @id
+  name      String
+  subdomain String @unique
+
+  // اطلاعات تکمیلی و هویتی مرکز
+  logoUrl            String?
+  province           String?
+  city               String?
+  address            String? @db.Text
+  postalCode         String?
+  landlinePhone      String?
+  secondaryPhone     String?
+  ownerNationalId    String?
+  medicalCouncilCode String?
+  website            String?
+  instagram          String?
+
+  activePlanId     String?
+  planExpiresAt    DateTime?
+  maxStaffOverride Int?
+  smsBalance       Int       @default(50)
+  vatPercent       Float     @default(0)
+
+  // تنظیمات شماره‌گذاری پرونده و فاکتور و تکمیل پرونده
+  fileNumberAutoEnabled    Boolean @default(true)
+  fileNumberStartFrom      Int     @default(1001)
+  invoiceNumberAutoEnabled Boolean @default(true)
+  invoiceNumberStartFrom   Int     @default(150001)
+  fileCompletenessConfig   Json    @default("{}")
+
+  createdAt DateTime @default(now())
+
+  activePlan          Plan?                      @relation("ActiveClinicPlan", fields: [activePlanId], references: [id], onDelete: SetNull)
+  moduleAccesses      ClinicModuleAccess[]
+  roles               ClinicRole[]
+  users               ClinicUser[]
+  clients             Client[]
+  services            Service[]
+  spaces              ClinicSpace[]
+  staffSchedules      ClinicStaffSchedule[]
+  staffServiceTimings ClinicStaffServiceTiming[]
+  appointments        Appointment[]
+  products            ClinicProduct[]
+  stockOuts           InventoryStockOut[]
+  bankAccounts        ClinicBankAccount[]
+  terminals           PaymentTerminal[]
+  creditProviders     ClinicCreditProvider[]
+  invoices            Invoice[]
+  beneficiaries       AccountingBeneficiary[]
+  descriptionItems    AccountingDescriptionItem[]
+  ledgerEntries       AccountingLedgerEntry[]
+  exportLogs          DataExportLog[]
+  workingDays         ClinicWorkingDay[]
+
+  smsSetting       ClinicSmsSetting?
+  careSmsTemplates CareSmsTemplate[]
+  bulkSmsCampaigns BulkSmsCampaign[]
+  smsLogs          SmsLog[]
+  smsPackageOrders ClinicSmsPackageOrder[]
+
+  subscriptions  ClinicSubscription[]
+  supportTickets SupportTicket[]
+  b2bOrders      B2BOrder[]
+}
+
+model ClinicWorkingDay {
+  id              String   @id @default(uuid())
+  clinicId        String
+  date            DateTime
+  isClinicHoliday Boolean  @default(false)
+  holidayNote     String?
+  shifts          Json     @default("[]")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicId, date])
+  @@index([clinicId, date])
+}
+
+model ClinicSpace {
+  id              String          @id @default(uuid())
+  clinicId        String
+  name            String
+  spaceType       ClinicSpaceType @default(ROOM)
+  capacity        Int             @default(1)
+  allowOverlap    Boolean         @default(false)
+  requiresPrivacy Boolean         @default(false)
+  equipmentNotes  String?         @db.Text
+  description     String?         @db.Text
+  isActive        Boolean         @default(true)
+  sortOrder       Int             @default(0)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @default(now()) @updatedAt
+
+  clinic          Clinic                @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  allowedServices Service[]             @relation("SpaceAllowedServices")
+  staffSchedules  ClinicStaffSchedule[]
+  appointments    Appointment[]
+
+  @@index([clinicId, spaceType, isActive])
+  @@index([clinicId, sortOrder])
+}
+
+model ClinicStaffSchedule {
+  id               String              @id @default(uuid())
+  clinicId         String
+  clinicUserId     String
+  spaceId          String?
+  weekday          Int?
+  specificDate     DateTime?
+  startTime        String
+  endTime          String
+  status           StaffScheduleStatus @default(IN_CLINIC)
+  blocksClinicBook Boolean             @default(false)
+  note             String?             @db.Text
+  isActive         Boolean             @default(true)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @default(now()) @updatedAt
+
+  clinic          Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinicUser      ClinicUser   @relation(fields: [clinicUserId], references: [id], onDelete: Cascade)
+  space           ClinicSpace? @relation(fields: [spaceId], references: [id], onDelete: SetNull)
+  allowedServices Service[]    @relation("ScheduleAllowedServices")
+
+  @@index([clinicId, clinicUserId, weekday])
+  @@index([clinicId, clinicUserId, specificDate])
+  @@index([clinicId, spaceId])
+}
+
+model ClinicStaffServiceTiming {
+  id                String            @id @default(uuid())
+  clinicId          String
+  clinicUserId      String
+  serviceId         String
+  timingMode        ServiceTimingMode @default(SINGLE_STAGE)
+  prepBeforeMinutes Int               @default(0)
+  durationMinutes   Int               @default(30)
+  stage1Minutes     Int               @default(15)
+  freeGapMinutes    Int               @default(0)
+  stage2Minutes     Int               @default(15)
+  restAfterMinutes  Int               @default(0)
+  requiresPrivacy   Boolean           @default(false)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @default(now()) @updatedAt
+
+  clinic     Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinicUser ClinicUser @relation(fields: [clinicUserId], references: [id], onDelete: Cascade)
+  service    Service    @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([clinicUserId, serviceId])
+  @@index([clinicId, serviceId])
+}
+
+model ClinicRole {
+  id          String   @id @default(uuid())
+  clinicId    String
+  name        String
+  permissions String[]
+
+  clinic Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  users  ClinicUser[]
+}
+
+model ClinicUser {
+  id       String  @id @default(uuid())
+  userId   String
+  clinicId String
+  roleId   String?
+
+  jobTitle      String  @default("پرسنل")
+  personnelCode String?
+  specialty     String?
+  avatarUrl     String?
+  stampUrl      String?
+
+  isOwner   Boolean   @default(false)
+  isActive  Boolean   @default(true)
+  canLogin  Boolean   @default(true)
+  leftAt    DateTime?
+  deletedAt DateTime?
+
+  canBeTherapist Boolean @default(false)
+  canBeAssistant Boolean @default(false)
+  canBeReferrer  Boolean @default(false)
+
+  hasAllServicesAccess Boolean  @default(true)
+  permissions          String[] @default([])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  user   User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  clinic Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  role   ClinicRole? @relation(fields: [roleId], references: [id], onDelete: SetNull)
+
+  assignedServices    Service[]                  @relation("ServiceStaff")
+  staffSchedules      ClinicStaffSchedule[]
+  staffServiceTimings ClinicStaffServiceTiming[]
+  staffAppointments   Appointment[]              @relation("AppointmentTherapist")
+  createdAppointments Appointment[]              @relation("AppointmentCreator")
+  providedServices    ProvidedService[]          @relation("ServiceTherapist")
+  assistedServices    ProvidedService[]          @relation("ServiceAssistants")
+  referredServices    ProvidedService[]          @relation("ServiceReferrer")
+  referredClients     Client[]                   @relation("StaffClientReferrer")
+  ledgerEntries       AccountingLedgerEntry[]
+  exclusiveBatches    ProductBatch[]
+  stockOuts           InventoryStockOut[]
+  exportLogs          DataExportLog[]
+  createdTickets      SupportTicket[]
+
+  @@unique([userId, clinicId])
+  @@index([clinicId, deletedAt])
+}
+
+model Client {
+  id            String   @id @default(uuid())
+  userId        String
+  clinicId      String
+  fullName      String?
+  fileNumber    Int?
+  nickname      String?
+  walletBalance Int      @default(0)
+
+  gender         String?
+  birthDate      DateTime?
+  referralSource String?
+  tag            String?
+  notes          String?   @db.Text
+
+  referrerClientId String?
+  referrerStaffId  String?
+
+  additionalInfo Json @default("{}")
+  medicalRecord  Json @default("{}")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clinic          Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  referrerClient  Client?     @relation("ClientToClientReferral", fields: [referrerClientId], references: [id], onDelete: SetNull)
+  referredClients Client[]    @relation("ClientToClientReferral")
+  referrerStaff   ClinicUser? @relation("StaffClientReferrer", fields: [referrerStaffId], references: [id], onDelete: SetNull)
+
+  appointments       Appointment[]
+  providedServices   ProvidedService[]
+  referredServices   ProvidedService[]       @relation("ServiceClientReferrer")
+  invoices           Invoice[]
+  ledgerEntries      AccountingLedgerEntry[]
+  smsLogs            SmsLog[]
+  attachments        ClientAttachment[]
+  walletTransactions WalletTransaction[]
+
+  @@unique([userId, clinicId])
+  @@index([clinicId, fileNumber])
+}
+
+model ClientAttachment {
+  id           String   @id @default(uuid())
+  clientId     String
+  title        String
+  fileUrl      String
+  fileType     String?
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, createdAt])
+}
+
+model WalletTransaction {
+  id            String   @id @default(uuid())
+  clientId      String
+  type          String
+  amount        Int
+  paymentMethod String?
+  terminalId    String?
+  description   String?  @db.Text
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId, createdAt])
+}
+
+// ==========================================
+// 4. اشتراک‌های پرداخت‌شده کلینیک
+// ==========================================
+model ClinicSubscription {
+  id         String   @id @default(uuid())
+  clinicId   String
+  planId     String
+  startDate  DateTime @default(now())
+  endDate    DateTime
+  paidAmount Int
+  paymentRef String?
+  status     String   @default("ACTIVE")
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  plan   Plan   @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([clinicId, status])
+  @@index([planId])
+}
+
+model DataExportLog {
+  id           String   @id @default(uuid())
+  clinicId     String
+  clinicUserId String?
+  entityType   String
+  format       String
+  recordCount  Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinicUser ClinicUser? @relation(fields: [clinicUserId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, createdAt])
+}
+
+// ==========================================
+// 5. فروشگاه مرکزی تامین کالا (B2B Supply Store)
+// ==========================================
+model PlatformProductCategory {
+  id    String @id @default(uuid())
+  title String
+  slug  String @unique
+
+  products PlatformProduct[]
+}
+
+model PlatformProduct {
+  id          String  @id @default(uuid())
+  categoryId  String
+  name        String
+  sku         String  @unique
+  brand       String?
+  unit        String
+  price       Int
+  stock       Int     @default(100)
+  description String? @db.Text
+
+  category   PlatformProductCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  orderItems B2BOrderItem[]
+}
+
+model B2BOrder {
+  id           String   @id @default(uuid())
+  clinicId     String
+  totalAmount  Int
+  status       String
+  trackingCode String?
+  createdAt    DateTime @default(now())
+
+  clinic Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  items  B2BOrderItem[]
+}
+
+model B2BOrderItem {
+  id                String @id @default(uuid())
+  orderId           String
+  platformProductId String
+  quantity          Int
+  unitPrice         Int
+
+  order           B2BOrder        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  platformProduct PlatformProduct @relation(fields: [platformProductId], references: [id])
+}
+
+// ==========================================
+// 6. سیستم تیکت و پشتیبانی
+// ==========================================
+model SupportTicket {
+  id                  String         @id @default(uuid())
+  clinicId            String
+  creatorClinicUserId String?
+  creatorNameSnapshot String?
+  subject             String
+  department          String
+  priority            TicketPriority @default(MEDIUM)
+  status              TicketStatus   @default(OPEN)
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  clinic   Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  creator  ClinicUser?     @relation(fields: [creatorClinicUserId], references: [id], onDelete: SetNull)
+  messages TicketMessage[]
+}
+
+model TicketMessage {
+  id            String   @id @default(uuid())
+  ticketId      String
+  senderUserId  String?
+  isFromAdmin   Boolean  @default(false)
+  body          String   @db.Text
+  attachmentUrl String?
+  createdAt     DateTime @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  sender User?         @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
+}
+
+// ==========================================
+// 7. کاتالوگ خدمات کلینیک
+// ==========================================
+model Service {
+  id         String  @id @default(uuid())
+  clinicId   String
+  title      String
+  taxEnabled Boolean @default(false)
+
+  timingMode        ServiceTimingMode @default(SINGLE_STAGE)
+  prepBeforeMinutes Int               @default(0)
+  durationMinutes   Int               @default(30)
+  stage1Minutes     Int               @default(15)
+  freeGapMinutes    Int               @default(0)
+  stage2Minutes     Int               @default(15)
+  restAfterMinutes  Int               @default(0)
+  requiresPrivacy   Boolean           @default(false)
+
+  clinic                 Clinic                          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  subServices            SubService[]
+  defaultServiceProducts ServiceCategoryDefaultProduct[]
+  careSmsTemplates       CareSmsTemplate[]
+  assignedStaff          ClinicUser[]                    @relation("ServiceStaff")
+  allowedSpaces          ClinicSpace[]                   @relation("SpaceAllowedServices")
+  staffSchedules         ClinicStaffSchedule[]           @relation("ScheduleAllowedServices")
+  staffServiceTimings    ClinicStaffServiceTiming[]
+  ledgerEntries          AccountingLedgerEntry[]
+  appointments           Appointment[]
+}
+
+model SubService {
+  id         String @id @default(uuid())
+  serviceId  String
+  title      String
+  price      Int
+  attributes Json   @default("[]")
+
+  timingMode        ServiceTimingMode?
+  prepBeforeMinutes Int?
+  durationMinutes   Int?
+  stage1Minutes     Int?
+  freeGapMinutes    Int?
+  stage2Minutes     Int?
+  restAfterMinutes  Int?
+  requiresPrivacy   Boolean?
+
+  service          Service                 @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  providedServices ProvidedService[]
+  defaultProducts  ServiceDefaultProduct[]
+  exclusiveBatches ProductBatch[]
+  careSmsTemplates CareSmsTemplate[]
+  appointments     Appointment[]
+}
+
+// ==========================================
+// 8. نوبت‌دهی و رزرواسیون
+// ==========================================
+model Appointment {
+  id           String  @id @default(uuid())
+  clinicId     String
+  clientId     String
+  serviceId    String
+  subServiceId String?
+  therapistId  String?
+  spaceId      String?
+  createdById  String?
+
+  bookingSource AppointmentBookingSource @default(MANUAL)
+  status        AppointmentStatus        @default(CONFIRMED)
+
+  date         DateTime
+  arrivalTime  String
+  startTime    String
+  endTime      String
+  blockEndTime String
+
+  timingMode        ServiceTimingMode @default(SINGLE_STAGE)
+  prepBeforeMinutes Int               @default(0)
+  durationMinutes   Int               @default(30)
+  stage1Minutes     Int               @default(15)
+  freeGapMinutes    Int               @default(0)
+  stage2Minutes     Int               @default(15)
+  restAfterMinutes  Int               @default(0)
+  requiresPrivacy   Boolean           @default(false)
+
+  isManualOverride   Boolean @default(false)
+  overrideReason     String? @db.Text
+  notes              String? @db.Text
+  cancellationReason String? @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  clinic     Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  client     Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  service    Service      @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  subService SubService?  @relation(fields: [subServiceId], references: [id], onDelete: SetNull)
+  therapist  ClinicUser?  @relation("AppointmentTherapist", fields: [therapistId], references: [id], onDelete: SetNull)
+  space      ClinicSpace? @relation(fields: [spaceId], references: [id], onDelete: SetNull)
+  createdBy  ClinicUser?  @relation("AppointmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, date])
+  @@index([clinicId, therapistId, date])
+  @@index([clinicId, spaceId, date])
+  @@index([clinicId, clientId, date])
+  @@index([clinicId, status])
+}
+
+// ==========================================
+// 9. انبارداری داخلی کلینیک
+// ==========================================
+model ClinicProduct {
+  id              String  @id @default(uuid())
+  clinicId        String
+  name            String
+  code            String?
+  unit            String
+  packageUnit     String?
+  unitsPerPackage Float   @default(1)
+  alertThreshold  Float   @default(0)
+
+  clinic                      Clinic                        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  batches                     ProductBatch[]
+  usedInServices              UsedConsumable[]
+  stockOuts                   InventoryStockOut[]
+  defaultForServices          ServiceDefaultProduct[]
+  defaultForServiceCategories ServiceCategoryDefaultProduct[]
+
+  @@index([clinicId])
+}
+
+model ProductBatch {
+  id              String    @id @default(uuid())
+  clinicProductId String
+  quantity        Float
+  initialQuantity Float     @default(0)
+  purchasePrice   Int
+  sellingPrice    Int?
+  expirationDate  DateTime?
+  createdAt       DateTime  @default(now())
+
+  exclusiveSubServiceId String?
+  exclusiveTherapistId  String?
+
+  clinicProduct       ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
+  exclusiveSubService SubService?   @relation(fields: [exclusiveSubServiceId], references: [id], onDelete: SetNull)
+  exclusiveTherapist  ClinicUser?   @relation(fields: [exclusiveTherapistId], references: [id], onDelete: SetNull)
+
+  @@index([clinicProductId, createdAt])
+}
+
+model InventoryStockOut {
+  id              String   @id @default(uuid())
+  clinicId        String
+  clinicProductId String
+  createdById     String?
+  quantity        Float
+  unitCost        Int
+  sellingPrice    Int?
+  reason          String?
+  createdAt       DateTime @default(now())
+
+  clinic        Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
+  createdBy     ClinicUser?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, createdAt])
+}
+
+model ServiceCategoryDefaultProduct {
+  id              String @id @default(uuid())
+  serviceId       String
+  clinicProductId String
+  quantity        Float
+
+  service       Service       @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, clinicProductId])
+}
+
+model ServiceDefaultProduct {
+  id              String @id @default(uuid())
+  subServiceId    String
+  clinicProductId String
+  quantity        Float
+
+  subService    SubService    @relation(fields: [subServiceId], references: [id], onDelete: Cascade)
+  clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
+
+  @@unique([subServiceId, clinicProductId])
+}
+
+// ==========================================
+// 10. فاکتور، اقساط، خدمات ارائه‌شده و مصرفیات بیمار
+// ==========================================
+model Invoice {
+  id            String @id @default(uuid())
+  clinicId      String
+  clientId      String
+  invoiceNumber Int?
+
+  subTotalAmount    Int     @default(0)
+  discountAmount    Int     @default(0)
+  discountReason    String? @db.Text
+  extraChargeAmount Int     @default(0)
+  extraChargeReason String? @db.Text
+  taxAmount         Int     @default(0)
+  creditFeeAmount   Int     @default(0)
+  totalAmount       Int
+
+  depositAmount       Int     @default(0)
+  depositServiceTitle String?
+
+  status     String
+  paidAmount Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  clinic           Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  client           Client               @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  providedServices ProvidedService[]
+  payments         Payment[]
+  installments     InvoiceInstallment[]
+
+  @@index([clinicId, createdAt])
+}
+
+model InvoiceInstallment {
+  id                String    @id @default(uuid())
+  invoiceId         String
+  installmentNumber Int
+  amount            Int
+  dueDate           DateTime
+  isCheck           Boolean   @default(false)
+  checkNumber       String?
+  status            String    @default("PENDING")
+  paidAt            DateTime?
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+}
+
+model ProvidedService {
+  id                    String  @id @default(uuid())
+  invoiceId             String?
+  clientId              String
+  subServiceId          String
+  therapistId           String?
+  therapistNameSnapshot String?
+  referrerId            String?
+  referrerClientId      String?
+  createdById           String?
+  tag                   String?
+
+  performedAt     DateTime @default(now())
+  finalPrice      Int
+  description     String?  @db.Text
+  therapistAmount Int      @default(0)
+  assistantAmount Int      @default(0)
+  referrerAmount  Int      @default(0)
+  clinicNetProfit Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  invoice         Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  client          Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  subService      SubService       @relation(fields: [subServiceId], references: [id])
+  therapist       ClinicUser?      @relation("ServiceTherapist", fields: [therapistId], references: [id], onDelete: SetNull)
+  referrer        ClinicUser?      @relation("ServiceReferrer", fields: [referrerId], references: [id], onDelete: SetNull)
+  referrerClient  Client?          @relation("ServiceClientReferrer", fields: [referrerClientId], references: [id], onDelete: SetNull)
+  assistants      ClinicUser[]     @relation("ServiceAssistants")
+  usedConsumables UsedConsumable[]
+  attributes      Json             @default("[]")
+}
+
+model UsedConsumable {
+  id                String  @id @default(uuid())
+  providedServiceId String
+  clinicProductId   String
+  productBatchId    String?
+
+  quantity     Float
+  sellingPrice Int?
+  unitCost     Int
+
+  providedService ProvidedService @relation(fields: [providedServiceId], references: [id], onDelete: Cascade)
+  clinicProduct   ClinicProduct   @relation(fields: [clinicProductId], references: [id])
+}
+
+// ==========================================
+// 11. مالی، پرداخت‌ها و صندوق و حسابداری
+// ==========================================
+model ClinicBankAccount {
+  id            String  @id @default(uuid())
+  clinicId      String
+  bankName      String
+  accountNumber String
+  cardNumber    String?
+  iban          String?
+  ownerName     String
+  isActive      Boolean @default(true)
+
+  clinic    Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  terminals PaymentTerminal[]
+}
+
+model PaymentTerminal {
+  id            String  @id @default(uuid())
+  clinicId      String
+  bankAccountId String
+  name          String
+  type          String  @default("POS")
+  terminalCode  String?
+  isActive      Boolean @default(true)
+
+  clinic      Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  bankAccount ClinicBankAccount @relation(fields: [bankAccountId], references: [id])
+  payments    Payment[]
+}
+
+model ClinicCreditProvider {
+  id                String   @id @default(uuid())
+  clinicId          String
+  title             String
+  commissionPercent Float    @default(0)
+  clientFeePercent  Float    @default(0)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+
+  clinic   Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@index([clinicId, isActive])
+}
+
+model Payment {
+  id            String @id @default(uuid())
+  invoiceId     String
+  amount        Int
+  paymentMethod String
+
+  terminalId       String?
+  creditProviderId String?
+  creditProvider   String?
+  creditPrincipal  Int      @default(0)
+  creditClientFee  Int      @default(0)
+  creditClinicCost Int      @default(0)
+  trackingCode     String?
+  status           String
+  createdAt        DateTime @default(now())
+  paidAt           DateTime @default(now())
+
+  invoice              Invoice               @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  terminal             PaymentTerminal?      @relation(fields: [terminalId], references: [id])
+  creditProviderConfig ClinicCreditProvider? @relation(fields: [creditProviderId], references: [id], onDelete: SetNull)
+}
+
+model AccountingBeneficiary {
+  id        String   @id @default(uuid())
+  clinicId  String
+  fullName  String
+  phone     String?
+  notes     String?  @db.Text
+  createdAt DateTime @default(now())
+
+  clinic        Clinic                  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  ledgerEntries AccountingLedgerEntry[]
+
+  @@index([clinicId])
+}
+
+model AccountingDescriptionItem {
+  id        String   @id @default(uuid())
+  clinicId  String
+  scope     String
+  title     String
+  createdAt DateTime @default(now())
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId, scope])
+}
+
+model AccountingLedgerEntry {
+  id              String              @id @default(uuid())
+  clinicId        String
+  entryType       AccountingEntryType
+  beneficiaryId   String?
+  serviceId       String?
+  therapistId     String?
+  clientId        String?
+  createdById     String?
+  paymentMethod   String?
+  descriptionText String?
+  amount          Int
+  notes           String?             @db.Text
+  entryDate       DateTime            @default(now())
+  createdAt       DateTime            @default(now())
+
+  clinic        Clinic                 @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  beneficiary   AccountingBeneficiary? @relation(fields: [beneficiaryId], references: [id], onDelete: SetNull)
+  service       Service?               @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  therapist     ClinicUser?            @relation(fields: [therapistId], references: [id], onDelete: SetNull)
+  client        Client?                @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, entryType, entryDate])
+}
+
+// ==========================================
+// 12. سیستم اطلاع‌رسانی، پیامک و تماس صوتی کاوه‌نگار
+// ==========================================
+model AdminSmsSetting {
+  id                     String   @id @default(uuid())
+  defaultSourceType      Int      @default(0)
+  defaultFallBackMethod  Int      @default(0)
+  clinicSmsUnitPriceRial Int      @default(2500)
+  clinicVoicePriceRial   Int      @default(3500)
+  webhookSecret          String?
+  updatedAt              DateTime @default(now()) @updatedAt
+}
+
+model SmsMessageCategory {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  title       String
+  description String?  @db.Text
+  buttons     Json     @default("[]")
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+}
+
+model PlatformSmsTemplate {
+  id                  String                    @id @default(uuid())
+  key                 String                    @unique
+  title               String
+  templateName        String
+  kavenegarTemplateId String?
+  clinicIdPrefix      String?
+  eventCategory       String                    @default("APPOINTMENT")
+  sourceType          Int                       @default(0)
+  sendMethod          Int                       @default(1)
+  fallBackMethod      Int                       @default(0)
+  switchTTL           Int?
+  sourceUrl           String?
+  sourceName          String?
+  primaryLineNumber   String?
+  secondaryLineNumber String?
+  approvalStatus      SmsTemplateApprovalStatus @default(PendingReview)
+  patternText         String                    @db.Text
+  textMessage         String?                   @db.Text
+  voiceMessage        String?                   @db.Text
+  tokenMapping        Json                      @default("{}")
+  isActive            Boolean                   @default(true)
+  sortOrder           Int                       @default(0)
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @default(now()) @updatedAt
+}
+
+model SmsPackage {
+  id             String   @id @default(uuid())
+  title          String
+  description    String?  @db.Text
+  smsCount       Int      @default(0)
+  voiceCallCount Int      @default(0)
+  priceRial      Int
+  isActive       Boolean  @default(true)
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  orders ClinicSmsPackageOrder[]
+}
+
+model ClinicSmsPackageOrder {
+  id             String   @id @default(uuid())
+  clinicId       String
+  packageId      String
+  smsCount       Int      @default(0)
+  voiceCallCount Int      @default(0)
+  salePriceRial  Int
+  status         String   @default("COMPLETED")
+  createdAt      DateTime @default(now())
+
+  clinic  Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  package SmsPackage @relation(fields: [packageId], references: [id], onDelete: Restrict)
+
+  @@index([clinicId, createdAt])
+  @@index([packageId])
+}
+
+model SmsWebhookEndpoint {
+  id        String   @id @default(uuid())
+  title     String
+  eventType String   @default("INBOUND_SMS")
+  url       String
+  isActive  Boolean  @default(true)
+  notes     String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+model ClinicSmsSetting {
+  id       String @id @default(uuid())
+  clinicId String @unique
+
+  appointmentBooked   Boolean @default(true)
+  appointmentReminder Boolean @default(true)
+  appointmentCanceled Boolean @default(true)
+  appointmentEdited   Boolean @default(true)
+  serviceRegistered   Boolean @default(true)
+  paymentReceived     Boolean @default(true)
+  surveySent          Boolean @default(false)
+  birthdayGreeting    Boolean @default(false)
+  fileRegistered      Boolean @default(true)
+  discountCodeCreated Boolean @default(false)
+  walletIncreased     Boolean @default(true)
+  walletDecreased     Boolean @default(true)
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+}
+
+model CareSmsTemplate {
+  id           String  @id @default(uuid())
+  clinicId     String
+  serviceId    String?
+  subServiceId String?
+
+  title       String
+  triggerType String
+  offsetHours Int
+  messageBody String  @db.Text
+  isActive    Boolean @default(true)
+
+  clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  service    Service?    @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  subService SubService? @relation(fields: [subServiceId], references: [id], onDelete: SetNull)
+}
+
+model BulkSmsCampaign {
+  id            String    @id @default(uuid())
+  clinicId      String
+  title         String
+  messageBody   String    @db.Text
+  scheduledFor  DateTime?
+  targetFilters Json?
+
+  status    String
+  createdAt DateTime @default(now())
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+}
+
+model SmsLog {
+  id               String  @id @default(uuid())
+  clinicId         String
+  clientId         String?
+  kavenegarMessageId String?
+
+  mobileNumber String
+  title        String?
+  messageBody  String  @db.Text
+  partsCount   Int     @default(1)
+
+  type   String
+  status String
+  sentAt DateTime @default(now())
+
+  clinic Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@index([kavenegarMessageId])
 }
 </file>
 
