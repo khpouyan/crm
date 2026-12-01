@@ -441,6 +441,131 @@ function NavSingleList({
   )
 }
 
+function NavCollapsibleGroupRow({
+  group,
+  pathname,
+  isMobile,
+  setOpenMobile,
+}: {
+  group: NavGroupItem & { items: NavSubItem[] }
+  pathname: string
+  isMobile: boolean
+  setOpenMobile: (open: boolean) => void
+}) {
+  const isGroupActive = React.useMemo(
+    () =>
+      group.items.some((sub) => {
+        if (sub.href) {
+          const clean = sub.href.split("?")[0]
+          return pathname === clean || pathname.startsWith(`${clean}/`)
+        }
+        return sub.items?.some((leaf) => {
+          const clean = leaf.href.split("?")[0]
+          return pathname === clean || pathname.startsWith(`${clean}/`)
+        })
+      }),
+    [group.items, pathname]
+  )
+
+  const [isOpen, setIsOpen] = React.useState<boolean>(
+    () => isGroupActive || group.title === "پیامک‌ها"
+  )
+
+  React.useEffect(() => {
+    if (isGroupActive) {
+      setIsOpen(true)
+    }
+  }, [isGroupActive])
+
+  return (
+    <Collapsible
+      open={isOpen}
+      onOpenChange={setIsOpen}
+      className="group/collapsible"
+    >
+      <SidebarMenuItem>
+        <CollapsibleTrigger
+          render={
+            <SidebarMenuButton
+              tooltip={group.title}
+              isActive={isGroupActive}
+              className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
+            />
+          }
+        >
+          <group.icon className="size-4" />
+          <span>{group.title}</span>
+          <ChevronRight className="ms-auto transition-transform duration-200 group-data-[open]/collapsible:rotate-90 rtl:-scale-x-100 rtl:group-data-[open]/collapsible:-rotate-90" />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <SidebarMenuSub>
+            {group.items.map((sub) => {
+              if (sub.items && sub.items.length > 0) {
+                return (
+                  <SidebarMenuSubItem key={sub.title}>
+                    <div className="py-1 text-[11px] font-semibold text-muted-foreground">
+                      {sub.title}
+                    </div>
+                    <div className="space-y-0.5 ps-2">
+                      {sub.items.map((leaf) => {
+                        const cleanLeaf = leaf.href.split("?")[0]
+                        const isLeafActive =
+                          pathname === cleanLeaf ||
+                          pathname.startsWith(`${cleanLeaf}/`)
+                        return (
+                          <SidebarMenuSubButton
+                            key={leaf.title}
+                            isActive={isLeafActive}
+                            className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
+                            render={
+                              <Link
+                                href={leaf.href}
+                                onClick={() => {
+                                  if (isMobile) setOpenMobile(false)
+                                }}
+                              >
+                                {leaf.title}
+                              </Link>
+                            }
+                          />
+                        )
+                      })}
+                    </div>
+                  </SidebarMenuSubItem>
+                )
+              }
+
+              const cleanHref = (sub.href || "#").split("?")[0]
+              const isSubActive =
+                pathname === cleanHref ||
+                pathname.startsWith(`${cleanHref}/`)
+
+              return (
+                <SidebarMenuSubItem key={sub.title}>
+                  <SidebarMenuSubButton
+                    isActive={isSubActive}
+                    className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
+                    render={
+                      <Link
+                        href={sub.href || "#"}
+                        onClick={() => {
+                          if (isMobile) setOpenMobile(false)
+                        }}
+                      >
+                        {sub.title}
+                      </Link>
+                    }
+                  />
+                </SidebarMenuSubItem>
+              )
+            })}
+          </SidebarMenuSub>
+        </CollapsibleContent>
+      </SidebarMenuItem>
+    </Collapsible>
+  )
+}
+
 function NavCollapsibleGroups({
   groups,
   user,
@@ -495,106 +620,15 @@ function NavCollapsibleGroups({
   return (
     <SidebarGroup>
       <SidebarMenu>
-        {visibleGroups.map((group) => {
-          const isGroupActive = group.items.some((sub) => {
-            if (sub.href) {
-              const clean = sub.href.split("?")[0]
-              return pathname === clean || pathname.startsWith(`${clean}/`)
-            }
-            return sub.items?.some((leaf) => {
-              const clean = leaf.href.split("?")[0]
-              return pathname === clean || pathname.startsWith(`${clean}/`)
-            })
-          })
-
-          return (
-            <Collapsible
-              key={group.title}
-              defaultOpen={isGroupActive || group.title === "پیامک‌ها"}
-              className="group/collapsible"
-            >
-              <SidebarMenuItem>
-                <CollapsibleTrigger
-                  render={
-                    <SidebarMenuButton
-                      tooltip={group.title}
-                      isActive={isGroupActive}
-                      className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
-                    />
-                  }
-                >
-                  <group.icon className="size-4" />
-                  <span>{group.title}</span>
-                  <ChevronRight className="ms-auto transition-transform duration-200 group-data-[open]/collapsible:rotate-90 rtl:-scale-x-100 rtl:group-data-[open]/collapsible:-rotate-90" />
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <SidebarMenuSub>
-                    {group.items.map((sub) => {
-                      if (sub.items && sub.items.length > 0) {
-                        return (
-                          <SidebarMenuSubItem key={sub.title}>
-                            <div className="py-1 text-[11px] font-semibold text-muted-foreground">
-                              {sub.title}
-                            </div>
-                            <div className="space-y-0.5 ps-2">
-                              {sub.items.map((leaf) => {
-                                const cleanLeaf = leaf.href.split("?")[0]
-                                const isLeafActive =
-                                  pathname === cleanLeaf ||
-                                  pathname.startsWith(`${cleanLeaf}/`)
-                                return (
-                                  <SidebarMenuSubButton
-                                    key={leaf.title}
-                                    isActive={isLeafActive}
-                                    className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
-                                    render={
-                                      <Link
-                                        href={leaf.href}
-                                        onClick={() => {
-                                          if (isMobile) setOpenMobile(false)
-                                        }}
-                                      >
-                                        {leaf.title}
-                                      </Link>
-                                    }
-                                  />
-                                )
-                              })}
-                            </div>
-                          </SidebarMenuSubItem>
-                        )
-                      }
-
-                      const cleanHref = (sub.href || "#").split("?")[0]
-                      const isSubActive =
-                        pathname === cleanHref ||
-                        pathname.startsWith(`${cleanHref}/`)
-
-                      return (
-                        <SidebarMenuSubItem key={sub.title}>
-                          <SidebarMenuSubButton
-                            isActive={isSubActive}
-                            className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
-                            render={
-                              <Link
-                                href={sub.href || "#"}
-                                onClick={() => {
-                                  if (isMobile) setOpenMobile(false)
-                                }}
-                              >
-                                {sub.title}
-                              </Link>
-                            }
-                          />
-                        </SidebarMenuSubItem>
-                      )
-                    })}
-                  </SidebarMenuSub>
-                </CollapsibleContent>
-              </SidebarMenuItem>
-            </Collapsible>
-          )
-        })}
+        {visibleGroups.map((group) => (
+          <NavCollapsibleGroupRow
+            key={group.title}
+            group={group}
+            pathname={pathname}
+            isMobile={isMobile}
+            setOpenMobile={setOpenMobile}
+          />
+        ))}
       </SidebarMenu>
     </SidebarGroup>
   )
