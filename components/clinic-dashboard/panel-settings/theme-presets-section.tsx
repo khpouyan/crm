@@ -64,7 +64,7 @@ export function applyShadcnThemePreset(presetId: string) {
     SHADCN_THEME_PRESETS.find((p) => p.id === presetId) ||
     SHADCN_THEME_PRESETS[0];
   const root = document.documentElement;
-  root.dataset.shadcnPreset = preset.id;
+  root.setAttribute("data-shadcn-preset", preset.id);
   root.style.setProperty("--primary", preset.primaryHex);
   root.style.setProperty("--ring", preset.ringHex);
 }
@@ -86,6 +86,7 @@ export function ThemePresetsSection({
       window.localStorage.getItem(PRESET_STORAGE_PREFIX) ||
       "zinc-neutral";
     setSelectedPreset(saved);
+    window.localStorage.setItem(key, saved);
     applyShadcnThemePreset(saved);
   }, [userId]);
 
@@ -103,6 +104,10 @@ export function ThemePresetsSection({
 
   function handleModeSelect(mode: "light" | "dark" | "system") {
     setTheme(mode);
+    const key = getUserPresetStorageKey(userId);
+    const currentPreset =
+      window.localStorage.getItem(key) || selectedPreset || "zinc-neutral";
+    applyShadcnThemePreset(currentPreset);
     const label =
       mode === "light" ? "روشن" : mode === "dark" ? "تیره" : "سیستمی";
     toastManager.add({
