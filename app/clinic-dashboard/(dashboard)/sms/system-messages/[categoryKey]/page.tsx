@@ -3,9 +3,9 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { SystemCategoryDetailClient } from "@/components/clinic-dashboard/sms/SystemCategoryDetailClient";
-import {
-  DEFAULT_CLINIC_SYSTEM_CATEGORIES,
-  type ClinicSystemMessageItem,
+import type {
+  ClinicSystemCategoryCardData,
+  ClinicSystemMessageItem,
 } from "@/components/clinic-dashboard/sms/clinic-sms-utils";
 import type { CategoryVariableButton } from "@/components/admin-dashboard/sms/types";
 
@@ -39,33 +39,32 @@ export default async function ClinicSystemCategoryDetailPage({
       where: { key: categoryKey },
     }),
     prisma.platformSmsTemplate.findMany({
-      where: { eventCategory: categoryKey },
+      where: {
+        eventCategory: categoryKey,
+        OR: [{ clinicIdPrefix: null }, { clinicIdPrefix: ctx.clinicId }],
+      },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
     }),
   ]);
 
-  const fallbackCat = DEFAULT_CLINIC_SYSTEM_CATEGORIES.find(
-    (c) => c.key === categoryKey
-  );
-
-  const category = dbCategory
+  const category: ClinicSystemCategoryCardData = dbCategory
     ? {
         key: dbCategory.key,
         title: dbCategory.title,
         description: dbCategory.description,
         isEnabled: dbCategory.isActive,
-        messagesCount: dbTemplates.length + 1,
+        messagesCount: dbTemplates.length,
         buttons: Array.isArray(dbCategory.buttons)
           ? (dbCategory.buttons as unknown as CategoryVariableButton[])
           : [],
       }
-    : fallbackCat || {
+    : {
         key: categoryKey,
         title: categoryKey,
         description: null,
         isEnabled: true,
-        messagesCount: dbTemplates.length + 1,
-        buttons: DEFAULT_CLINIC_SYSTEM_CATEGORIES[0].buttons,
+        messagesCount: dbTemplates.length,
+        buttons: [],
       };
 
   const clinicInfo = {
@@ -77,37 +76,23 @@ export default async function ClinicSystemCategoryDetailPage({
     address: clinicData?.address,
   };
 
-  const defaultAdminItem: ClinicSystemMessageItem = {
-    id: `admin-def-${category.key}`,
-    categoryKey: category.key,
-    title: category.title,
-    templateName: `default-${category.key.toLowerCase()}`,
-    patternText: `%token عزیز، ${category.title} شما در ${clinicInfo.name} ثبت شد.`,
-    sendMethod: 1,
-    isDefaultAdmin: true,
-    isActive: true,
-    approvalStatus: "Approved",
-  };
-
-  const clinicAndAdminTemplates: ClinicSystemMessageItem[] = dbTemplates.map(
-    (t) => ({
-      id: t.id,
-      categoryKey: t.eventCategory,
-      title: t.title,
-      templateName: t.templateName,
-      patternText: t.patternText,
-      sendMethod: t.sendMethod === 2 ? 2 : 1,
-      isDefaultAdmin: !t.clinicIdPrefix,
-      isActive: t.isActive,
-      approvalStatus: t.approvalStatus,
-    })
-  );
+  const messages: ClinicSystemMessageItem[] = dbTemplates.map((t) => ({
+    id: t.id,
+    categoryKey: t.eventCategory,
+    title: t.title,
+    templateName: t.templateName,
+    patternText: t.patternText,
+    sendMethod: t.sendMethod === 2 ? 2 : 1,
+    isDefaultAdmin: !t.clinicIdPrefix,
+    isActive: t.isActive,
+    approvalStatus: t.approvalStatus,
+  }));
 
   return (
     <SystemCategoryDetailClient
       clinic={clinicInfo}
       category={category}
-      messages={[defaultAdminItem, ...clinicAndAdminTemplates]}
+      messages={messages}
     />
   );
 }

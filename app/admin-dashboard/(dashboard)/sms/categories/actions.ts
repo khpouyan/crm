@@ -81,6 +81,7 @@ export async function upsertSmsCategoryAction(input: {
               ? btn.tokenSlot
               : "token",
             isNumeric: Boolean(btn.isNumeric),
+            isStaticText: Boolean(btn.isStaticText),
             sampleValue: String(btn.sampleValue || "").trim(),
           }))
           .filter((btn) => btn.label.length > 0 && btn.variableKey.length > 0)
@@ -113,6 +114,8 @@ export async function upsertSmsCategoryAction(input: {
     revalidatePath("/admin-dashboard/sms/categories");
     revalidatePath(`/admin-dashboard/sms/categories/${cleanKey}`);
     revalidatePath("/admin-dashboard/sms/templates");
+    revalidatePath("/clinic-dashboard/sms/system-messages");
+    revalidatePath(`/clinic-dashboard/sms/system-messages/${cleanKey}`);
     return { success: true };
   } catch (err: unknown) {
     return {
@@ -135,6 +138,7 @@ export async function deleteSmsCategoryAction(id: string) {
 
     revalidatePath("/admin-dashboard/sms/categories");
     revalidatePath("/admin-dashboard/sms/templates");
+    revalidatePath("/clinic-dashboard/sms/system-messages");
     return { success: true };
   } catch (err: unknown) {
     return {
@@ -206,6 +210,8 @@ export async function assignTemplateToCategoryAction(input: {
     revalidatePath("/admin-dashboard/sms/categories");
     revalidatePath(`/admin-dashboard/sms/categories/${cleanCategoryKey}`);
     revalidatePath("/admin-dashboard/sms/templates");
+    revalidatePath("/clinic-dashboard/sms/system-messages");
+    revalidatePath(`/clinic-dashboard/sms/system-messages/${cleanCategoryKey}`);
     return { success: true };
   } catch (err: unknown) {
     return {
@@ -251,8 +257,10 @@ export async function unassignTemplateFromCategoryAction(input: {
     revalidatePath("/admin-dashboard/sms/categories");
     if (input.categoryKey) {
       revalidatePath(`/admin-dashboard/sms/categories/${input.categoryKey}`);
+      revalidatePath(`/clinic-dashboard/sms/system-messages/${input.categoryKey}`);
     }
     revalidatePath("/admin-dashboard/sms/templates");
+    revalidatePath("/clinic-dashboard/sms/system-messages");
     return { success: true };
   } catch (err: unknown) {
     return {

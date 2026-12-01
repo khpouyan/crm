@@ -1,13 +1,12 @@
 // app/admin-dashboard/(dashboard)/sms/categories/page.tsx
 import { prisma } from "@/lib/prisma";
 import { SmsCategoryManager } from "@/components/admin-dashboard/sms/SmsCategoryManager";
-import {
-  DEFAULT_SMS_CATEGORIES,
-  type AdminSmsTemplateItem,
-  type CategoryVariableButton,
-  type KavenegarTokenSlot,
-  type SmsApprovalStatus,
-  type SmsMessageCategoryItem,
+import type {
+  AdminSmsTemplateItem,
+  CategoryVariableButton,
+  KavenegarTokenSlot,
+  SmsApprovalStatus,
+  SmsMessageCategoryItem,
 } from "@/components/admin-dashboard/sms/types";
 
 export const dynamic = "force-dynamic";
@@ -22,20 +21,17 @@ export default async function AdminSmsCategoriesPage() {
     }),
   ]);
 
-  const categories: SmsMessageCategoryItem[] =
-    dbCategories.length > 0
-      ? dbCategories.map((c) => ({
-          id: c.id,
-          key: c.key,
-          title: c.title,
-          description: c.description,
-          buttons: Array.isArray(c.buttons)
-            ? (c.buttons as unknown as CategoryVariableButton[])
-            : [],
-          isActive: c.isActive,
-          sortOrder: c.sortOrder,
-        }))
-      : DEFAULT_SMS_CATEGORIES;
+  const categories: SmsMessageCategoryItem[] = dbCategories.map((c) => ({
+    id: c.id,
+    key: c.key,
+    title: c.title,
+    description: c.description,
+    buttons: Array.isArray(c.buttons)
+      ? (c.buttons as unknown as CategoryVariableButton[])
+      : [],
+    isActive: c.isActive,
+    sortOrder: c.sortOrder,
+  }));
 
   const templates: AdminSmsTemplateItem[] = dbTemplates.map((t) => ({
     id: t.id,

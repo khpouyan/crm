@@ -4,13 +4,12 @@ import { ArrowRight } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { Button } from "@/components/ui/button";
 import { TemplateManagerClient } from "@/components/admin-dashboard/sms/TemplateManagerClient";
-import {
-  DEFAULT_SMS_CATEGORIES,
-  type AdminSmsTemplateItem,
-  type CategoryVariableButton,
-  type KavenegarTokenSlot,
-  type SmsApprovalStatus,
-  type SmsMessageCategoryItem,
+import type {
+  AdminSmsTemplateItem,
+  CategoryVariableButton,
+  KavenegarTokenSlot,
+  SmsApprovalStatus,
+  SmsMessageCategoryItem,
 } from "@/components/admin-dashboard/sms/types";
 
 export const dynamic = "force-dynamic";
@@ -39,20 +38,17 @@ export default async function CategoryTemplatesPage({
     }),
   ]);
 
-  const categories: SmsMessageCategoryItem[] =
-    dbCategories.length > 0
-      ? dbCategories.map((c) => ({
-          id: c.id,
-          key: c.key,
-          title: c.title,
-          description: c.description,
-          buttons: Array.isArray(c.buttons)
-            ? (c.buttons as unknown as CategoryVariableButton[])
-            : [],
-          isActive: c.isActive,
-          sortOrder: c.sortOrder,
-        }))
-      : DEFAULT_SMS_CATEGORIES;
+  const categories: SmsMessageCategoryItem[] = dbCategories.map((c) => ({
+    id: c.id,
+    key: c.key,
+    title: c.title,
+    description: c.description,
+    buttons: Array.isArray(c.buttons)
+      ? (c.buttons as unknown as CategoryVariableButton[])
+      : [],
+    isActive: c.isActive,
+    sortOrder: c.sortOrder,
+  }));
 
   const currentCategory =
     categories.find(

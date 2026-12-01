@@ -1,1086 +1,122 @@
-<file path="components/clinic-dashboard/ClinicSidebar.tsx"><![CDATA[
-"use client"
-
-import * as React from "react"
-import Link from "next/link"
-import { usePathname } from "next/navigation"
-import {
-  ChartColumn,
-  ChevronRight,
-  ChevronsUpDown,
-  CreditCard,
-  FolderArchive,
-  Mail,
-  MessageCircleCheck,
-  Package,
-  Settings2,
-  Toolbox,
-  User,
-  Users,
-  Wallet,
-} from "lucide-react"
-
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
-  SidebarRail,
-  useSidebar,
-} from "@/components/ui/sidebar"
-import { LogoutButton } from "@/components/clinic-dashboard/logout-button"
-import { PermissionKey } from "@/lib/permissions"
-
-export interface SidebarUserProp {
-  name: string
-  phone: string
-  avatar?: string
-  jobTitle: string
-  isOwner: boolean
-  permissions: string[]
-}
-
-export interface SidebarClinicProp {
-  name: string
-  planName?: string
-  daysRemaining?: number
-  enabledModules?: string[]
-}
-
-interface NavSingleItem {
-  name: string
-  icon: React.ElementType
-  href: string
-  requiredAnyPermissions?: PermissionKey[]
-  requiredModule?: string
-}
-
-interface NavLeafItem {
-  title: string
-  href: string
-  requiredAnyPermissions?: PermissionKey[]
-  requiredModule?: string
-}
-
-interface NavSubItem {
-  title: string
-  href?: string
-  requiredAnyPermissions?: PermissionKey[]
-  requiredModule?: string
-  items?: NavLeafItem[]
-}
-
-interface NavGroupItem {
-  title: string
-  icon: React.ElementType
-  requiredAnyPermissions?: PermissionKey[]
-  requiredModule?: string
-  items: NavSubItem[]
-}
-
-const SINGLE_TOP_ITEMS: NavSingleItem[] = [
-  {
-    name: "داشبورد",
-    icon: ChartColumn,
-    href: "/clinic-dashboard",
-  },
-  {
-    name: "پرونده و مراجعین",
-    icon: FolderArchive,
-    href: "/clinic-dashboard/clients",
-    requiredAnyPermissions: [
-      "patients.view",
-      "patients.create",
-      "patients.edit",
-      "patients.visit_report",
-    ],
-  },
-]
-
-const COLLAPSIBLE_GROUPS: NavGroupItem[] = [
-  {
-    title: "تقویم نوبت دهی",
-    icon: MessageCircleCheck,
-    requiredAnyPermissions: [
-      "appointments.view",
-      "appointments.create",
-      "appointments.edit",
-    ],
-    items: [
-      {
-        title: "روزانه",
-        href: "/clinic-dashboard/calendar",
-        requiredAnyPermissions: ["appointments.view"],
-      },
-      {
-        title: "ماهانه",
-        href: "/clinic-dashboard/calendar?view=month",
-        requiredAnyPermissions: ["appointments.view"],
-      },
-      {
-        title: "جدولی",
-        href: "/clinic-dashboard/calendar?view=table",
-        requiredAnyPermissions: ["appointments.view"],
-      },
-      {
-        title: "افزودن نوبت جدید",
-        href: "/clinic-dashboard/calendar?action=new",
-        requiredAnyPermissions: ["appointments.create"],
-      },
-      {
-        title: "نوبت های در انتظار تایید",
-        href: "/clinic-dashboard/calendar?status=pending",
-        requiredAnyPermissions: ["appointments.view", "appointments.edit"],
-      },
-      {
-        title: "گزارش",
-        href: "/clinic-dashboard/calendar/reports",
-        requiredAnyPermissions: [
-          "patients.visit_report",
-          "finance.visit_report",
-        ],
-      },
-    ],
-  },
-  {
-    title: "صندوق و حسابداری",
-    icon: Wallet,
-    requiredAnyPermissions: [
-      "finance.accounting",
-      "finance.visit_report",
-      "patients.visit_report",
-    ],
-    items: [
-      {
-        title: "خدمات",
-        href: "/clinic-dashboard/accounting/services",
-        requiredAnyPermissions: ["finance.accounting", "finance.visit_report"],
-      },
-      {
-        title: "دریافتی",
-        href: "/clinic-dashboard/accounting/receivables",
-        requiredAnyPermissions: ["finance.accounting"],
-      },
-      {
-        title: "مطالبات",
-        href: "/clinic-dashboard/accounting/claims",
-        requiredAnyPermissions: ["finance.accounting"],
-      },
-      {
-        title: "کیف پول",
-        href: "/clinic-dashboard/accounting/wallet",
-        requiredAnyPermissions: ["finance.accounting"],
-      },
-      {
-        title: "پرداختی‌ها",
-        href: "/clinic-dashboard/accounting/payouts",
-        requiredAnyPermissions: ["finance.accounting"],
-      },
-      {
-        title: "بدهی‌ها",
-        href: "/clinic-dashboard/accounting/debts",
-        requiredAnyPermissions: ["finance.accounting"],
-      },
-      {
-        title: "محاسبه کمیسیون",
-        href: "/clinic-dashboard/accounting/commission",
-        requiredAnyPermissions: ["finance.accounting"],
-        requiredModule: "commission",
-      },
-      {
-        title: "تنظیمات حسابداری",
-        href: "/clinic-dashboard/accounting/settings",
-        requiredAnyPermissions: ["finance.accounting", "management.settings"],
-      },
-    ],
-  },
-  {
-    title: "انبار کالا",
-    icon: Package,
-    requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
-    items: [
-      {
-        title: "تعریف کالا و مصرفی",
-        href: "/clinic-dashboard/inventory/products",
-        requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
-      },
-      {
-        title: "ورود کالا به انبار",
-        href: "/clinic-dashboard/inventory/stock-in",
-        requiredAnyPermissions: ["finance.inventory"],
-      },
-      {
-        title: "خروج کالا از انبار",
-        href: "/clinic-dashboard/inventory/stock-out",
-        requiredAnyPermissions: ["finance.inventory"],
-      },
-      {
-        title: "کالاهای تمام‌شده و رو به اتمام",
-        href: "/clinic-dashboard/inventory/low-stock",
-        requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
-      },
-      {
-        title: "کالاهای وارد شده با تامین کننده ها",
-        href: "/clinic-dashboard/inventory/suppliers",
-        requiredAnyPermissions: ["finance.inventory"],
-      },
-      {
-        title: "کالاهای کسر شده با خدمات",
-        href: "/clinic-dashboard/inventory/service-usage",
-        requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
-      },
-      {
-        title: "گزارش فروش و مصرف کالاها",
-        href: "/clinic-dashboard/inventory/sales-report",
-        requiredAnyPermissions: ["finance.inventory", "finance.accounting"],
-      },
-    ],
-  },
-  {
-    title: "پیامک‌ها",
-    icon: Mail,
-    items: [
-      {
-        title: "پیام‌های سیستمی",
-        href: "/clinic-dashboard/sms/system-messages",
-      },
-      {
-        title: "پیام‌های مراقبتی",
-        href: "/clinic-dashboard/sms/care-messages",
-      },
-      {
-        title: "پیام‌های انبوه",
-        href: "/clinic-dashboard/sms/bulk-messages",
-      },
-      {
-        title: "گزارشات",
-        href: "/clinic-dashboard/sms/reports",
-      },
-    ],
-  },
-  {
-    title: "تنظیمات",
-    icon: Settings2,
-    requiredAnyPermissions: [
-      "management.settings",
-      "finance.accounting",
-      "appointments.settings",
-      "appointments.self_schedule",
-    ],
-    items: [
-      {
-        title: "تنظیمات پنل",
-        href: "/clinic-dashboard/settings/panel",
-        requiredAnyPermissions: ["management.settings"],
-      },
-      {
-        title: "مشخصات و اطلاعات مرکز",
-        href: "/clinic-dashboard/settings/clinic-profile",
-        requiredAnyPermissions: ["management.settings"],
-      },
-      {
-        title: "تنظیمات مالی و اعتباری",
-        href: "/clinic-dashboard/settings/financial",
-        requiredAnyPermissions: ["management.settings", "finance.accounting"],
-      },
-      {
-        title: "تنظیمات نوبت دهی",
-        items: [
-          {
-            title: "ساعت کاری",
-            href: "/clinic-dashboard/settings/appointments/working-hours",
-            requiredAnyPermissions: ["appointments.settings"],
-          },
-          {
-            title: "مکان‌ها",
-            href: "/clinic-dashboard/settings/appointments/spaces",
-            requiredAnyPermissions: ["appointments.settings", "management.settings"],
-          },
-          {
-            title: "زمان‌بندی پرسنل",
-            href: "/clinic-dashboard/settings/appointments/staff-schedule",
-            requiredAnyPermissions: [
-              "appointments.settings",
-              "management.settings",
-              "appointments.self_schedule",
-            ],
-          },
-        ],
-      },
-    ],
-  },
-]
-
-const SECONDARY_ITEMS: NavSingleItem[] = [
-  {
-    name: "پرسنل",
-    icon: Users,
-    href: "/clinic-dashboard/staffs",
-    requiredAnyPermissions: ["management.settings"],
-  },
-  {
-    name: "ابزارها",
-    icon: Toolbox,
-    href: "/clinic-dashboard/tools",
-    requiredAnyPermissions: ["tools.inventory_view"],
-  },
-]
-
-function hasAccessToItem(
-  user: SidebarUserProp,
-  enabledModules: string[] | undefined,
-  requiredAnyPermissions?: PermissionKey[],
-  requiredModule?: string
-): boolean {
-  if (requiredModule && Array.isArray(enabledModules)) {
-    if (!enabledModules.includes(requiredModule)) {
-      return false;
-    }
-  }
-
-  if (user.isOwner) {
-    return true;
-  }
-
-  if (!requiredAnyPermissions || requiredAnyPermissions.length === 0) {
-    return true;
-  }
-
-  return requiredAnyPermissions.some((perm) => user.permissions.includes(perm));
-}
-
-function ClinicBrandHeader({ clinic }: { clinic: SidebarClinicProp }) {
-  return (
-    <SidebarMenu>
-      <SidebarMenuItem className="flex items-center gap-2.5 p-1.5">
-        <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-          <User className="size-4" />
-        </div>
-        <div className="grid flex-1 text-start text-sm leading-tight">
-          <span className="truncate font-semibold">{clinic.name}</span>
-          <span className="truncate text-xs text-muted-foreground">
-            {clinic.planName || "پنل کلینیک"}
-          </span>
-        </div>
-      </SidebarMenuItem>
-    </SidebarMenu>
-  )
-}
-
-function NavSingleList({
-  items,
-  user,
-  enabledModules,
-}: {
-  items: NavSingleItem[]
-  user: SidebarUserProp
-  enabledModules?: string[]
-}) {
-  const pathname = usePathname()
-  const { isMobile, setOpenMobile } = useSidebar()
-
-  const visibleItems = items.filter((item) =>
-    hasAccessToItem(
-      user,
-      enabledModules,
-      item.requiredAnyPermissions,
-      item.requiredModule
-    )
-  )
-
-  return (
-    <SidebarMenu>
-      {visibleItems.map((item) => {
-        const isActive =
-          item.href === "/clinic-dashboard"
-            ? pathname === item.href
-            : pathname === item.href || pathname.startsWith(`${item.href}/`)
-
-        return (
-          <SidebarMenuItem className="px-3" key={item.name}>
-            <SidebarMenuButton
-              tooltip={item.name}
-              isActive={isActive}
-              className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
-              render={
-                <Link
-                  href={item.href}
-                  onClick={() => {
-                    if (isMobile) setOpenMobile(false)
-                  }}
-                />
-              }
-            >
-              <item.icon className="size-4" />
-              <span className="font-medium">{item.name}</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        )
-      })}
-    </SidebarMenu>
-  )
-}
-
-function NavCollapsibleGroups({
-  groups,
-  user,
-  enabledModules,
-}: {
-  groups: NavGroupItem[]
-  user: SidebarUserProp
-  enabledModules?: string[]
-}) {
-  const pathname = usePathname()
-  const { isMobile, setOpenMobile } = useSidebar()
-
-  const visibleGroups = groups
-    .filter((group) =>
-      hasAccessToItem(
-        user,
-        enabledModules,
-        group.requiredAnyPermissions,
-        group.requiredModule
-      )
-    )
-    .map((group) => {
-      const filteredItems = group.items
-        .filter((sub) =>
-          hasAccessToItem(
-            user,
-            enabledModules,
-            sub.requiredAnyPermissions,
-            sub.requiredModule
-          )
-        )
-        .map((sub) => {
-          if (sub.items) {
-            const filteredLeafs = sub.items.filter((leaf) =>
-              hasAccessToItem(
-                user,
-                enabledModules,
-                leaf.requiredAnyPermissions,
-                leaf.requiredModule
-              )
-            )
-            return { ...sub, items: filteredLeafs }
-          }
-          return sub
-        })
-        .filter((sub) => (sub.items ? sub.items.length > 0 : Boolean(sub.href)))
-
-      return { ...group, items: filteredItems }
-    })
-    .filter((group) => group.items.length > 0)
-
-  return (
-    <SidebarGroup>
-      <SidebarMenu>
-        {visibleGroups.map((group) => {
-          const isGroupActive = group.items.some((sub) => {
-            if (sub.href) {
-              const clean = sub.href.split("?")[0]
-              return pathname === clean || pathname.startsWith(`${clean}/`)
-            }
-            return sub.items?.some((leaf) => {
-              const clean = leaf.href.split("?")[0]
-              return pathname === clean || pathname.startsWith(`${clean}/`)
-            })
-          })
-
-          return (
-            <Collapsible
-              key={group.title}
-              defaultOpen={isGroupActive || group.title === "پیامک‌ها"}
-              className="group/collapsible"
-            >
-              <SidebarMenuItem>
-                <CollapsibleTrigger
-                  render={
-                    <SidebarMenuButton
-                      tooltip={group.title}
-                      isActive={isGroupActive}
-                      className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
-                    />
-                  }
-                >
-                  <group.icon className="size-4" />
-                  <span>{group.title}</span>
-                  <ChevronRight className="ms-auto transition-transform duration-200 group-data-[open]/collapsible:rotate-90 rtl:-scale-x-100 rtl:group-data-[open]/collapsible:-rotate-90" />
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <SidebarMenuSub>
-                    {group.items.map((sub) => {
-                      if (sub.items && sub.items.length > 0) {
-                        return (
-                          <SidebarMenuSubItem key={sub.title}>
-                            <div className="py-1 text-[11px] font-semibold text-muted-foreground">
-                              {sub.title}
-                            </div>
-                            <div className="space-y-0.5 ps-2">
-                              {sub.items.map((leaf) => {
-                                const cleanLeaf = leaf.href.split("?")[0]
-                                const isLeafActive =
-                                  pathname === cleanLeaf ||
-                                  pathname.startsWith(`${cleanLeaf}/`)
-                                return (
-                                  <SidebarMenuSubButton
-                                    key={leaf.title}
-                                    isActive={isLeafActive}
-                                    className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
-                                    render={
-                                      <Link
-                                        href={leaf.href}
-                                        onClick={() => {
-                                          if (isMobile) setOpenMobile(false)
-                                        }}
-                                      >
-                                        {leaf.title}
-                                      </Link>
-                                    }
-                                  />
-                                )
-                              })}
-                            </div>
-                          </SidebarMenuSubItem>
-                        )
-                      }
-
-                      const cleanHref = (sub.href || "#").split("?")[0]
-                      const isSubActive =
-                        pathname === cleanHref ||
-                        pathname.startsWith(`${cleanHref}/`)
-
-                      return (
-                        <SidebarMenuSubItem key={sub.title}>
-                          <SidebarMenuSubButton
-                            isActive={isSubActive}
-                            className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-semibold"
-                            render={
-                              <Link
-                                href={sub.href || "#"}
-                                onClick={() => {
-                                  if (isMobile) setOpenMobile(false)
-                                }}
-                              >
-                                {sub.title}
-                              </Link>
-                            }
-                          />
-                        </SidebarMenuSubItem>
-                      )
-                    })}
-                  </SidebarMenuSub>
-                </CollapsibleContent>
-              </SidebarMenuItem>
-            </Collapsible>
-          )
-        })}
-      </SidebarMenu>
-    </SidebarGroup>
-  )
-}
-
-function NavFooterUser({ user }: { user: SidebarUserProp }) {
-  const { isMobile } = useSidebar()
-
-  return (
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <SidebarMenuButton
-                size="lg"
-                className="data-[popup-open]:bg-sidebar-accent data-[popup-open]:text-sidebar-accent-foreground"
-              />
-            }
-          >
-            <Avatar className="size-8 rounded-lg">
-              {user.avatar ? <AvatarImage src={user.avatar} alt={user.name} /> : null}
-              <AvatarFallback className="rounded-lg">
-                {user.name.slice(0, 2)}
-              </AvatarFallback>
-            </Avatar>
-            <div className="grid flex-1 text-start text-sm leading-tight">
-              <span className="truncate font-semibold">{user.name}</span>
-              <span className="truncate text-xs text-muted-foreground">
-                {user.jobTitle}
-              </span>
-            </div>
-            <ChevronsUpDown className="ms-auto size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            className="min-w-56 rounded-lg"
-            side={isMobile ? "bottom" : "left"}
-            align="end"
-            sideOffset={4}
-          >
-            <DropdownMenuGroup>
-              <DropdownMenuItem render={<Link href="/clinic-dashboard/settings/panel" />}>
-                <CreditCard className="size-4" />
-                وضعیت اشتراک
-              </DropdownMenuItem>
-              <DropdownMenuItem render={<Link href="/clinic-dashboard/settings/clinic-profile" />}>
-                <Settings2 className="size-4" />
-                اطلاعات مرکز
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <LogoutButton />
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </SidebarMenuItem>
-    </SidebarMenu>
-  )
-}
-
-export function ClinicSidebar({
-  clinic,
-  user,
-  ...props
-}: React.ComponentProps<typeof Sidebar> & {
-  clinic: SidebarClinicProp
-  user: SidebarUserProp
-}) {
-  return (
-    <Sidebar side="right" dir="rtl" collapsible="icon" {...props}>
-      <SidebarHeader>
-        <ClinicBrandHeader clinic={clinic} />
-      </SidebarHeader>
-      <SidebarContent className="space-y-2">
-        <NavSingleList
-          items={SINGLE_TOP_ITEMS}
-          user={user}
-          enabledModules={clinic.enabledModules}
-        />
-        <NavCollapsibleGroups
-          groups={COLLAPSIBLE_GROUPS}
-          user={user}
-          enabledModules={clinic.enabledModules}
-        />
-        <NavSingleList
-          items={SECONDARY_ITEMS}
-          user={user}
-          enabledModules={clinic.enabledModules}
-        />
-      </SidebarContent>
-      <SidebarFooter>
-        <NavFooterUser user={user} />
-      </SidebarFooter>
-      <SidebarRail />
-    </Sidebar>
-  )
-}
-]]></file>
-
-<file path="components/clinic-dashboard/sms/clinic-sms-utils.ts"><![CDATA[
-// components/clinic-dashboard/sms/clinic-sms-utils.ts
-import type { KavenegarTokenSlot } from "@/components/admin-dashboard/sms/types";
-
-export interface ClinicProfileInfo {
-  id: string;
-  name: string;
-  phone?: string | null;
-  city?: string | null;
-  province?: string | null;
-  address?: string | null;
-}
-
-export interface ClinicSystemCategoryCardData {
-  key: string;
-  title: string;
-  description?: string | null;
-  isEnabled: boolean;
-  messagesCount: number;
-  buttons: Array<{
-    id: string;
-    label: string;
-    variableKey: string;
-    tokenSlot: KavenegarTokenSlot;
-    isNumeric: boolean;
-    isStaticText?: boolean;
-    sampleValue: string;
-  }>;
-}
-
-export interface ClinicSystemMessageItem {
-  id: string;
-  categoryKey: string;
-  title: string;
-  templateName: string;
-  patternText: string;
-  sendMethod: 1 | 2;
-  isDefaultAdmin: boolean;
-  isActive: boolean;
-  approvalStatus?: string;
-}
-
-export const DEFAULT_CLINIC_SYSTEM_CATEGORIES: ClinicSystemCategoryCardData[] = [
-  {
-    key: "APPOINTMENT_BOOKED",
-    title: "ثبت نوبت",
-    description: "ارسال پیام پس از ثبت نوبت جدید برای مراجع",
-    isEnabled: true,
-    messagesCount: 1,
-    buttons: [
-      { id: "b-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "b-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "b-3", label: "تاریخ نوبت", variableKey: "appointmentDate", tokenSlot: "token3", isNumeric: false, sampleValue: "1405/09/10" },
-      { id: "b-4", label: "زمان نوبت", variableKey: "appointmentTime", tokenSlot: "token10", isNumeric: false, sampleValue: "16:00" },
-      { id: "b-5", label: "شماره تماس", variableKey: "contactPhone", tokenSlot: "token20", isNumeric: true, isStaticText: true, sampleValue: "" },
-    ],
-  },
-  {
-    key: "APPOINTMENT_EDITED",
-    title: "ویرایش نوبت",
-    description: "اطلاع‌رسانی تغییر تاریخ یا ساعت نوبت جدید",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "be-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "be-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "be-3", label: "تاریخ نوبت جدید", variableKey: "newAppointmentDate", tokenSlot: "token3", isNumeric: false, sampleValue: "1405/09/12" },
-      { id: "be-4", label: "ساعت نوبت جدید", variableKey: "newAppointmentTime", tokenSlot: "token10", isNumeric: false, sampleValue: "17:30" },
-    ],
-  },
-  {
-    key: "APPOINTMENT_CANCELED",
-    title: "حذف نوبت",
-    description: "اطلاع‌رسانی لغو یا حذف نوبت مراجع",
-    isEnabled: true,
-    messagesCount: 1,
-    buttons: [
-      { id: "bc-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bc-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bc-3", label: "تاریخ نوبت", variableKey: "appointmentDate", tokenSlot: "token3", isNumeric: false, sampleValue: "1405/09/10" },
-    ],
-  },
-  {
-    key: "APPOINTMENT_REMINDER",
-    title: "یادآوری نوبت",
-    description: "یادآوری زمان مراجعه پیش از نوبت",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "br-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "br-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "br-3", label: "تاریخ نوبت", variableKey: "appointmentDate", tokenSlot: "token3", isNumeric: false, sampleValue: "1405/09/10" },
-      { id: "br-4", label: "زمان نوبت", variableKey: "appointmentTime", tokenSlot: "token10", isNumeric: false, sampleValue: "16:00" },
-    ],
-  },
-  {
-    key: "SERVICE_REGISTERED",
-    title: "ثبت سرویس",
-    description: "پیام پس از ثبت خدمت و زیرسرویس",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bs-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bs-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bs-3", label: "خدمات", variableKey: "serviceTitle", tokenSlot: "token3", isNumeric: false, sampleValue: "سرویس" },
-    ],
-  },
-  {
-    key: "BIRTHDAY",
-    title: "تبریک روز تولد",
-    description: "ارسال پیام تبریک تولد همراه با کد تخفیف",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bb-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bb-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bb-3", label: "کد تخفیف", variableKey: "discountCode", tokenSlot: "token3", isNumeric: false, sampleValue: "BDAY" },
-    ],
-  },
-  {
-    key: "SURVEY",
-    title: "نظرسنجی",
-    description: "ارسال لینک نظرسنجی پس از مراجعه",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bsr-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bsr-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bsr-3", label: "لینک نظرسنجی", variableKey: "surveyLink", tokenSlot: "token3", isNumeric: false, sampleValue: "https://clinito.ir" },
-    ],
-  },
-  {
-    key: "PAYMENT",
-    title: "پرداختی",
-    description: "رسید ثبت پرداخت یا فاکتور",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bp-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bp-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bp-3", label: "مبلغ", variableKey: "walletCharge", tokenSlot: "token3", isNumeric: true, sampleValue: "1000000" },
-    ],
-  },
-  {
-    key: "FILE_REGISTERED",
-    title: "ثبت پرونده",
-    description: "خوش‌آمدگویی و تایید تشکیل پرونده جدید",
-    isEnabled: true,
-    messagesCount: 1,
-    buttons: [
-      { id: "bf-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bf-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-    ],
-  },
-  {
-    key: "DISCOUNT_CODE",
-    title: "کد تخفیف",
-    description: "ارسال کد تخفیف اختصاصی به مراجع",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bd-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bd-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bd-3", label: "کد تخفیف", variableKey: "discountCode", tokenSlot: "token3", isNumeric: false, sampleValue: "OFF15" },
-    ],
-  },
-  {
-    key: "WALLET_DECREASED",
-    title: "پیام کاهش کیف پول",
-    description: "اطلاع‌رسانی برداشت یا کسر از کیف پول",
-    isEnabled: false,
-    messagesCount: 1,
-    buttons: [
-      { id: "bwd-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bwd-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bwd-3", label: "مبلغ", variableKey: "walletCharge", tokenSlot: "token3", isNumeric: true, sampleValue: "500000" },
-    ],
-  },
-  {
-    key: "WALLET_INCREASED",
-    title: "پیام افزایش کیف پول",
-    description: "اطلاع‌رسانی شارژ یا واریز به کیف پول",
-    isEnabled: true,
-    messagesCount: 1,
-    buttons: [
-      { id: "bwi-1", label: "نام کاربر", variableKey: "clientName", tokenSlot: "token", isNumeric: false, sampleValue: "مراجع" },
-      { id: "bwi-2", label: "نام کلینیک", variableKey: "clinicName", tokenSlot: "token2", isNumeric: false, isStaticText: true, sampleValue: "کلینیک" },
-      { id: "bwi-3", label: "مبلغ", variableKey: "walletCharge", tokenSlot: "token3", isNumeric: true, sampleValue: "1000000" },
-    ],
-  },
-];
-
-export function buildClinicPrefixedTemplateName(
-  clinicId: string,
-  rawName: string
-): string {
-  const cleanClinicId = (clinicId || "").replace(/[^A-Za-z0-9]/g, "");
-  const cleanBase = (rawName || "").replace(/[^A-Za-z0-9]/g, "");
-  if (!cleanBase) return "";
-  if (
-    cleanClinicId &&
-    !cleanBase.toLowerCase().startsWith(cleanClinicId.toLowerCase())
-  ) {
-    return `${cleanClinicId}${cleanBase}`;
-  }
-  return cleanBase;
-}
-
-export function resolveClinicStaticButtonValue(
-  variableKey: string,
-  clinic: ClinicProfileInfo,
-  fallback?: string
-): string {
-  switch (variableKey) {
-    case "clinicName":
-      return clinic.name || fallback || "کلینیک";
-    case "contactPhone":
-    case "clinicPhone":
-      return clinic.phone || fallback || "";
-    case "clinicAddress":
-      return clinic.address || fallback || "";
-    case "clinicCity":
-      return clinic.city || clinic.province || fallback || "";
-    default:
-      return fallback || clinic.name || "";
-  }
-}
-
-export function findDuplicateTokensInText(text: string): string[] {
-  const matches = text.match(/[$%]token(?:20|10|2|3)?\b/g) || [];
-  const counts = new Map<string, number>();
-  for (const m of matches) {
-    const normalizedSlot = m.replace(/^[$%]/, "");
-    counts.set(normalizedSlot, (counts.get(normalizedSlot) || 0) + 1);
-  }
-  const duplicates: string[] = [];
-  for (const [slot, count] of counts.entries()) {
-    if (count > 1) {
-      duplicates.push(slot);
-    }
-  }
-  return duplicates;
-}
-]]></file>
-
-<file path="app/clinic-dashboard/(dashboard)/sms/actions.ts"><![CDATA[
-// app/clinic-dashboard/(dashboard)/sms/actions.ts
+<file path="app/admin-dashboard/(dashboard)/sms/categories/actions.ts"><![CDATA[
+// app/admin-dashboard/(dashboard)/sms/categories/actions.ts
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { getCurrentClinicContext } from "@/lib/auth/session";
-import {
-  buildClinicPrefixedTemplateName,
-  findDuplicateTokensInText,
-} from "@/components/clinic-dashboard/sms/clinic-sms-utils";
+import type {
+  CategoryVariableButton,
+  KavenegarTokenSlot,
+} from "@/components/admin-dashboard/sms/types";
 
-const CATEGORY_SETTING_MAP: Record<
-  string,
-  keyof {
-    appointmentBooked: boolean;
-    appointmentReminder: boolean;
-    appointmentCanceled: boolean;
-    appointmentEdited: boolean;
-    serviceRegistered: boolean;
-    paymentReceived: boolean;
-    surveySent: boolean;
-    birthdayGreeting: boolean;
-    fileRegistered: boolean;
-    discountCodeCreated: boolean;
-    walletIncreased: boolean;
-    walletDecreased: boolean;
+async function requireSuperAdmin() {
+  const cookieStore = await cookies();
+  const token = cookieStore.get("admin_session_token")?.value;
+  if (!token) {
+    throw new Error("[خطای سیستم] نشست سوپرادمین معتبر نیست.");
   }
-> = {
-  APPOINTMENT_BOOKED: "appointmentBooked",
-  APPOINTMENT: "appointmentBooked",
-  APPOINTMENT_REMINDER: "appointmentReminder",
-  APPOINTMENT_CANCELED: "appointmentCanceled",
-  APPOINTMENT_EDITED: "appointmentEdited",
-  APPOINTMENT_RESCHEDULE: "appointmentEdited",
-  SERVICE_REGISTERED: "serviceRegistered",
-  PAYMENT: "paymentReceived",
-  SURVEY: "surveySent",
-  BIRTHDAY: "birthdayGreeting",
-  FILE_REGISTERED: "fileRegistered",
-  DISCOUNT_CODE: "discountCodeCreated",
-  WALLET_INCREASED: "walletIncreased",
-  WALLET_DECREASED: "walletDecreased",
-};
 
-export async function toggleClinicSystemCategoryAction(
-  categoryKey: string,
-  enabled: boolean
-) {
-  try {
-    const ctx = await getCurrentClinicContext();
-    if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+  const session = await prisma.session.findUnique({
+    where: { token },
+    include: {
+      user: {
+        include: { systemAdmins: true },
+      },
+    },
+  });
 
-    const field = CATEGORY_SETTING_MAP[categoryKey];
-    if (field) {
-      await prisma.clinicSmsSetting.upsert({
-        where: { clinicId: ctx.clinicId },
-        update: { [field]: Boolean(enabled) },
-        create: {
-          clinicId: ctx.clinicId,
-          [field]: Boolean(enabled),
-        },
-      });
-    }
-
-    revalidatePath("/clinic-dashboard/sms/system-messages");
-    revalidatePath(`/clinic-dashboard/sms/system-messages/${categoryKey}`);
-    return { success: true };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "خطا در تغییر وضعیت دسته پیام سیستمی.",
-    };
+  if (
+    !session ||
+    session.expiresAt < new Date() ||
+    !session.user?.systemAdmins?.length
+  ) {
+    throw new Error("[خطای سیستم] دسترسی سوپرادمین تایید نشد.");
   }
+
+  return session.user;
 }
 
-export async function createClinicCustomSystemMessageAction(input: {
-  categoryKey: string;
+const VALID_SLOTS: KavenegarTokenSlot[] = [
+  "token",
+  "token2",
+  "token3",
+  "token10",
+  "token20",
+];
+
+export async function upsertSmsCategoryAction(input: {
+  id?: string;
+  key: string;
   title: string;
-  patternText: string;
-  sendMethod: 1 | 2;
-  activateNow: boolean;
+  description?: string | null;
+  buttons: CategoryVariableButton[];
+  isActive: boolean;
+  sortOrder?: number;
 }) {
   try {
-    const ctx = await getCurrentClinicContext();
-    if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+    await requireSuperAdmin();
 
     const cleanTitle = String(input.title || "").trim();
-    const cleanText = String(input.patternText || "").trim();
-    const cleanCategory = String(input.categoryKey || "").trim();
+    const cleanKey = String(input.key || "")
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_]/g, "_");
 
-    if (!cleanTitle || !cleanText || !cleanCategory) {
+    if (!cleanTitle || !cleanKey) {
       return {
         success: false,
-        error: "عنوان پیام و متن پیام الزامی است.",
+        error: "[خطای سیستم] عنوان فارسی و کلید انگلیسی دسته‌بندی الزامی است.",
       };
     }
 
-    const duplicates = findDuplicateTokensInText(cleanText);
-    if (duplicates.length > 0) {
-      return {
-        success: false,
-        error: `در متن پیام از توکن تکراری (${duplicates
-          .map((d) => `%${d}`)
-          .join(" ، ")}) استفاده شده است. هر توکن فقط یک بار مجاز است.`,
-      };
+    const sanitizedButtons: CategoryVariableButton[] = Array.isArray(
+      input.buttons
+    )
+      ? input.buttons
+          .map((btn, index) => ({
+            id: String(btn.id || `btn-${index + 1}`),
+            label: String(btn.label || "").trim(),
+            variableKey: String(btn.variableKey || "").trim(),
+            tokenSlot: VALID_SLOTS.includes(btn.tokenSlot)
+              ? btn.tokenSlot
+              : "token",
+            isNumeric: Boolean(btn.isNumeric),
+            isStaticText: Boolean(btn.isStaticText),
+            sampleValue: String(btn.sampleValue || "").trim(),
+          }))
+          .filter((btn) => btn.label.length > 0 && btn.variableKey.length > 0)
+      : [];
+
+    const payload = {
+      key: cleanKey,
+      title: cleanTitle,
+      description: String(input.description || "").trim() || null,
+      buttons: sanitizedButtons as never,
+      isActive: Boolean(input.isActive),
+      sortOrder: Number.isFinite(Number(input.sortOrder))
+        ? Number(input.sortOrder)
+        : 0,
+    };
+
+    if (input.id && !input.id.startsWith("default-cat-")) {
+      await prisma.smsMessageCategory.update({
+        where: { id: input.id },
+        data: payload,
+      });
+    } else {
+      await prisma.smsMessageCategory.upsert({
+        where: { key: cleanKey },
+        update: payload,
+        create: payload,
+      });
     }
 
-    const baseSlug =
-      cleanTitle
-        .replace(/[^A-Za-z0-9]/g, "")
-        .slice(0, 14) || `Msg${Date.now().toString().slice(-4)}`;
-    const kavenegarName = buildClinicPrefixedTemplateName(
-      ctx.clinicId,
-      baseSlug
-    );
-    const uniqueKey = `clinic_${ctx.clinicId.replace(
-      /[^A-Za-z0-9]/g,
-      ""
-    )}_${cleanCategory.toLowerCase()}_${Date.now().toString().slice(-5)}`;
-
-    await prisma.platformSmsTemplate.create({
-      data: {
-        key: uniqueKey,
-        title: cleanTitle,
-        templateName: kavenegarName,
-        clinicIdPrefix: ctx.clinicId,
-        eventCategory: cleanCategory,
-        sendMethod: input.sendMethod === 2 ? 2 : 1,
-        approvalStatus: "PendingReview",
-        patternText: cleanText,
-        textMessage: input.sendMethod === 1 ? cleanText : null,
-        voiceMessage: input.sendMethod === 2 ? cleanText : null,
-        isActive: Boolean(input.activateNow),
-      },
-    });
-
+    revalidatePath("/admin-dashboard/sms/categories");
+    revalidatePath(`/admin-dashboard/sms/categories/${cleanKey}`);
+    revalidatePath("/admin-dashboard/sms/templates");
     revalidatePath("/clinic-dashboard/sms/system-messages");
-    revalidatePath(`/clinic-dashboard/sms/system-messages/${cleanCategory}`);
+    revalidatePath(`/clinic-dashboard/sms/system-messages/${cleanKey}`);
     return { success: true };
   } catch (err: unknown) {
     return {
@@ -1088,145 +124,95 @@ export async function createClinicCustomSystemMessageAction(input: {
       error:
         err instanceof Error
           ? err.message
-          : "خطا در ثبت پیام سیستمی سفارشی.",
+          : "[خطای سیستم] خطا در ذخیره دسته‌بندی پیام.",
     };
   }
 }
 
-export async function setActiveClinicSystemMessageAction(input: {
+export async function deleteSmsCategoryAction(id: string) {
+  try {
+    await requireSuperAdmin();
+
+    if (!id.startsWith("default-cat-")) {
+      await prisma.smsMessageCategory.deleteMany({ where: { id } });
+    }
+
+    revalidatePath("/admin-dashboard/sms/categories");
+    revalidatePath("/admin-dashboard/sms/templates");
+    revalidatePath("/clinic-dashboard/sms/system-messages");
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "[خطای سیستم] خطا در حذف دسته‌بندی پیام.",
+    };
+  }
+}
+
+export async function assignTemplateToCategoryAction(input: {
+  templateId?: string | null;
+  templateName: string;
+  kavenegarTemplateId?: string | null;
+  patternText?: string | null;
+  sendMethod?: 1 | 2;
   categoryKey: string;
-  templateId: string;
-  isDefaultAdmin?: boolean;
 }) {
   try {
-    const ctx = await getCurrentClinicContext();
-    if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+    await requireSuperAdmin();
 
-    const clinicPrefix = ctx.clinicId;
-
-    await prisma.platformSmsTemplate.updateMany({
-      where: {
-        eventCategory: input.categoryKey,
-        clinicIdPrefix: clinicPrefix,
-      },
-      data: { isActive: false },
-    });
-
-    if (!input.isDefaultAdmin && !input.templateId.startsWith("admin-def-")) {
-      await prisma.platformSmsTemplate.updateMany({
-        where: {
-          id: input.templateId,
-          clinicIdPrefix: clinicPrefix,
-        },
-        data: { isActive: true },
-      });
-    }
-
-    revalidatePath(`/clinic-dashboard/sms/system-messages/${input.categoryKey}`);
-    revalidatePath("/clinic-dashboard/sms/system-messages");
-    return { success: true };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "خطا در فعال‌سازی پیام انتخاب‌شده.",
-    };
-  }
-}
-
-export async function deleteClinicCustomSystemMessageAction(
-  templateId: string,
-  categoryKey: string
-) {
-  try {
-    const ctx = await getCurrentClinicContext();
-    if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
-
-    if (templateId.startsWith("admin-def-")) {
+    const cleanCategoryKey = String(input.categoryKey || "").trim();
+    const cleanTemplateName = String(input.templateName || "").trim();
+    if (!cleanCategoryKey || !cleanTemplateName) {
       return {
         success: false,
-        error: "پیام پیش‌فرض ساخته‌شده توسط ادمین قابل حذف نیست.",
+        error: "[خطای سیستم] انتخاب دسته‌بندی و نام الگو الزامی است.",
       };
     }
 
-    await prisma.platformSmsTemplate.deleteMany({
-      where: {
-        id: templateId,
-        clinicIdPrefix: ctx.clinicId,
-      },
-    });
+    const existing = input.templateId
+      ? await prisma.platformSmsTemplate.findUnique({
+          where: { id: input.templateId },
+        })
+      : await prisma.platformSmsTemplate.findFirst({
+          where: { templateName: cleanTemplateName },
+        });
 
-    revalidatePath(`/clinic-dashboard/sms/system-messages/${categoryKey}`);
+    if (existing) {
+      await prisma.platformSmsTemplate.update({
+        where: { id: existing.id },
+        data: {
+          eventCategory: cleanCategoryKey,
+          kavenegarTemplateId:
+            input.kavenegarTemplateId ?? existing.kavenegarTemplateId,
+        },
+      });
+    } else {
+      const safeKey = `kv_${cleanTemplateName
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "")}_${Date.now().toString().slice(-4)}`;
+      await prisma.platformSmsTemplate.create({
+        data: {
+          key: safeKey,
+          title: cleanTemplateName,
+          templateName: cleanTemplateName,
+          kavenegarTemplateId: input.kavenegarTemplateId || null,
+          eventCategory: cleanCategoryKey,
+          sendMethod: input.sendMethod === 2 ? 2 : 1,
+          approvalStatus: "Approved",
+          patternText: (input.patternText || "%token").trim(),
+          isActive: true,
+        },
+      });
+    }
+
+    revalidatePath("/admin-dashboard/sms/categories");
+    revalidatePath(`/admin-dashboard/sms/categories/${cleanCategoryKey}`);
+    revalidatePath("/admin-dashboard/sms/templates");
     revalidatePath("/clinic-dashboard/sms/system-messages");
-    return { success: true };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "خطا در حذف پیام سفارشی.",
-    };
-  }
-}
-
-export async function createCareSmsTemplateAction(input: {
-  title: string;
-  serviceId?: string | null;
-  subServiceId?: string | null;
-  beforeEnabled: boolean;
-  beforeOffsetHours: number;
-  beforeMessageBody: string;
-  afterEnabled: boolean;
-  afterOffsetHours: number;
-  afterMessageBody: string;
-}) {
-  try {
-    const ctx = await getCurrentClinicContext();
-    if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
-
-    const title = String(input.title || "").trim();
-    if (!title) {
-      return { success: false, error: "عنوان پیام مراقبتی الزامی است." };
-    }
-
-    const serviceId =
-      input.serviceId && input.serviceId !== "ALL" ? input.serviceId : null;
-    const subServiceId =
-      input.subServiceId && input.subServiceId !== "ALL"
-        ? input.subServiceId
-        : null;
-
-    if (input.beforeEnabled && input.beforeMessageBody.trim()) {
-      await prisma.careSmsTemplate.create({
-        data: {
-          clinicId: ctx.clinicId,
-          serviceId,
-          subServiceId,
-          title,
-          triggerType: "BEFORE_VISIT",
-          offsetHours: Math.max(1, Number(input.beforeOffsetHours) || 3),
-          messageBody: input.beforeMessageBody.trim(),
-          isActive: true,
-        },
-      });
-    }
-
-    if (input.afterEnabled && input.afterMessageBody.trim()) {
-      await prisma.careSmsTemplate.create({
-        data: {
-          clinicId: ctx.clinicId,
-          serviceId,
-          subServiceId,
-          title,
-          triggerType: "AFTER_VISIT",
-          offsetHours: Math.max(1, Number(input.afterOffsetHours) || 4),
-          messageBody: input.afterMessageBody.trim(),
-          isActive: true,
-        },
-      });
-    }
-
-    revalidatePath("/clinic-dashboard/sms/care-messages");
+    revalidatePath(`/clinic-dashboard/sms/system-messages/${cleanCategoryKey}`);
     return { success: true };
   } catch (err: unknown) {
     return {
@@ -1234,673 +220,253 @@ export async function createCareSmsTemplateAction(input: {
       error:
         err instanceof Error
           ? err.message
-          : "خطا در ثبت پیام مراقبتی.",
+          : "[خطای سیستم] خطا در اتصال الگو به دسته‌بندی.",
     };
   }
 }
 
-export async function toggleCareSmsTemplateAction(
-  id: string,
-  isActive: boolean
-) {
-  try {
-    const ctx = await getCurrentClinicContext();
-    if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
-
-    await prisma.careSmsTemplate.updateMany({
-      where: { id, clinicId: ctx.clinicId },
-      data: { isActive: Boolean(isActive) },
-    });
-
-    revalidatePath("/clinic-dashboard/sms/care-messages");
-    return { success: true };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "خطا در تغییر وضعیت پیام.",
-    };
-  }
-}
-
-export async function deleteCareSmsTemplateAction(id: string) {
-  try {
-    const ctx = await getCurrentClinicContext();
-    if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
-
-    await prisma.careSmsTemplate.deleteMany({
-      where: { id, clinicId: ctx.clinicId },
-    });
-
-    revalidatePath("/clinic-dashboard/sms/care-messages");
-    return { success: true };
-  } catch (err: unknown) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "خطا در حذف پیام مراقبتی.",
-    };
-  }
-}
-
-export async function createBulkSmsCampaignAction(input: {
-  title: string;
-  messageBody: string;
-  scheduledFor?: string | null;
+export async function unassignTemplateFromCategoryAction(input: {
+  templateId?: string | null;
+  templateName?: string | null;
+  categoryKey?: string | null;
 }) {
   try {
-    const ctx = await getCurrentClinicContext();
-    if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+    await requireSuperAdmin();
 
-    const title = String(input.title || "").trim();
-    const messageBody = String(input.messageBody || "").trim();
-    if (!title || !messageBody) {
-      return { success: false, error: "عنوان و متن پیامک انبوه الزامی است." };
+    const cleanId = String(input.templateId || "").trim();
+    const cleanName = String(input.templateName || "").trim();
+
+    if (!cleanId && !cleanName) {
+      return {
+        success: false,
+        error: "[خطای سیستم] شناسه یا نام الگو برای جدا کردن از دسته مشخص نیست.",
+      };
     }
 
-    await prisma.bulkSmsCampaign.create({
-      data: {
-        clinicId: ctx.clinicId,
-        title,
-        messageBody,
-        scheduledFor: input.scheduledFor ? new Date(input.scheduledFor) : null,
-        status: "SCHEDULED",
-      },
-    });
+    if (cleanId && !cleanId.startsWith("default-tpl-")) {
+      await prisma.platformSmsTemplate.updateMany({
+        where: { id: cleanId },
+        data: { eventCategory: "UNASSIGNED" },
+      });
+    } else if (cleanName) {
+      await prisma.platformSmsTemplate.updateMany({
+        where: { templateName: cleanName },
+        data: { eventCategory: "UNASSIGNED" },
+      });
+    }
 
-    revalidatePath("/clinic-dashboard/sms/bulk-messages");
+    revalidatePath("/admin-dashboard/sms/categories");
+    if (input.categoryKey) {
+      revalidatePath(`/admin-dashboard/sms/categories/${input.categoryKey}`);
+      revalidatePath(`/clinic-dashboard/sms/system-messages/${input.categoryKey}`);
+    }
+    revalidatePath("/admin-dashboard/sms/templates");
+    revalidatePath("/clinic-dashboard/sms/system-messages");
     return { success: true };
   } catch (err: unknown) {
     return {
       success: false,
       error:
-        err instanceof Error ? err.message : "خطا در ثبت پیامک انبوه.",
+        err instanceof Error
+          ? err.message
+          : "[خطای سیستم] خطا در حذف الگو از دسته‌بندی.",
     };
   }
 }
 ]]></file>
 
-<file path="components/clinic-dashboard/sms/SystemMessagesOverviewClient.tsx"><![CDATA[
-// components/clinic-dashboard/sms/SystemMessagesOverviewClient.tsx
-"use client";
+<file path="app/admin-dashboard/(dashboard)/sms/categories/page.tsx"><![CDATA[
+// app/admin-dashboard/(dashboard)/sms/categories/page.tsx
+import { prisma } from "@/lib/prisma";
+import { SmsCategoryManager } from "@/components/admin-dashboard/sms/SmsCategoryManager";
+import type {
+  AdminSmsTemplateItem,
+  CategoryVariableButton,
+  KavenegarTokenSlot,
+  SmsApprovalStatus,
+  SmsMessageCategoryItem,
+} from "@/components/admin-dashboard/sms/types";
 
-import * as React from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ChevronLeft, MessageSquare } from "lucide-react";
-import { toast } from "sonner";
-import { Card, CardContent } from "@/components/ui/card";
-import { toggleClinicSystemCategoryAction } from "@/app/clinic-dashboard/(dashboard)/sms/actions";
-import type { ClinicSystemCategoryCardData } from "./clinic-sms-utils";
+export const dynamic = "force-dynamic";
 
-export function SystemMessagesOverviewClient({
-  categories,
-}: {
-  categories: ClinicSystemCategoryCardData[];
-}) {
-  const router = useRouter();
-  const [busyKey, setBusyKey] = React.useState<string | null>(null);
+export default async function AdminSmsCategoriesPage() {
+  const [dbCategories, dbTemplates] = await Promise.all([
+    prisma.smsMessageCategory.findMany({
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    }),
+    prisma.platformSmsTemplate.findMany({
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+    }),
+  ]);
 
-  async function handleToggle(
-    e: React.MouseEvent,
-    key: string,
-    nextVal: boolean
-  ) {
-    e.preventDefault();
-    e.stopPropagation();
-    setBusyKey(key);
-    try {
-      const res = await toggleClinicSystemCategoryAction(key, nextVal);
-      if (!res.success) {
-        toast.error(res.error || "خطا در تغییر وضعیت");
-        return;
-      }
-      toast.success(nextVal ? "پیام سیستمی فعال شد" : "پیام سیستمی غیرفعال شد");
-      router.refresh();
-    } finally {
-      setBusyKey(null);
-    }
-  }
+  const categories: SmsMessageCategoryItem[] = dbCategories.map((c) => ({
+    id: c.id,
+    key: c.key,
+    title: c.title,
+    description: c.description,
+    buttons: Array.isArray(c.buttons)
+      ? (c.buttons as unknown as CategoryVariableButton[])
+      : [],
+    isActive: c.isActive,
+    sortOrder: c.sortOrder,
+  }));
+
+  const templates: AdminSmsTemplateItem[] = dbTemplates.map((t) => ({
+    id: t.id,
+    key: t.key,
+    title: t.title,
+    templateName: t.templateName,
+    kavenegarTemplateId: t.kavenegarTemplateId,
+    clinicIdPrefix: t.clinicIdPrefix,
+    eventCategory: t.eventCategory,
+    sourceType: t.sourceType === 1 ? 1 : 0,
+    sendMethod: t.sendMethod === 2 ? 2 : 1,
+    fallBackMethod: [0, 1, 2, 3].includes(t.fallBackMethod)
+      ? (t.fallBackMethod as 0 | 1 | 2 | 3)
+      : 3,
+    switchTTL: t.switchTTL,
+    sourceUrl: t.sourceUrl,
+    sourceName: t.sourceName,
+    primaryLineNumber: t.primaryLineNumber,
+    secondaryLineNumber: t.secondaryLineNumber,
+    approvalStatus: t.approvalStatus as SmsApprovalStatus,
+    patternText: t.patternText,
+    textMessage: t.textMessage,
+    voiceMessage: t.voiceMessage,
+    tokenMapping:
+      t.tokenMapping && typeof t.tokenMapping === "object"
+        ? (t.tokenMapping as Partial<Record<KavenegarTokenSlot, string>>)
+        : {},
+    isActive: t.isActive,
+  }));
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto w-full" dir="rtl">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">پیام‌ها</h1>
-        <p className="text-xs text-muted-foreground mt-1">
-          مدیریت پیام‌های سیستمی کلینیک — با کلیک روی هر مورد وارد جزئیات و پیام‌های آن شوید
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {categories.map((cat) => (
-          <Card
-            key={cat.key}
-            className="border-border/60 shadow-xs hover:border-primary/40 transition-colors"
-          >
-            <CardContent className="p-4 flex items-center justify-between gap-3">
-              <Link
-                href={`/clinic-dashboard/sms/system-messages/${encodeURIComponent(
-                  cat.key
-                )}`}
-                className="flex items-center gap-3 flex-1 min-w-0 text-right"
-              >
-                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <MessageSquare className="size-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="font-bold text-sm truncate">{cat.title}</div>
-                  {cat.description && (
-                    <div className="text-[11px] text-muted-foreground truncate mt-0.5">
-                      {cat.description}
-                    </div>
-                  )}
-                </div>
-                <ChevronLeft className="size-4 text-muted-foreground shrink-0" />
-              </Link>
-
-              <button
-                type="button"
-                role="switch"
-                aria-checked={cat.isEnabled}
-                disabled={busyKey === cat.key}
-                onClick={(e) => handleToggle(e, cat.key, !cat.isEnabled)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                  cat.isEnabled ? "bg-primary" : "bg-muted"
-                }`}
-              >
-                <span
-                  className={`pointer-events-none inline-block size-5 transform rounded-full bg-background shadow-xs transition-transform ${
-                    cat.isEnabled ? "-translate-x-5" : "translate-x-0"
-                  }`}
-                />
-              </button>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-    </div>
+    <SmsCategoryManager
+      initialCategories={categories}
+      templates={templates}
+    />
   );
 }
 ]]></file>
 
-<file path="components/clinic-dashboard/sms/SystemCategoryDetailClient.tsx"><![CDATA[
-// components/clinic-dashboard/sms/SystemCategoryDetailClient.tsx
-"use client";
-
-import * as React from "react";
+<file path="app/admin-dashboard/(dashboard)/sms/categories/[categoryKey]/page.tsx"><![CDATA[
+// app/admin-dashboard/(dashboard)/sms/categories/[categoryKey]/page.tsx
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import {
-  ArrowRight,
-  Plus,
-  Crown,
-  ShieldCheck,
-  Trash2,
-  CheckCircle2,
-  X,
-} from "lucide-react";
-import { toast } from "sonner";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ArrowRight } from "lucide-react";
+import { prisma } from "@/lib/prisma";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import {
-  createClinicCustomSystemMessageAction,
-  deleteClinicCustomSystemMessageAction,
-  setActiveClinicSystemMessageAction,
-} from "@/app/clinic-dashboard/(dashboard)/sms/actions";
-import {
-  buildClinicPrefixedTemplateName,
-  findDuplicateTokensInText,
-  resolveClinicStaticButtonValue,
-  type ClinicProfileInfo,
-  type ClinicSystemCategoryCardData,
-  type ClinicSystemMessageItem,
-} from "./clinic-sms-utils";
+import { TemplateManagerClient } from "@/components/admin-dashboard/sms/TemplateManagerClient";
+import type {
+  AdminSmsTemplateItem,
+  CategoryVariableButton,
+  KavenegarTokenSlot,
+  SmsApprovalStatus,
+  SmsMessageCategoryItem,
+} from "@/components/admin-dashboard/sms/types";
 
-interface SystemCategoryDetailClientProps {
-  clinic: ClinicProfileInfo;
-  category: ClinicSystemCategoryCardData;
-  messages: ClinicSystemMessageItem[];
+export const dynamic = "force-dynamic";
+
+interface CategoryTemplatesPageProps {
+  params: Promise<{ categoryKey: string }>;
 }
 
-export function SystemCategoryDetailClient({
-  clinic,
-  category,
-  messages,
-}: SystemCategoryDetailClientProps) {
-  const router = useRouter();
-  const [modalOpen, setModalOpen] = React.useState(false);
-  const [title, setTitle] = React.useState("");
-  const [sendMethod, setSendMethod] = React.useState<1 | 2>(1);
-  const [patternText, setPatternText] = React.useState("");
-  const [activateNow, setActivateNow] = React.useState(true);
-  const [formError, setFormError] = React.useState<string | null>(null);
-  const [isSaving, setIsSaving] = React.useState(false);
-  const [busyId, setBusyId] = React.useState<string | null>(null);
+export default async function CategoryTemplatesPage({
+  params,
+}: CategoryTemplatesPageProps) {
+  const { categoryKey: rawKey } = await params;
+  const decodedKey = decodeURIComponent(rawKey || "").trim();
 
-  const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const [dbCategories, dbTemplates, clinics] = await Promise.all([
+    prisma.smsMessageCategory.findMany({
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    }),
+    prisma.platformSmsTemplate.findMany({
+      where: { eventCategory: decodedKey },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+    }),
+    prisma.clinic.findMany({
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
+    }),
+  ]);
 
-  const defaultAdminMessages = React.useMemo(
-    () => messages.filter((m) => m.isDefaultAdmin),
-    [messages]
-  );
-  const customMessages = React.useMemo(
-    () => messages.filter((m) => !m.isDefaultAdmin),
-    [messages]
-  );
+  const categories: SmsMessageCategoryItem[] = dbCategories.map((c) => ({
+    id: c.id,
+    key: c.key,
+    title: c.title,
+    description: c.description,
+    buttons: Array.isArray(c.buttons)
+      ? (c.buttons as unknown as CategoryVariableButton[])
+      : [],
+    isActive: c.isActive,
+    sortOrder: c.sortOrder,
+  }));
 
-  const hasAnyActiveCustom = customMessages.some((m) => m.isActive);
+  const currentCategory =
+    categories.find(
+      (c) => c.key.toLowerCase() === decodedKey.toLowerCase()
+    ) || {
+      id: `custom-cat-${decodedKey}`,
+      key: decodedKey,
+      title: decodedKey,
+      description: null,
+      buttons: [],
+      isActive: true,
+      sortOrder: 0,
+    };
 
-  const duplicates = React.useMemo(
-    () => findDuplicateTokensInText(patternText),
-    [patternText]
-  );
-
-  const charCount = patternText.length;
-  const partsCount = charCount === 0 ? 0 : Math.max(1, Math.ceil((charCount + 6) / 70));
-
-  function insertAtCursor(snippet: string) {
-    const el = textareaRef.current;
-    const start =
-      el && typeof el.selectionStart === "number"
-        ? el.selectionStart
-        : patternText.length;
-    const end =
-      el && typeof el.selectionEnd === "number"
-        ? el.selectionEnd
-        : patternText.length;
-
-    const before = patternText.slice(0, start);
-    const after = patternText.slice(end);
-    const needsLeading =
-      before.length > 0 && !/\s$/.test(before) && !/^\s/.test(snippet);
-    const needsTrailing =
-      after.length > 0 && !/^\s/.test(after) && !/\s$/.test(snippet);
-
-    const inserted = `${needsLeading ? " " : ""}${snippet}${
-      needsTrailing ? " " : ""
-    }`;
-    const nextVal = `${before}${inserted}${after}`;
-    const nextPos = before.length + inserted.length;
-
-    setPatternText(nextVal);
-    setFormError(null);
-
-    requestAnimationFrame(() => {
-      if (textareaRef.current) {
-        textareaRef.current.focus();
-        textareaRef.current.setSelectionRange(nextPos, nextPos);
-      }
-    });
-  }
-
-  function handleButtonClick(btn: ClinicSystemCategoryCardData["buttons"][number]) {
-    if (btn.isStaticText) {
-      const clinicRealValue = resolveClinicStaticButtonValue(
-        btn.variableKey,
-        clinic,
-        btn.sampleValue
-      );
-      insertAtCursor(clinicRealValue);
-      return;
-    }
-
-    const tokenPrefix = sendMethod === 2 && btn.isNumeric ? "$" : "%";
-    insertAtCursor(`${tokenPrefix}${btn.tokenSlot}`);
-  }
-
-  async function handleCreateMessage(e: React.FormEvent) {
-    e.preventDefault();
-    setFormError(null);
-
-    if (duplicates.length > 0) {
-      setFormError(
-        `در متن پیام از توکن تکراری (${duplicates
-          .map((d) => `%${d}`)
-          .join(" ، ")}) استفاده شده است.`
-      );
-      return;
-    }
-
-    setIsSaving(true);
-    try {
-      const res = await createClinicCustomSystemMessageAction({
-        categoryKey: category.key,
-        title: title.trim(),
-        patternText: patternText.trim(),
-        sendMethod,
-        activateNow,
-      });
-
-      if (!res.success) {
-        setFormError(res.error || "خطا در ثبت پیام سیستمی");
-        return;
-      }
-
-      toast.success("پیام سیستمی جدید ثبت شد.");
-      setModalOpen(false);
-      setTitle("");
-      setPatternText("");
-      router.refresh();
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  async function handleSetActive(msg: ClinicSystemMessageItem) {
-    setBusyId(msg.id);
-    try {
-      const res = await setActiveClinicSystemMessageAction({
-        categoryKey: category.key,
-        templateId: msg.id,
-        isDefaultAdmin: msg.isDefaultAdmin,
-      });
-      if (!res.success) {
-        toast.error(res.error || "خطا در فعال‌سازی پیام");
-        return;
-      }
-      toast.success("پیام فعال در این دسته به‌روزرسانی شد.");
-      router.refresh();
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function handleDeleteCustom(msg: ClinicSystemMessageItem) {
-    setBusyId(msg.id);
-    try {
-      const res = await deleteClinicCustomSystemMessageAction(
-        msg.id,
-        category.key
-      );
-      if (!res.success) {
-        toast.error(res.error || "خطا در حذف پیام");
-        return;
-      }
-      toast.success("پیام سفارشی حذف شد.");
-      router.refresh();
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  const previewKavenegarName = buildClinicPrefixedTemplateName(
-    clinic.id,
-    title.replace(/[^A-Za-z0-9]/g, "") || "CustomMsg"
-  );
+  const templates: AdminSmsTemplateItem[] = dbTemplates.map((t) => ({
+    id: t.id,
+    key: t.key,
+    title: t.title,
+    templateName: t.templateName,
+    kavenegarTemplateId: t.kavenegarTemplateId,
+    clinicIdPrefix: t.clinicIdPrefix,
+    eventCategory: t.eventCategory,
+    sourceType: t.sourceType === 1 ? 1 : 0,
+    sendMethod: t.sendMethod === 2 ? 2 : 1,
+    fallBackMethod: [0, 1, 2, 3].includes(t.fallBackMethod)
+      ? (t.fallBackMethod as 0 | 1 | 2 | 3)
+      : 3,
+    switchTTL: t.switchTTL,
+    sourceUrl: t.sourceUrl,
+    sourceName: t.sourceName,
+    primaryLineNumber: t.primaryLineNumber,
+    secondaryLineNumber: t.secondaryLineNumber,
+    approvalStatus: t.approvalStatus as SmsApprovalStatus,
+    patternText: t.patternText,
+    textMessage: t.textMessage,
+    voiceMessage: t.voiceMessage,
+    tokenMapping:
+      t.tokenMapping && typeof t.tokenMapping === "object"
+        ? (t.tokenMapping as Partial<Record<KavenegarTokenSlot, string>>)
+        : {},
+    isActive: t.isActive,
+  }));
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto w-full pb-24" dir="rtl">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-sm font-bold">
-          <Link
-            href="/clinic-dashboard/sms/system-messages"
-            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs"
-          >
-            <ArrowRight className="size-3.5" />
-            پیام‌ها
-          </Link>
-          <span>/</span>
-          <span>پیام سیستمی {category.title}</span>
-        </div>
+    <div className="space-y-4 max-w-6xl mx-auto w-full" dir="rtl">
+      <div>
+        <Button
+          render={<Link href="/admin-dashboard/sms/categories" />}
+          nativeButton={false}
+          variant="ghost"
+          size="sm"
+          className="gap-1.5 text-xs"
+        >
+          <ArrowRight className="size-3.5" />
+          بازگشت به لیست دسته‌بندی‌ها
+        </Button>
       </div>
 
-      <Card className="border-border/60 shadow-xs">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-bold">
-            راهنمای استفاده از پیام‌های سیستمی
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-1.5 text-xs text-muted-foreground">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-3.5 text-emerald-600 shrink-0" />
-            <span>فقط یک پیام می‌تواند در هر زمان فعال باشد.</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="size-3.5 text-amber-600 shrink-0" />
-            <span>
-              پیام پیش‌فرض ساخته‌شده توسط ادمین همیشه وجود دارد و قابل ویرایش یا حذف نیست.
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Plus className="size-3.5 text-primary shrink-0" />
-            <span>
-              با دکمه «+» در پایین صفحه می‌توانید پیام سفارشی جدید بسازید؛ در متن پیام هیچ توکنی نباید تکراری باشد.
-            </span>
-          </div>
-        </CardContent>
-      </Card>
-
-      {defaultAdminMessages.map((msg) => {
-        const isCurrentlyActive = msg.isActive && !hasAnyActiveCustom;
-        return (
-          <Card
-            key={msg.id}
-            className="border-primary/30 shadow-xs space-y-3 p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm">{msg.title}</span>
-                <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border-0 gap-1 text-[11px]">
-                  <Crown className="size-3" />
-                  پیام پیش‌فرض
-                </Badge>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Badge
-                  className={
-                    isCurrentlyActive
-                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-0"
-                      : "bg-muted text-muted-foreground border-0"
-                  }
-                >
-                  {isCurrentlyActive ? "فعال" : "غیرفعال"}
-                </Badge>
-                {!isCurrentlyActive && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={busyId === msg.id}
-                    onClick={() => handleSetActive(msg)}
-                    className="h-7 text-xs"
-                  >
-                    فعال‌سازی پیش‌فرض
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-dashed border-primary/30 bg-muted/20 p-3 text-xs leading-relaxed whitespace-pre-wrap">
-              {msg.patternText}
-            </div>
-
-            <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
-              <Crown className="size-3.5 shrink-0" />
-              <span>این پیام پیش‌فرض ادمین است و قابل ویرایش یا حذف نیست.</span>
-            </div>
-          </Card>
-        );
-      })}
-
-      {customMessages.map((msg) => (
-        <Card key={msg.id} className="border-border/60 shadow-xs space-y-3 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-sm">{msg.title}</span>
-              <Badge variant="secondary" className="text-[11px]">
-                سفارشی
-              </Badge>
-              <Badge variant="outline" className="font-mono text-[10px]">
-                {msg.templateName}
-              </Badge>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={msg.isActive}
-                disabled={busyId === msg.id}
-                onClick={() => handleSetActive(msg)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                  msg.isActive ? "bg-primary" : "bg-muted"
-                }`}
-              >
-                <span
-                  className={`pointer-events-none inline-block size-5 transform rounded-full bg-background shadow-xs transition-transform ${
-                    msg.isActive ? "-translate-x-5" : "translate-x-0"
-                  }`}
-                />
-              </button>
-
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                disabled={busyId === msg.id}
-                onClick={() => handleDeleteCustom(msg)}
-                className="size-8 text-destructive hover:text-destructive"
-              >
-                <Trash2 className="size-3.5" />
-              </Button>
-            </div>
-          </div>
-
-          <div className="rounded-lg border bg-muted/20 p-3 text-xs leading-relaxed whitespace-pre-wrap">
-            {msg.patternText}
-          </div>
-        </Card>
-      ))}
-
-      <Button
-        type="button"
-        size="icon"
-        onClick={() => {
-          setFormError(null);
-          setModalOpen(true);
-        }}
-        className="fixed bottom-6 left-6 z-40 size-13 rounded-full shadow-lg"
-        title="افزودن پیام سیستمی"
-      >
-        <Plus className="size-6" />
-      </Button>
-
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-xl rounded-2xl border bg-background p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="text-base font-bold">
-                افزودن پیام سیستمی ({category.title})
-              </h3>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateMessage} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium">عنوان *</label>
-                  <Input
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="مثلاً: پیام تایید نوبت"
-                    className="text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium">نوع پیام</label>
-                  <select
-                    value={sendMethod}
-                    onChange={(e) =>
-                      setSendMethod(Number(e.target.value) as 1 | 2)
-                    }
-                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                  >
-                    <option value={1}>پیام متنی</option>
-                    <option value={2}>پیام صوتی</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="text-[11px] text-muted-foreground font-mono" dir="ltr">
-                Kavenegar name: {previewKavenegarName}
-              </div>
-
-              <div className="rounded-xl border bg-muted/20 p-3 space-y-2.5">
-                <div className="text-xs font-semibold">محتوای پیام</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {category.buttons.map((btn) => (
-                    <Button
-                      key={btn.id}
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleButtonClick(btn)}
-                      className="h-7 text-xs gap-1 rounded-full bg-background"
-                    >
-                      <span>+ {btn.label}</span>
-                      {btn.isStaticText && (
-                        <span className="text-[10px] text-emerald-600">
-                          (اطلاعات کلینیک)
-                        </span>
-                      )}
-                    </Button>
-                  ))}
-                </div>
-
-                <textarea
-                  ref={textareaRef}
-                  required
-                  rows={4}
-                  value={patternText}
-                  onChange={(e) => {
-                    setPatternText(e.target.value);
-                    setFormError(null);
-                  }}
-                  placeholder="متن پیام خود را وارد کنید..."
-                  className="w-full rounded-xl border border-input bg-background p-3 text-xs leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-
-                <div className="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
-                  <span>{charCount.toLocaleString("fa-IR")} کاراکتر</span>
-                  <span>{partsCount.toLocaleString("fa-IR")} پیام</span>
-                </div>
-              </div>
-
-              {formError && (
-                <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                  {formError}
-                </div>
-              )}
-
-              <label className="flex items-center gap-2 text-xs cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={activateNow}
-                  onChange={(e) => setActivateNow(e.target.checked)}
-                />
-                <span>این پیام بلافاصله به‌عنوان پیام فعال این دسته انتخاب شود</span>
-              </label>
-
-              <Button
-                type="submit"
-                disabled={isSaving}
-                className="w-full text-xs"
-              >
-                {isSaving ? "در حال افزودن..." : "افزودن"}
-              </Button>
-            </form>
-          </div>
-        </div>
-      )}
+      <TemplateManagerClient
+        initialTemplates={templates}
+        clinicOptions={clinics}
+        categories={categories}
+        lockedCategoryKey={currentCategory.key}
+        pageTitle={`الگوهای دسته‌بندی «${currentCategory.title}»`}
+        pageDescription={`الگوهای اختصاصی دسته‌بندی ${currentCategory.key} همراه با دکمه‌های متغیر همین بخش`}
+      />
     </div>
   );
 }
@@ -1912,10 +478,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { SystemMessagesOverviewClient } from "@/components/clinic-dashboard/sms/SystemMessagesOverviewClient";
-import {
-  DEFAULT_CLINIC_SYSTEM_CATEGORIES,
-  type ClinicSystemCategoryCardData,
-} from "@/components/clinic-dashboard/sms/clinic-sms-utils";
+import type { ClinicSystemCategoryCardData } from "@/components/clinic-dashboard/sms/clinic-sms-utils";
 import type { CategoryVariableButton } from "@/components/admin-dashboard/sms/types";
 
 export const dynamic = "force-dynamic";
@@ -1924,10 +487,13 @@ export default async function ClinicSystemMessagesPage() {
   const ctx = await getCurrentClinicContext();
   if (!ctx) redirect("/clinic-dashboard/login");
 
-  const [dbCategories, smsSetting] = await Promise.all([
+  const [dbCategories, dbTemplates, smsSetting] = await Promise.all([
     prisma.smsMessageCategory.findMany({
       where: { isActive: true },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    }),
+    prisma.platformSmsTemplate.findMany({
+      select: { id: true, eventCategory: true },
     }),
     prisma.clinicSmsSetting.findUnique({
       where: { clinicId: ctx.clinicId },
@@ -1951,29 +517,24 @@ export default async function ClinicSystemMessagesPage() {
     WALLET_INCREASED: smsSetting?.walletIncreased ?? true,
   };
 
-  const baseCategories =
-    dbCategories.length > 0
-      ? dbCategories.map((c) => ({
-          key: c.key,
-          title: c.title,
-          description: c.description,
-          buttons: Array.isArray(c.buttons)
-            ? (c.buttons as unknown as CategoryVariableButton[])
-            : [],
-        }))
-      : DEFAULT_CLINIC_SYSTEM_CATEGORIES;
+  const countByCategory = new Map<string, number>();
+  for (const tpl of dbTemplates) {
+    countByCategory.set(
+      tpl.eventCategory,
+      (countByCategory.get(tpl.eventCategory) || 0) + 1
+    );
+  }
 
-  const categories: ClinicSystemCategoryCardData[] = baseCategories.map(
-    (c, idx) => ({
-      id: `sys-cat-${idx}`,
-      key: c.key,
-      title: c.title,
-      description: c.description,
-      isEnabled: enabledByCategory[c.key] ?? true,
-      messagesCount: 1,
-      buttons: c.buttons,
-    })
-  );
+  const categories: ClinicSystemCategoryCardData[] = dbCategories.map((c) => ({
+    key: c.key,
+    title: c.title,
+    description: c.description,
+    isEnabled: enabledByCategory[c.key] ?? true,
+    messagesCount: countByCategory.get(c.key) || 0,
+    buttons: Array.isArray(c.buttons)
+      ? (c.buttons as unknown as CategoryVariableButton[])
+      : [],
+  }));
 
   return <SystemMessagesOverviewClient categories={categories} />;
 }
@@ -1985,9 +546,9 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { SystemCategoryDetailClient } from "@/components/clinic-dashboard/sms/SystemCategoryDetailClient";
-import {
-  DEFAULT_CLINIC_SYSTEM_CATEGORIES,
-  type ClinicSystemMessageItem,
+import type {
+  ClinicSystemCategoryCardData,
+  ClinicSystemMessageItem,
 } from "@/components/clinic-dashboard/sms/clinic-sms-utils";
 import type { CategoryVariableButton } from "@/components/admin-dashboard/sms/types";
 
@@ -2021,33 +582,32 @@ export default async function ClinicSystemCategoryDetailPage({
       where: { key: categoryKey },
     }),
     prisma.platformSmsTemplate.findMany({
-      where: { eventCategory: categoryKey },
+      where: {
+        eventCategory: categoryKey,
+        OR: [{ clinicIdPrefix: null }, { clinicIdPrefix: ctx.clinicId }],
+      },
       orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
     }),
   ]);
 
-  const fallbackCat = DEFAULT_CLINIC_SYSTEM_CATEGORIES.find(
-    (c) => c.key === categoryKey
-  );
-
-  const category = dbCategory
+  const category: ClinicSystemCategoryCardData = dbCategory
     ? {
         key: dbCategory.key,
         title: dbCategory.title,
         description: dbCategory.description,
         isEnabled: dbCategory.isActive,
-        messagesCount: dbTemplates.length + 1,
+        messagesCount: dbTemplates.length,
         buttons: Array.isArray(dbCategory.buttons)
           ? (dbCategory.buttons as unknown as CategoryVariableButton[])
           : [],
       }
-    : fallbackCat || {
+    : {
         key: categoryKey,
         title: categoryKey,
         description: null,
         isEnabled: true,
-        messagesCount: dbTemplates.length + 1,
-        buttons: DEFAULT_CLINIC_SYSTEM_CATEGORIES[0].buttons,
+        messagesCount: dbTemplates.length,
+        buttons: [],
       };
 
   const clinicInfo = {
@@ -2059,826 +619,24 @@ export default async function ClinicSystemCategoryDetailPage({
     address: clinicData?.address,
   };
 
-  const defaultAdminItem: ClinicSystemMessageItem = {
-    id: `admin-def-${category.key}`,
-    categoryKey: category.key,
-    title: category.title,
-    templateName: `default-${category.key.toLowerCase()}`,
-    patternText: `%token عزیز، ${category.title} شما در ${clinicInfo.name} ثبت شد.`,
-    sendMethod: 1,
-    isDefaultAdmin: true,
-    isActive: true,
-    approvalStatus: "Approved",
-  };
-
-  const clinicAndAdminTemplates: ClinicSystemMessageItem[] = dbTemplates.map(
-    (t) => ({
-      id: t.id,
-      categoryKey: t.eventCategory,
-      title: t.title,
-      templateName: t.templateName,
-      patternText: t.patternText,
-      sendMethod: t.sendMethod === 2 ? 2 : 1,
-      isDefaultAdmin: !t.clinicIdPrefix,
-      isActive: t.isActive,
-      approvalStatus: t.approvalStatus,
-    })
-  );
+  const messages: ClinicSystemMessageItem[] = dbTemplates.map((t) => ({
+    id: t.id,
+    categoryKey: t.eventCategory,
+    title: t.title,
+    templateName: t.templateName,
+    patternText: t.patternText,
+    sendMethod: t.sendMethod === 2 ? 2 : 1,
+    isDefaultAdmin: !t.clinicIdPrefix,
+    isActive: t.isActive,
+    approvalStatus: t.approvalStatus,
+  }));
 
   return (
     <SystemCategoryDetailClient
       clinic={clinicInfo}
       category={category}
-      messages={[defaultAdminItem, ...clinicAndAdminTemplates]}
+      messages={messages}
     />
   );
-}
-]]></file>
-
-<file path="components/clinic-dashboard/sms/CareMessagesClient.tsx"><![CDATA[
-// components/clinic-dashboard/sms/CareMessagesClient.tsx
-"use client";
-
-import * as React from "react";
-import { useRouter } from "next/navigation";
-import { HeartPulse, Plus, Trash2, X } from "lucide-react";
-import { toast } from "sonner";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import {
-  createCareSmsTemplateAction,
-  deleteCareSmsTemplateAction,
-  toggleCareSmsTemplateAction,
-} from "@/app/clinic-dashboard/(dashboard)/sms/actions";
-
-export interface CareMessageRow {
-  id: string;
-  title: string;
-  serviceId: string | null;
-  serviceTitle: string | null;
-  triggerType: string;
-  offsetHours: number;
-  messageBody: string;
-  isActive: boolean;
-}
-
-export function CareMessagesClient({
-  careMessages,
-  services,
-}: {
-  careMessages: CareMessageRow[];
-  services: Array<{ id: string; title: string }>;
-}) {
-  const router = useRouter();
-  const [modalOpen, setModalOpen] = React.useState(false);
-  const [title, setTitle] = React.useState("");
-  const [serviceId, setServiceId] = React.useState("ALL");
-  const [beforeEnabled, setBeforeEnabled] = React.useState(true);
-  const [beforeOffsetHours, setBeforeOffsetHours] = React.useState("3");
-  const [beforeMessageBody, setBeforeMessageBody] = React.useState("");
-  const [afterEnabled, setAfterEnabled] = React.useState(true);
-  const [afterOffsetHours, setAfterOffsetHours] = React.useState("4");
-  const [afterMessageBody, setAfterMessageBody] = React.useState("");
-  const [isSaving, setIsSaving] = React.useState(false);
-
-  async function handleCreate(e: React.FormEvent) {
-    e.preventDefault();
-    setIsSaving(true);
-    try {
-      const res = await createCareSmsTemplateAction({
-        title: title.trim(),
-        serviceId,
-        beforeEnabled,
-        beforeOffsetHours: Number(beforeOffsetHours) || 3,
-        beforeMessageBody,
-        afterEnabled,
-        afterOffsetHours: Number(afterOffsetHours) || 4,
-        afterMessageBody,
-      });
-
-      if (!res.success) {
-        toast.error(res.error || "خطا در ثبت پیام مراقبتی");
-        return;
-      }
-
-      toast.success("پیام مراقبتی ثبت شد.");
-      setModalOpen(false);
-      setTitle("");
-      setBeforeMessageBody("");
-      setAfterMessageBody("");
-      router.refresh();
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  async function handleToggle(row: CareMessageRow) {
-    const res = await toggleCareSmsTemplateAction(row.id, !row.isActive);
-    if (!res.success) {
-      toast.error(res.error || "خطا در تغییر وضعیت");
-      return;
-    }
-    router.refresh();
-  }
-
-  async function handleDelete(id: string) {
-    const res = await deleteCareSmsTemplateAction(id);
-    if (!res.success) {
-      toast.error(res.error || "خطا در حذف");
-      return;
-    }
-    toast.success("پیام مراقبتی حذف شد.");
-    router.refresh();
-  }
-
-  return (
-    <div className="space-y-6 max-w-5xl mx-auto w-full pb-24" dir="rtl">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">پیام‌های مراقبتی</h1>
-        <p className="text-xs text-muted-foreground mt-1">
-          ارسال خودکار پیام مراقبتی پیش و پس از ویزیت برای خدمات کلینیک
-        </p>
-      </div>
-
-      {careMessages.length === 0 ? (
-        <Card className="border-dashed">
-          <CardContent className="py-14 text-center space-y-2">
-            <HeartPulse className="size-10 mx-auto text-muted-foreground/50" />
-            <p className="text-sm font-medium">
-              هنوز پیام مراقبتی ثبت نشده است
-            </p>
-            <p className="text-xs text-muted-foreground">
-              با دکمه «+» در پایین صفحه پیام مراقبتی قبل یا بعد از ویزیت بسازید.
-            </p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {careMessages.map((item) => (
-            <Card key={item.id} className="border-border/60 shadow-xs">
-              <CardHeader className="pb-2 flex flex-row items-start justify-between gap-2">
-                <div>
-                  <CardTitle className="text-sm font-bold">{item.title}</CardTitle>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {item.serviceTitle || "همه بخش‌ها"} •{" "}
-                    {item.triggerType === "BEFORE_VISIT"
-                      ? `${item.offsetHours.toLocaleString("fa-IR")} ساعت قبل از ویزیت`
-                      : `${item.offsetHours.toLocaleString("fa-IR")} ساعت بعد از ویزیت`}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <Badge
-                    variant={item.isActive ? "default" : "secondary"}
-                    className="text-[10px]"
-                  >
-                    {item.isActive ? "فعال" : "غیرفعال"}
-                  </Badge>
-                  <button
-                    type="button"
-                    onClick={() => handleToggle(item)}
-                    className="text-xs underline text-muted-foreground hover:text-foreground"
-                  >
-                    تغییر
-                  </button>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    onClick={() => handleDelete(item.id)}
-                    className="size-7 text-destructive hover:text-destructive"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <p className="text-xs rounded-lg bg-muted/30 p-3 leading-relaxed">
-                  {item.messageBody}
-                </p>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      <Button
-        type="button"
-        size="icon"
-        onClick={() => setModalOpen(true)}
-        className="fixed bottom-6 left-6 z-40 size-13 rounded-full shadow-lg"
-        title="افزودن پیام مراقبتی"
-      >
-        <Plus className="size-6" />
-      </Button>
-
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-xl rounded-2xl border bg-background p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="text-base font-bold">افزودن پیام‌های مراقبتی</h3>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreate} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium">عنوان *</label>
-                  <Input
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="مثلاً: مراقبت بعد از بوتاکس"
-                    className="text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium">بخش / خدمت</label>
-                  <select
-                    value={serviceId}
-                    onChange={(e) => setServiceId(e.target.value)}
-                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
-                  >
-                    <option value="ALL">همه بخش‌ها</option>
-                    {services.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="rounded-xl border bg-muted/20 p-3 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">پیام قبل از ویزیت</span>
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <Input
-                      type="number"
-                      min={1}
-                      value={beforeOffsetHours}
-                      onChange={(e) => setBeforeOffsetHours(e.target.value)}
-                      className="h-7 w-16 text-xs"
-                    />
-                    <span>ساعت قبل</span>
-                    <input
-                      type="checkbox"
-                      checked={beforeEnabled}
-                      onChange={(e) => setBeforeEnabled(e.target.checked)}
-                    />
-                  </div>
-                </div>
-                <textarea
-                  rows={2}
-                  value={beforeMessageBody}
-                  onChange={(e) => setBeforeMessageBody(e.target.value)}
-                  placeholder="متن پیام قبل از ویزیت..."
-                  className="w-full rounded-lg border border-input bg-background p-2.5 text-xs"
-                />
-              </div>
-
-              <div className="rounded-xl border bg-muted/20 p-3 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold">پیام بعد از ویزیت</span>
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <Input
-                      type="number"
-                      min={1}
-                      value={afterOffsetHours}
-                      onChange={(e) => setAfterOffsetHours(e.target.value)}
-                      className="h-7 w-16 text-xs"
-                    />
-                    <span>ساعت بعد</span>
-                    <input
-                      type="checkbox"
-                      checked={afterEnabled}
-                      onChange={(e) => setAfterEnabled(e.target.checked)}
-                    />
-                  </div>
-                </div>
-                <textarea
-                  rows={2}
-                  value={afterMessageBody}
-                  onChange={(e) => setAfterMessageBody(e.target.value)}
-                  placeholder="متن پیام بعد از ویزیت..."
-                  className="w-full rounded-lg border border-input bg-background p-2.5 text-xs"
-                />
-              </div>
-
-              <Button type="submit" disabled={isSaving} className="w-full text-xs">
-                {isSaving ? "در حال افزودن..." : "افزودن"}
-              </Button>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-]]></file>
-
-<file path="app/clinic-dashboard/(dashboard)/sms/care-messages/page.tsx"><![CDATA[
-// app/clinic-dashboard/(dashboard)/sms/care-messages/page.tsx
-import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
-import { getCurrentClinicContext } from "@/lib/auth/session";
-import {
-  CareMessagesClient,
-  type CareMessageRow,
-} from "@/components/clinic-dashboard/sms/CareMessagesClient";
-
-export const dynamic = "force-dynamic";
-
-export default async function ClinicCareMessagesPage() {
-  const ctx = await getCurrentClinicContext();
-  if (!ctx) redirect("/clinic-dashboard/login");
-
-  const [rows, services] = await Promise.all([
-    prisma.careSmsTemplate.findMany({
-      where: { clinicId: ctx.clinicId },
-      include: { service: { select: { title: true } } },
-      orderBy: { id: "desc" },
-    }),
-    prisma.service.findMany({
-      where: { clinicId: ctx.clinicId },
-      select: { id: true, title: true },
-      orderBy: { title: "asc" },
-    }),
-  ]);
-
-  const careMessages: CareMessageRow[] = rows.map((r) => ({
-    id: r.id,
-    title: r.title,
-    serviceId: r.serviceId,
-    serviceTitle: r.service?.title || null,
-    triggerType: r.triggerType,
-    offsetHours: r.offsetHours,
-    messageBody: r.messageBody,
-    isActive: r.isActive,
-  }));
-
-  return <CareMessagesClient careMessages={careMessages} services={services} />;
-}
-]]></file>
-
-<file path="components/clinic-dashboard/sms/BulkMessagesClient.tsx"><![CDATA[
-// components/clinic-dashboard/sms/BulkMessagesClient.tsx
-"use client";
-
-import * as React from "react";
-import { useRouter } from "next/navigation";
-import { Send, Plus, X } from "lucide-react";
-import { toast } from "sonner";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { formatJalali } from "@/lib/jalali";
-import { createBulkSmsCampaignAction } from "@/app/clinic-dashboard/(dashboard)/sms/actions";
-
-export interface BulkCampaignRow {
-  id: string;
-  title: string;
-  messageBody: string;
-  scheduledFor: string | null;
-  status: string;
-  createdAt: string;
-}
-
-export function BulkMessagesClient({
-  campaigns,
-}: {
-  campaigns: BulkCampaignRow[];
-}) {
-  const router = useRouter();
-  const [modalOpen, setModalOpen] = React.useState(false);
-  const [title, setTitle] = React.useState("");
-  const [messageBody, setMessageBody] = React.useState("");
-  const [scheduledDate, setScheduledDate] = React.useState("");
-  const [scheduledTime, setScheduledTime] = React.useState("");
-  const [isSaving, setIsSaving] = React.useState(false);
-
-  const charCount = messageBody.length;
-  const partsCount = Math.max(1, Math.ceil((charCount + 6) / 70));
-
-  async function handleCreate(e: React.FormEvent) {
-    e.preventDefault();
-    setIsSaving(true);
-    try {
-      const combinedSchedule =
-        scheduledDate && scheduledTime
-          ? `${scheduledDate}T${scheduledTime}`
-          : scheduledDate || null;
-
-      const res = await createBulkSmsCampaignAction({
-        title: title.trim(),
-        messageBody: messageBody.trim(),
-        scheduledFor: combinedSchedule,
-      });
-
-      if (!res.success) {
-        toast.error(res.error || "خطا در ثبت پیامک انبوه");
-        return;
-      }
-
-      toast.success("پیامک انبوه ثبت شد.");
-      setModalOpen(false);
-      setTitle("");
-      setMessageBody("");
-      setScheduledDate("");
-      setScheduledTime("");
-      router.refresh();
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  return (
-    <div className="space-y-6 max-w-5xl mx-auto w-full pb-24" dir="rtl">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">پیام‌های انبوه</h1>
-        <p className="text-xs text-muted-foreground mt-1">
-          ارسال و زمان‌بندی پیامک انبوه برای مراجعین کلینیک
-        </p>
-      </div>
-
-      {campaigns.length === 0 ? (
-        <Card className="border-dashed">
-          <CardContent className="py-14 text-center space-y-2">
-            <Send className="size-10 mx-auto text-muted-foreground/50" />
-            <p className="text-sm font-medium">
-              هنوز پیامک انبوهی ثبت نشده است
-            </p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-3">
-          {campaigns.map((c) => (
-            <Card key={c.id} className="border-border/60 shadow-xs">
-              <CardHeader className="pb-2 flex flex-row items-center justify-between">
-                <CardTitle className="text-sm font-bold">{c.title}</CardTitle>
-                <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="text-[11px]">
-                    {c.status}
-                  </Badge>
-                  <span className="text-xs text-muted-foreground">
-                    {formatJalali(new Date(c.createdAt))}
-                  </span>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <p className="text-xs leading-relaxed whitespace-pre-wrap">
-                  {c.messageBody}
-                </p>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      <Button
-        type="button"
-        size="icon"
-        onClick={() => setModalOpen(true)}
-        className="fixed bottom-6 left-6 z-40 size-13 rounded-full shadow-lg"
-        title="افزودن پیامک انبوه"
-      >
-        <Plus className="size-6" />
-      </Button>
-
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-xl rounded-2xl border bg-background p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h3 className="text-base font-bold">افزودن پیامک انبوه</h3>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreate} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium">عنوان *</label>
-                <Input
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="عنوان پیامک انبوه"
-                  className="text-xs"
-                />
-              </div>
-
-              <div className="rounded-xl border bg-muted/20 p-3 space-y-3">
-                <div className="text-xs font-semibold">زمان‌بندی پیام</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs">تاریخ ارسال</label>
-                    <Input
-                      value={scheduledDate}
-                      onChange={(e) => setScheduledDate(e.target.value)}
-                      placeholder="1405/09/15"
-                      className="text-xs bg-background"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs">ساعت ارسال</label>
-                    <Input
-                      value={scheduledTime}
-                      onChange={(e) => setScheduledTime(e.target.value)}
-                      placeholder="10:30"
-                      className="text-xs bg-background"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-xl border bg-muted/20 p-3 space-y-2">
-                <div className="text-xs font-semibold">محتوای پیام</div>
-                <textarea
-                  required
-                  rows={4}
-                  value={messageBody}
-                  onChange={(e) => setMessageBody(e.target.value)}
-                  placeholder="متن پیام..."
-                  className="w-full rounded-lg border border-input bg-background p-2.5 text-xs"
-                />
-                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                  <span>
-                    کاراکتر: {charCount.toLocaleString("fa-IR")} | پیام:{" "}
-                    {partsCount.toLocaleString("fa-IR")}
-                  </span>
-                  <span>«لغو11» (۶ کاراکتر) در محاسبه لحاظ می‌شود</span>
-                </div>
-              </div>
-
-              <Button type="submit" disabled={isSaving} className="w-full text-xs">
-                {isSaving ? "در حال افزودن..." : "افزودن"}
-              </Button>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-]]></file>
-
-<file path="app/clinic-dashboard/(dashboard)/sms/bulk-messages/page.tsx"><![CDATA[
-// app/clinic-dashboard/(dashboard)/sms/bulk-messages/page.tsx
-import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
-import { getCurrentClinicContext } from "@/lib/auth/session";
-import {
-  BulkMessagesClient,
-  type BulkCampaignRow,
-} from "@/components/clinic-dashboard/sms/BulkMessagesClient";
-
-export const dynamic = "force-dynamic";
-
-export default async function ClinicBulkMessagesPage() {
-  const ctx = await getCurrentClinicContext();
-  if (!ctx) redirect("/clinic-dashboard/login");
-
-  const rows = await prisma.bulkSmsCampaign.findMany({
-    where: { clinicId: ctx.clinicId },
-    orderBy: { createdAt: "desc" },
-  });
-
-  const campaigns: BulkCampaignRow[] = rows.map((r) => ({
-    id: r.id,
-    title: r.title,
-    messageBody: r.messageBody,
-    scheduledFor: r.scheduledFor ? r.scheduledFor.toISOString() : null,
-    status: r.status,
-    createdAt: r.createdAt.toISOString(),
-  }));
-
-  return <BulkMessagesClient campaigns={campaigns} />;
-}
-]]></file>
-
-<file path="components/clinic-dashboard/sms/SmsReportsClient.tsx"><![CDATA[
-// components/clinic-dashboard/sms/SmsReportsClient.tsx
-"use client";
-
-import * as React from "react";
-import { Filter } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { formatJalali } from "@/lib/jalali";
-
-export interface ClinicSmsReportRow {
-  id: string;
-  title: string;
-  messageBody: string;
-  partsCount: number;
-  mobileNumber: string;
-  clientName: string;
-  status: string;
-  sentAt: string;
-}
-
-export function SmsReportsClient({ logs }: { logs: ClinicSmsReportRow[] }) {
-  const [titleFilter, setTitleFilter] = React.useState("");
-  const [phoneFilter, setPhoneFilter] = React.useState("");
-  const [clientFilter, setClientFilter] = React.useState("");
-
-  const filtered = logs.filter((row) => {
-    if (
-      titleFilter.trim() &&
-      !row.title.toLowerCase().includes(titleFilter.trim().toLowerCase())
-    ) {
-      return false;
-    }
-    if (phoneFilter.trim() && !row.mobileNumber.includes(phoneFilter.trim())) {
-      return false;
-    }
-    if (
-      clientFilter.trim() &&
-      !row.clientName.toLowerCase().includes(clientFilter.trim().toLowerCase())
-    ) {
-      return false;
-    }
-    return true;
-  });
-
-  return (
-    <div className="space-y-6 max-w-6xl mx-auto w-full" dir="rtl">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">گزارش ارسال پیامک‌ها</h1>
-        <p className="text-xs text-muted-foreground mt-1">
-          لیست پیامک‌های ارسال‌شده کلینیک همراه با وضعیت و تعداد پیام
-        </p>
-      </div>
-
-      <Card className="border-border/60 shadow-xs">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-bold flex items-center gap-1.5">
-            <Filter className="size-4 text-primary" />
-            فیلترها
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-          <Input
-            value={titleFilter}
-            onChange={(e) => setTitleFilter(e.target.value)}
-            placeholder="عنوان پیام"
-            className="text-xs"
-          />
-          <Input
-            value={clientFilter}
-            onChange={(e) => setClientFilter(e.target.value)}
-            placeholder="نام کاربر / مراجع"
-            className="text-xs"
-          />
-          <Input
-            value={phoneFilter}
-            onChange={(e) => setPhoneFilter(e.target.value)}
-            placeholder="شماره موبایل"
-            className="text-xs"
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setTitleFilter("");
-              setPhoneFilter("");
-              setClientFilter("");
-            }}
-            className="h-9 text-xs"
-          >
-            پاک کردن فیلترها
-          </Button>
-        </CardContent>
-      </Card>
-
-      <div className="overflow-hidden rounded-xl border bg-card">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="text-right">ردیف</TableHead>
-              <TableHead className="text-right">عنوان</TableHead>
-              <TableHead className="text-right">پیام</TableHead>
-              <TableHead className="text-right">تعداد پیام</TableHead>
-              <TableHead className="text-right">تاریخ</TableHead>
-              <TableHead className="text-right">ساعت</TableHead>
-              <TableHead className="text-right">کاربر</TableHead>
-              <TableHead className="text-right">شماره موبایل</TableHead>
-              <TableHead className="text-right">وضعیت</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filtered.length === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={9}
-                  className="py-10 text-center text-xs text-muted-foreground"
-                >
-                  گزارشی یافت نشد.
-                </TableCell>
-              </TableRow>
-            ) : (
-              filtered.map((row, idx) => (
-                <TableRow key={row.id}>
-                  <TableCell className="tabular-nums">
-                    {(idx + 1).toLocaleString("fa-IR")}
-                  </TableCell>
-                  <TableCell className="font-medium">{row.title}</TableCell>
-                  <TableCell className="max-w-xs truncate text-xs">
-                    {row.messageBody}
-                  </TableCell>
-                  <TableCell className="tabular-nums">
-                    {row.partsCount.toLocaleString("fa-IR")}
-                  </TableCell>
-                  <TableCell>{formatJalali(new Date(row.sentAt))}</TableCell>
-                  <TableCell>
-                    {new Date(row.sentAt).toLocaleTimeString("fa-IR", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </TableCell>
-                  <TableCell>{row.clientName}</TableCell>
-                  <TableCell dir="ltr" className="font-mono text-xs">
-                    {row.mobileNumber}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className="text-[10px]">
-                      {row.status}
-                    </Badge>
-                  </TableCell>
-                </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
-    </div>
-  );
-}
-]]></file>
-
-<file path="app/clinic-dashboard/(dashboard)/sms/reports/page.tsx"><![CDATA[
-// app/clinic-dashboard/(dashboard)/sms/reports/page.tsx
-import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
-import { getCurrentClinicContext } from "@/lib/auth/session";
-import {
-  SmsReportsClient,
-  type ClinicSmsReportRow,
-} from "@/components/clinic-dashboard/sms/SmsReportsClient";
-
-export const dynamic = "force-dynamic";
-
-export default async function ClinicSmsReportsPage() {
-  const ctx = await getCurrentClinicContext();
-  if (!ctx) redirect("/clinic-dashboard/login");
-
-  const rows = await prisma.smsLog.findMany({
-    where: { clinicId: ctx.clinicId },
-    include: {
-      client: {
-        include: { user: { select: { fullName: true } } },
-      },
-    },
-    orderBy: { sentAt: "desc" },
-    take: 500,
-  });
-
-  const logs: ClinicSmsReportRow[] = rows.map((r) => ({
-    id: r.id,
-    title: r.title || "پیام سیستمی",
-    messageBody: r.messageBody,
-    partsCount: r.partsCount,
-    mobileNumber: r.mobileNumber,
-    clientName: r.client?.fullName || r.client?.user?.fullName || "—",
-    status: r.status,
-    sentAt: r.sentAt.toISOString(),
-  }));
-
-  return <SmsReportsClient logs={logs} />;
 }
 ]]></file>
