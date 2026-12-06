@@ -26,6 +26,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { CreateClinicDialog } from "@/components/admin-dashboard/CreateClinicDialog";
+import type { PlanOption } from "@/app/admin-dashboard/(dashboard)/clinics/queries";
 
 export interface ClinicUser {
   id: string;
@@ -69,11 +71,13 @@ export const sampleClinics: ClinicUser[] = [
 
 export interface ClinicListProps {
   initialClinics?: ClinicUser[];
+  plans?: PlanOption[];
   onManageClinic?: (clinic: ClinicUser) => void;
 }
 
 export function ClinicsManagementList({
   initialClinics = sampleClinics,
+  plans = [],
   onManageClinic,
 }: ClinicListProps) {
   const router = useRouter();
@@ -150,9 +154,12 @@ export function ClinicsManagementList({
               مشاهده وضعیت اشتراک، مشخصات مدیران مراکز و تمدید لایسنس
             </CardDescription>
           </div>
-          <Badge variant="secondary" className="font-mono text-xs px-2.5">
-            {filteredClinics.length.toLocaleString("fa-IR")} مرکز
-          </Badge>
+          <div className="flex items-center gap-2">
+            <Badge variant="secondary" className="font-mono text-xs px-2.5">
+              {filteredClinics.length.toLocaleString("fa-IR")} مرکز
+            </Badge>
+            <CreateClinicDialog plans={plans} />
+          </div>
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3 pt-1">

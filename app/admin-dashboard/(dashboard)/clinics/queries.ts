@@ -46,3 +46,30 @@ export async function getAdminClinicsList(): Promise<ClinicUser[]> {
     };
   });
 }
+
+export interface PlanOption {
+  id: string;
+  name: string;
+  durationDays: number;
+  maxStaff: number;
+}
+
+/**
+ * پلن‌های فعال برای انتخاب در فرم «افزودن کلینیک جدید»
+ * فقط پلن‌های isActive=true برگردانده می‌شوند تا ادمین نتواند
+ * مرکز جدید را روی یک پلن غیرفعال/آرشیوی ثبت کند.
+ */
+export async function getActivePlansForNewClinic(): Promise<PlanOption[]> {
+  const rows = await prisma.plan.findMany({
+    where: { isActive: true },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+    select: {
+      id: true,
+      name: true,
+      durationDays: true,
+      maxStaff: true,
+    },
+  });
+
+  return rows;
+}
