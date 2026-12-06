@@ -1,0 +1,236 @@
+{
+  "nodes": [
+    {
+      "id": "agents_nextjs_agent_rules",
+      "label": "Next.js Agent Rules",
+      "file_type": "document",
+      "source_file": "C:\\Users\\khpou\\crm\\AGENTS.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "readme_nextjs_template",
+      "label": "Next.js Template",
+      "file_type": "document",
+      "source_file": "C:\\Users\\khpou\\crm\\README.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "readme_shadcn_ui",
+      "label": "shadcn/ui Component Library",
+      "file_type": "concept",
+      "source_file": "C:\\Users\\khpou\\crm\\README.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "docs_kavenegar_otp_kavenegar_sms_gateway",
+      "label": "Kavenegar SMS Gateway",
+      "file_type": "concept",
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "docs_kavenegar_otp_verify_lookup_endpoint",
+      "label": "Verify Lookup Endpoint",
+      "file_type": "concept",
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "docs_kavenegar_otp_sendotpwithkavenegar",
+      "label": "sendOTPWithKavenegar Function",
+      "file_type": "code",
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "docs_kavenegar_otp_tokavenegarreceptor",
+      "label": "toKavenegarReceptor Function",
+      "file_type": "code",
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "docs_kavenegar_otp_otp_flow",
+      "label": "OTP Flow",
+      "file_type": "concept",
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "docs_kavenegar_otp_phone_number_normalization",
+      "label": "Phone Number Normalization",
+      "file_type": "concept",
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "docs_kavenegar_otp_kavenegar_api_key",
+      "label": "KAVENEGAR_API_KEY Environment Variable",
+      "file_type": "concept",
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    },
+    {
+      "id": "docs_kavenegar_otp_kavenegar_verify_template",
+      "label": "KAVENEGAR_VERIFY_TEMPLATE Environment Variable",
+      "file_type": "concept",
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "source_url": null,
+      "captured_at": null,
+      "author": null,
+      "contributor": null
+    }
+  ],
+  "edges": [
+    {
+      "source": "docs_kavenegar_otp_sendotpwithkavenegar",
+      "target": "docs_kavenegar_otp_tokavenegarreceptor",
+      "relation": "calls",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "docs_kavenegar_otp_sendotpwithkavenegar",
+      "target": "docs_kavenegar_otp_kavenegar_api_key",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "docs_kavenegar_otp_sendotpwithkavenegar",
+      "target": "docs_kavenegar_otp_kavenegar_verify_template",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "docs_kavenegar_otp_sendotpwithkavenegar",
+      "target": "docs_kavenegar_otp_verify_lookup_endpoint",
+      "relation": "calls",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "docs_kavenegar_otp_tokavenegarreceptor",
+      "target": "docs_kavenegar_otp_phone_number_normalization",
+      "relation": "implements",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "docs_kavenegar_otp_verify_lookup_endpoint",
+      "target": "docs_kavenegar_otp_kavenegar_sms_gateway",
+      "relation": "implements",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "docs_kavenegar_otp_otp_flow",
+      "target": "docs_kavenegar_otp_sendotpwithkavenegar",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "docs_kavenegar_otp_otp_flow",
+      "target": "docs_kavenegar_otp_verify_lookup_endpoint",
+      "relation": "conceptually_related_to",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md",
+      "source_location": null,
+      "weight": 1.0
+    },
+    {
+      "source": "readme_nextjs_template",
+      "target": "readme_shadcn_ui",
+      "relation": "references",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "C:\\Users\\khpou\\crm\\README.md",
+      "source_location": null,
+      "weight": 1.0
+    }
+  ],
+  "hyperedges": [
+    {
+      "id": "kavenegar_otp_integration",
+      "label": "Kavenegar OTP Integration",
+      "nodes": [
+        "docs_kavenegar_otp_sendotpwithkavenegar",
+        "docs_kavenegar_otp_tokavenegarreceptor",
+        "docs_kavenegar_otp_kavenegar_api_key",
+        "docs_kavenegar_otp_kavenegar_verify_template",
+        "docs_kavenegar_otp_verify_lookup_endpoint"
+      ],
+      "relation": "implement",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "C:\\Users\\khpou\\crm\\docs\\kavenegar-otp.md"
+    }
+  ],
+  "input_tokens": 0,
+  "output_tokens": 0
+}
