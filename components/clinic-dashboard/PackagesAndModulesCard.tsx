@@ -1,3 +1,4 @@
+// components/clinic-dashboard/PackagesAndModulesCard.tsx
 "use client"
 
 import * as React from "react"
@@ -10,33 +11,55 @@ import {
   Percent,
   Headphones,
   Plus,
+  Activity,
 } from "lucide-react"
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 
+// تایپ ساده شده - بدون React Icon
 export interface PackageItem {
   id: string
   title: string
   statusText: string
   badgeText?: string
   colorClass: string
-  iconBgClass: string
-  icon: React.ElementType
+  iconType: "clinic" | "sms" | "storage" | "active" | "inactive" | string
   isActive: boolean
   actionHref: string
 }
 
-export const defaultPackagesList: PackageItem[] = [
+// mapping icon بر اساس type
+const iconMap: Record<string, React.ElementType> = {
+  clinic: Package,
+  sms: MessageSquare,
+  storage: HardDrive,
+  active: Percent,
+  inactive: Bot,
+  ai: Bot,
+  "ai-assistant": Bot,
+  commission: Percent,
+  "call-center": Headphones,
+  accounting: Activity,
+}
+
+const iconBgMap: Record<string, string> = {
+  clinic: "bg-blue-600 text-white",
+  sms: "bg-emerald-500 text-white",
+  storage: "bg-blue-500 text-white",
+  active: "bg-emerald-500 text-white",
+  inactive: "bg-gray-400 text-white",
+}
+
+const defaultPackagesList: PackageItem[] = [
   {
     id: "clinic",
     title: "کلینیک",
     statusText: "۸ روز مانده",
     badgeText: "رو به اتمام",
     colorClass: "border-amber-400/70 bg-amber-50/40 dark:bg-amber-950/15",
-    iconBgClass: "bg-amber-500 text-white",
-    icon: Package,
+    iconType: "clinic",
     isActive: true,
     actionHref: "/clinic-dashboard/packages/clinic",
   },
@@ -45,8 +68,7 @@ export const defaultPackagesList: PackageItem[] = [
     title: "پیامک",
     statusText: "۱ عدد مانده",
     colorClass: "border-border/70 bg-card",
-    iconBgClass: "bg-emerald-500 text-white",
-    icon: MessageSquare,
+    iconType: "sms",
     isActive: true,
     actionHref: "/clinic-dashboard/packages/sms",
   },
@@ -55,21 +77,19 @@ export const defaultPackagesList: PackageItem[] = [
     title: "فضای ذخیره‌سازی",
     statusText: "۲ گیگابایت مانده",
     colorClass: "border-border/70 bg-card",
-    iconBgClass: "bg-blue-500 text-white",
-    icon: HardDrive,
+    iconType: "storage",
     isActive: true,
     actionHref: "/clinic-dashboard/packages/storage",
   },
 ]
 
-export const defaultModulesList: PackageItem[] = [
+const defaultModulesList: PackageItem[] = [
   {
     id: "ai-assistant",
     title: "دستیار هوشمند",
     statusText: "غیرفعال",
     colorClass: "border-border/70 bg-card",
-    iconBgClass: "bg-amber-500 text-white",
-    icon: Bot,
+    iconType: "inactive",
     isActive: false,
     actionHref: "/clinic-dashboard/modules/ai",
   },
@@ -78,8 +98,7 @@ export const defaultModulesList: PackageItem[] = [
     title: "کمیسیون و پرکیس",
     statusText: "۲۰۲ روز مانده",
     colorClass: "border-border/70 bg-card",
-    iconBgClass: "bg-amber-500 text-white",
-    icon: Percent,
+    iconType: "active",
     isActive: true,
     actionHref: "/clinic-dashboard/modules/commission",
   },
@@ -88,8 +107,7 @@ export const defaultModulesList: PackageItem[] = [
     title: "کال سنتر",
     statusText: "غیرفعال",
     colorClass: "border-border/70 bg-card",
-    iconBgClass: "bg-amber-500 text-white",
-    icon: Headphones,
+    iconType: "inactive",
     isActive: false,
     actionHref: "/clinic-dashboard/modules/call-center",
   },
@@ -121,7 +139,8 @@ export function PackagesAndModulesCard({
         {/* ردیف پکیج‌های اصلی */}
         <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
           {packages.map((pkg) => {
-            const Icon = pkg.icon
+            const Icon = iconMap[pkg.iconType] || Package
+            const iconBg = iconBgMap[pkg.iconType] || "bg-blue-600 text-white"
             return (
               <div
                 key={pkg.id}
@@ -129,7 +148,7 @@ export function PackagesAndModulesCard({
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <div
-                    className={`flex size-10 shrink-0 items-center justify-center rounded-xl shadow-xs ${pkg.iconBgClass}`}
+                    className={`flex size-10 shrink-0 items-center justify-center rounded-xl shadow-xs ${iconBg}`}
                   >
                     <Icon className="size-5" />
                   </div>
@@ -179,7 +198,10 @@ export function PackagesAndModulesCard({
 
           <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
             {modules.map((mod) => {
-              const Icon = mod.icon
+              const Icon = iconMap[mod.id] || Bot
+              const iconBg = mod.isActive
+                ? "bg-emerald-500 text-white"
+                : "bg-gray-400 text-white"
               return (
                 <div
                   key={mod.id}
@@ -187,7 +209,7 @@ export function PackagesAndModulesCard({
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <div
-                      className={`flex size-10 shrink-0 items-center justify-center rounded-xl shadow-xs ${mod.iconBgClass}`}
+                      className={`flex size-10 shrink-0 items-center justify-center rounded-xl shadow-xs ${iconBg}`}
                     >
                       <Icon className="size-5" />
                     </div>

@@ -86,17 +86,17 @@ export async function getDashboardStatsAction(): Promise<{
       }),
     ]);
 
-    // سرویس‌های ارائه‌شده (ProvidedService)
+    // سرویس‌های ارائه‌شده (ProvidedService) - از طریق client.clinicId
     const [servicesYesterday, servicesToday] = await Promise.all([
       prisma.providedService.count({
         where: {
-          clinicId: ctx.clinicId,
+          client: { clinicId: ctx.clinicId },
           createdAt: { gte: yesterdayStart, lte: yesterdayEnd },
         },
       }),
       prisma.providedService.count({
         where: {
-          clinicId: ctx.clinicId,
+          client: { clinicId: ctx.clinicId },
           createdAt: { gte: todayStart, lte: todayEnd },
         },
       }),
@@ -118,18 +118,18 @@ export async function getDashboardStatsAction(): Promise<{
       }),
     ]);
 
-    // پیام‌های SMS ارسالی (SmsLog)
+    // پیام‌های SMS ارسالی (SmsLog) - فیلد زمان ارسال: sentAt
     const [messagesYesterday, messagesToday] = await Promise.all([
       prisma.smsLog.count({
         where: {
           clinicId: ctx.clinicId,
-          createdAt: { gte: yesterdayStart, lte: yesterdayEnd },
+          sentAt: { gte: yesterdayStart, lte: yesterdayEnd },
         },
       }),
       prisma.smsLog.count({
         where: {
           clinicId: ctx.clinicId,
-          createdAt: { gte: todayStart, lte: todayEnd },
+          sentAt: { gte: todayStart, lte: todayEnd },
         },
       }),
     ]);

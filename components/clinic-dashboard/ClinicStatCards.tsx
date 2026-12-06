@@ -1,3 +1,4 @@
+// components/clinic-dashboard/ClinicStatCards.tsx
 "use client"
 
 import * as React from "react"
@@ -15,10 +16,10 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 
+// داده‌های ساده - آیکون بر اساس id در سمت کلاینت انتخاب می‌شود
 export interface StatItem {
   id: string
   title: string
-  icon: React.ElementType
   cardBg: string
   iconBg: string
   dotColor: string
@@ -26,11 +27,18 @@ export interface StatItem {
   rows: { label: string; value: string }[]
 }
 
+// mapping icon بر اساس id (فقط سمت کلاینت)
+const iconMap: Record<string, React.ElementType> = {
+  records: FolderOpen,
+  services: Activity,
+  appointments: CalendarDays,
+  messages: MessageCircle,
+}
+
 export const defaultClinicStats: StatItem[] = [
   {
     id: "records",
     title: "پرونده‌ها",
-    icon: FolderOpen,
     cardBg: "bg-blue-50/70 dark:bg-blue-950/20 border-blue-200/60 dark:border-blue-900/40",
     iconBg: "bg-blue-500 text-white",
     dotColor: "bg-blue-500",
@@ -43,7 +51,6 @@ export const defaultClinicStats: StatItem[] = [
   {
     id: "services",
     title: "سرویس‌ها",
-    icon: Activity,
     cardBg: "bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200/60 dark:border-emerald-900/40",
     iconBg: "bg-emerald-500 text-white",
     dotColor: "bg-emerald-500",
@@ -56,7 +63,6 @@ export const defaultClinicStats: StatItem[] = [
   {
     id: "appointments",
     title: "نوبت‌ها",
-    icon: CalendarDays,
     cardBg: "bg-purple-50/70 dark:bg-purple-950/20 border-purple-200/60 dark:border-purple-900/40",
     iconBg: "bg-purple-500 text-white",
     dotColor: "bg-purple-500",
@@ -69,7 +75,6 @@ export const defaultClinicStats: StatItem[] = [
   {
     id: "messages",
     title: "پیام‌ها",
-    icon: MessageCircle,
     cardBg: "bg-amber-50/70 dark:bg-amber-950/20 border-amber-200/60 dark:border-amber-900/40",
     iconBg: "bg-amber-500 text-white",
     dotColor: "bg-amber-500",
@@ -85,7 +90,7 @@ export function ClinicStatCards({ stats = defaultClinicStats }: { stats?: StatIt
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" dir="rtl">
       {stats.map((stat) => {
-        const Icon = stat.icon
+        const Icon = iconMap[stat.id] || FolderOpen
         return (
           <Card key={stat.id} className={`border shadow-xs transition-all hover:shadow-sm ${stat.cardBg}`}>
             <CardHeader className="flex flex-row items-center justify-between pb-3 space-y-0">
