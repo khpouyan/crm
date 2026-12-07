@@ -15,7 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatJalali } from "@/lib/jalali";
+import { formatJalali } from "@/lib/localization/jalali";
 
 export interface ClinicSmsReportRow {
   id: string;

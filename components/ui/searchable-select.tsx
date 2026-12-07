@@ -14,8 +14,8 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@/components/ui/combobox";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
-import { cn } from "@/lib/utils";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import { cn } from "@/lib/core/utils";
 
 export interface SearchableSelectOption {
   value: string;

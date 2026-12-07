@@ -1,7 +1,7 @@
 // app/clinic-dashboard/(dashboard)/queries.ts
 "use server";
 
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { startOfDay, endOfDay, subDays } from "date-fns";
 

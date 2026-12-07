@@ -1,10 +1,10 @@
 // app/clinic-dashboard/(dashboard)/settings/appointments/staff-schedule/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { toGregorian, toJalali } from "@/lib/jalali";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
+import { toGregorian, toJalali } from "@/lib/localization/jalali";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import {
   StaffScheduleClient,
   type StaffMemberScheduleProfile,

@@ -6,12 +6,12 @@ import { usePathname } from "next/navigation";
 import {
   applyShadcnThemePreset,
   getUserPresetStorageKey,
-} from "./panel-settings/theme-presets-section";
+} from "../settings/panel-settings/theme-presets-section";
 import {
   applyFontPreferences,
   getUserFontSizeStorageKey,
   getUserFontStorageKey,
-} from "./panel-settings/font-settings-section";
+} from "../settings/panel-settings/font-settings-section";
 
 function readStorageWithFallback(
   userKey: string,

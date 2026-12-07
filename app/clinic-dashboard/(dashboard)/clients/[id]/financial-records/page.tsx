@@ -1,9 +1,9 @@
 // app/clinic-dashboard/(dashboard)/clients/[id]/financial-records/page.tsx
 import { notFound, redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { ClientFinancialRecordsClient } from "@/components/clinic-dashboard/client-financial-records-client";
+import { ClientFinancialRecordsClient } from "@/components/clinic-dashboard/clients/client-financial-records-client";
 
 export const metadata = {
   title: "گزارش مالی مراجع | پنل کلینیک",

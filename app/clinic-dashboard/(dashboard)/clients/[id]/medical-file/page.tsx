@@ -1,9 +1,9 @@
 // app/clinic-dashboard/(dashboard)/clients/[id]/medical-file/page.tsx
 import { notFound, redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { ClientMedicalFileClient } from "@/components/clinic-dashboard/client-medical-file-client";
+import { ClientMedicalFileClient } from "@/components/clinic-dashboard/clients/client-medical-file-client";
 
 export const metadata = {
   title: "پرونده پزشکی مراجع | پنل کلینیک",

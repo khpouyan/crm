@@ -1,6 +1,6 @@
 // app/clinic-dashboard/(dashboard)/layout.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { getClinicEnabledModuleKeys } from "@/lib/clinic-permissions";
 import {
@@ -8,9 +8,9 @@ import {
   SidebarInset,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
-import { ClinicSidebar } from "@/components/clinic-dashboard/ClinicSidebar";
+import { ClinicSidebar } from "@/components/clinic-dashboard/common/clinic-sidebar";
 import { ModeToggle } from "@/components/mode-toggle";
-import { UserAppearanceSync } from "@/components/clinic-dashboard/user-appearance-sync";
+import { UserAppearanceSync } from "@/components/clinic-dashboard/common/user-appearance-sync";
 
 export default async function ClinicLayout({
   children,

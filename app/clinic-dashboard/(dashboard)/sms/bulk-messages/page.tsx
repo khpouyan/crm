@@ -1,11 +1,11 @@
 // app/clinic-dashboard/(dashboard)/sms/bulk-messages/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import {
   BulkMessagesClient,
   type BulkCampaignRow,
-} from "@/components/clinic-dashboard/sms/BulkMessagesClient";
+} from "@/components/clinic-dashboard/sms/bulk-messages-client";
 
 export const dynamic = "force-dynamic";
 

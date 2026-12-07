@@ -4,7 +4,7 @@ import { DirectionProvider } from "@base-ui/react/direction-provider"
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 import * as React from "react"
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/core/utils"
 
 function TooltipProvider({
   delay = 600,

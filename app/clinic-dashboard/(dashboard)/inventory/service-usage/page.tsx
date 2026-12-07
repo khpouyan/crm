@@ -2,11 +2,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Stethoscope, Eye, Pencil } from "lucide-react";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { parsePaginationParams } from "@/lib/inventory/pagination-helper";
-import { formatJalaliNumeric } from "@/lib/jalali";
+import { parsePaginationParams } from "@/lib/domain/inventory/pagination-helper";
+import { formatJalaliNumeric } from "@/lib/localization/jalali";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {

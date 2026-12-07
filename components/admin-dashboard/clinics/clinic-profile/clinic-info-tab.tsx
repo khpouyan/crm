@@ -17,7 +17,7 @@ import {
   CitySelector,
   type CitySelectorValue,
 } from "@/components/ui/city-selector";
-import { persianProvinces } from "@/lib/persian-provinces";
+import { persianProvinces } from "@/lib/localization/persian-provinces";
 import type { ClinicSocials } from "./types";
 
 interface ClinicInfoTabProps {

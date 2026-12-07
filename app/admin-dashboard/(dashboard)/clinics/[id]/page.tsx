@@ -1,9 +1,9 @@
 // app/admin-dashboard/(dashboard)/clinics/[id]/page.tsx
 import { notFound } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { ensureDefaultPlatformModules } from "@/lib/clinic-permissions";
-import { ClinicProfile } from "@/components/admin-dashboard/ClinicProfile";
-import type { ClinicModulesState } from "@/components/admin-dashboard/clinic-profile/types";
+import { ClinicProfile } from "@/components/admin-dashboard/clinics/clinic-profile";
+import type { ClinicModulesState } from "@/components/admin-dashboard/clinics/clinic-profile/types";
 
 export const dynamic = "force-dynamic";
 

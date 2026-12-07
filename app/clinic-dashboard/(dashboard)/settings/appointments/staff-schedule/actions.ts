@@ -3,11 +3,11 @@
 
 import { revalidatePath } from "next/cache";
 import { ServiceTimingMode, StaffScheduleStatus } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
-import { toGregorian } from "@/lib/jalali";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import { toGregorian } from "@/lib/localization/jalali";
 
 const STAFF_SCHEDULE_PATH =
   "/clinic-dashboard/settings/appointments/staff-schedule";

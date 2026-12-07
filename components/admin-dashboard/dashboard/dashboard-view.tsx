@@ -1,10 +1,10 @@
 import React from "react";
-import { StatsCards } from "./StatsCards";
-import { ServerStatusCard } from "./ServerStatusCard";
-import { SmsPanelCard } from "./SmsPanelCard";
-import { CloudStorageCard } from "./CloudStorageCard";
-import { ClinicsDistributionCard } from "./ClinicsDistributionCard";
-import { TicketsStatusCard } from "./TicketsStatusCard";
+import { StatsCards } from "./stats-cards";
+import { ServerStatusCard } from "./server-status-card";
+import { SmsPanelCard } from "./sms-panel-card";
+import { CloudStorageCard } from "./cloud-storage-card";
+import { ClinicsDistributionCard } from "./clinics-distribution-card";
+import { TicketsStatusCard } from "./tickets-status-card";
 
 export default function DashboardView() {
   return (

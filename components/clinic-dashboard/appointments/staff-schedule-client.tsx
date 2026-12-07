@@ -73,11 +73,11 @@ import {
   generateBulkStaffSchedulesAction,
   deleteStaffScheduleAction,
 } from "@/app/clinic-dashboard/(dashboard)/settings/appointments/staff-schedule/actions"
-import { toGregorian, toJalali } from "@/lib/jalali"
-import * as persianHolidaysLib from "@/lib/persian-holidays"
-import "@/lib/persian-holidays-data"
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits"
-import { cn } from "@/lib/utils"
+import { toGregorian, toJalali } from "@/lib/localization/jalali"
+import * as persianHolidaysLib from "@/lib/localization/persian-holidays"
+import "@/lib/localization/persian-holidays-data"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
+import { cn } from "@/lib/core/utils"
 
 export interface ClinicWorkingDaySummary {
   isClinicHoliday: boolean

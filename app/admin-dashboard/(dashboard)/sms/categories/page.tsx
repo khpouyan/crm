@@ -1,6 +1,6 @@
 // app/admin-dashboard/(dashboard)/sms/categories/page.tsx
-import { prisma } from "@/lib/prisma";
-import { SmsCategoryManager } from "@/components/admin-dashboard/sms/SmsCategoryManager";
+import { prisma } from "@/lib/core/prisma";
+import { SmsCategoryManager } from "@/components/admin-dashboard/sms/sms-category-manager";
 import type {
   AdminSmsTemplateItem,
   CategoryVariableButton,

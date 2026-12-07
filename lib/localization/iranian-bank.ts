@@ -1,4 +1,4 @@
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
 
 export type IranianBankId =
   | "blubank"

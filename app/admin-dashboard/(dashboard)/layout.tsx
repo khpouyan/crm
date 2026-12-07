@@ -1,7 +1,7 @@
 // app/admin-dashboard/(dashboard)/layout.tsx
 import { redirect } from "next/navigation";
 import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
-import { AdminSidebar } from "@/components/admin-dashboard/AdminSidebar";
+import { AdminSidebar } from "@/components/admin-dashboard/common/admin-sidebar";
 import { ModeToggle } from "@/components/mode-toggle";
 import { getCurrentSuperAdmin } from "@/lib/auth/admin-session";
 

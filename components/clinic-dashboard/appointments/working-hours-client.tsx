@@ -82,8 +82,8 @@ import {
   toGregorian,
   toJalali,
   formatJalali,
-} from "@/lib/jalali"
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits"
+} from "@/lib/localization/jalali"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
 import {
   upsertClinicWorkingDayAction,
   resetClinicWorkingDayAction,
@@ -91,7 +91,7 @@ import {
   type ShiftCategory,
   type WorkingShiftInput,
 } from "@/app/clinic-dashboard/(dashboard)/settings/appointments/working-hours/actions"
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/core/utils"
 
 export interface DayScheduleRecord {
   dateIso: string

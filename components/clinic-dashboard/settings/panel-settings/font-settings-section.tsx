@@ -4,7 +4,7 @@
 import * as React from "react";
 import { Type } from "lucide-react";
 import { toastManager } from "@/components/ui/toast";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/core/utils";
 
 export interface FontOption {
   id: string;

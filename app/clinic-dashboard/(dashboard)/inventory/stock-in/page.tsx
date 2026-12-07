@@ -1,11 +1,11 @@
 // app/clinic-dashboard/(dashboard)/inventory/stock-in/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { parsePaginationParams } from "@/lib/inventory/pagination-helper";
-import { checkClinicExportCapability } from "@/lib/export/data-export";
-import { InventoryStockInClient } from "@/components/clinic-dashboard/inventory-stock-in-client";
+import { parsePaginationParams } from "@/lib/domain/inventory/pagination-helper";
+import { checkClinicExportCapability } from "@/lib/data/data-export";
+import { InventoryStockInClient } from "@/components/clinic-dashboard/inventory/inventory-stock-in-client";
 
 export const metadata = {
   title: "ورود کالا به انبار | انبار",

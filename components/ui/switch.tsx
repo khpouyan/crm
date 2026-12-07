@@ -2,7 +2,7 @@
 
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch"
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/core/utils"
 
 /**
  * Linear-style motion on the stock colors. The thumb travels on a spring

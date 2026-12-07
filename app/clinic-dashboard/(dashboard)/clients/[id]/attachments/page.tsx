@@ -1,8 +1,8 @@
 import { notFound, redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { ClientAttachmentsClient } from "@/components/clinic-dashboard/client-attachments-client";
+import { ClientAttachmentsClient } from "@/components/clinic-dashboard/clients/client-attachments-client";
 
 export const metadata = {
   title: "ضمیمه‌های پرونده | پنل کلینیک",

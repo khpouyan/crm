@@ -3,7 +3,7 @@ import { DirectionProvider } from "@base-ui/react/direction-provider"
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
 import { ToastProvider } from "@/components/ui/toast"
-import { fontVariables } from "@/lib/fonts"
+import { fontVariables } from "@/lib/core/fonts"
 
 export default function RootLayout({
   children,

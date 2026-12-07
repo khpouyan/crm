@@ -1,6 +1,6 @@
 // lib/auth/admin-session.ts
 import { cookies } from "next/headers";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 
 export const ADMIN_SESSION_COOKIE_NAME = "admin_session_token";
 

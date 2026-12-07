@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/select"
 import { DatePicker } from "@/components/ui/date-picker"
 import { PriceInput } from "@/components/ui/price-input"
-import type { InvoiceCalculationResult } from "@/lib/finance/invoice-calculator"
+import type { InvoiceCalculationResult } from "@/lib/domain/accounting/invoice-calculator"
 import {
   ResponsiveTimePicker,
   ResponsiveTimePickerContent,
@@ -48,8 +48,8 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits"
-import { toPersianDigits } from "@/lib/persian-date"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
+import { toPersianDigits } from "@/lib/localization/persian-date"
 import type {
   DraftInstallmentRow,
   DraftPaymentRow,

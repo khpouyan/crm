@@ -2,14 +2,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
 import {
   formatKavenegarDeliveryLabel,
   getKavenegarSmsStatusByMessageIds,
   getKavenegarSmsStatusByReceptor,
-} from "@/lib/kavenegar/kavenegar-status";
+} from "@/lib/integrations/kavenegar/kavenegar-status";
 
 export async function refreshClientSmsStatusesAction(clientId: string) {
   try {

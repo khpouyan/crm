@@ -1,5 +1,5 @@
 import { getStaffsPageData } from "./actions";
-import { StaffsClient } from "@/components/clinic-dashboard/staffs-client";
+import { StaffsClient } from "@/components/clinic-dashboard/staffs/staffs-client";
 
 export const metadata = {
   title: "مدیریت پرسنل و سطح دسترسی‌ها",

@@ -34,12 +34,12 @@ import {
   startOfDay,
   startOfMonth,
   type CalendarType,
-} from "@/lib/persian-date"
+} from "@/lib/localization/persian-date"
 import {
   getHolidaysInRange,
   type ResolvedHoliday,
-} from "@/lib/persian-holidays"
-import { cn } from "@/lib/utils"
+} from "@/lib/localization/persian-holidays"
+import { cn } from "@/lib/core/utils"
 
 /**
  * "shamsi" renders the Jalali/Solar Hijri calendar via `@daypicker/persian`
@@ -47,7 +47,7 @@ import { cn } from "@/lib/utils"
  * plain Gregorian calendar via `react-day-picker` (enUS locale, LTR, Latin
  * numerals).
  */
-export type { CalendarType } from "@/lib/persian-date"
+export type { CalendarType } from "@/lib/localization/persian-date"
 
 // A fixed, non-time-dependent placeholder month used only for the very first
 // render (server + initial client) when the caller controls neither `month`

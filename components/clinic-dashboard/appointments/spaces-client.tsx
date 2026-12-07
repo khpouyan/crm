@@ -65,7 +65,7 @@ import {
   toggleClinicSpaceRuleAction,
   deleteClinicSpaceAction,
 } from "@/app/clinic-dashboard/(dashboard)/settings/appointments/spaces/actions"
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/core/utils"
 
 export interface ClinicServiceSummary {
   id: string

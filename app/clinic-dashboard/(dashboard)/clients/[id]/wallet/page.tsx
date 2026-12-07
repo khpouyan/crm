@@ -1,9 +1,9 @@
 // app/clinic-dashboard/(dashboard)/clients/[id]/wallet/page.tsx
 import { notFound, redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { ClientWalletClient } from "@/components/clinic-dashboard/client-wallet-client";
+import { ClientWalletClient } from "@/components/clinic-dashboard/clients/client-wallet-client";
 
 export const metadata = {
   title: "کیف پول مراجع | پنل کلینیک",

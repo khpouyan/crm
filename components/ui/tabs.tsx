@@ -5,7 +5,7 @@ import { cva } from "class-variance-authority"
 import { motion } from "motion/react"
 import * as React from "react"
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/core/utils"
 
 const tabsListVariants = cva(
   "relative inline-flex items-center data-[orientation=vertical]:flex-col",

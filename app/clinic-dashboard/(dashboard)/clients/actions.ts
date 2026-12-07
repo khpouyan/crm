@@ -2,15 +2,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import {
   hasPermission,
   canAccessServiceCategory,
 } from "@/lib/permissions";
-import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
-import { calculateInvoiceFinancials } from "@/lib/finance/invoice-calculator";
+import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import { calculateInvoiceFinancials } from "@/lib/domain/accounting/invoice-calculator";
 
 export interface CreateClientInput {
   fullName: string;

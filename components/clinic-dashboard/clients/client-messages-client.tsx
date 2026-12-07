@@ -36,7 +36,7 @@ import {
   ResponsiveDialogDescription,
   ResponsiveDialogTrigger,
 } from "@/components/ui/responsive-dialog";
-import { formatJalali } from "@/lib/jalali";
+import { formatJalali } from "@/lib/localization/jalali";
 import { sendClientQuickSmsAction } from "@/app/clinic-dashboard/(dashboard)/clients/actions";
 import { refreshClientSmsStatusesAction } from "@/app/clinic-dashboard/(dashboard)/clients/[id]/messages/actions";
 

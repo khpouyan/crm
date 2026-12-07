@@ -20,8 +20,8 @@ import {
 import type { WheelPickerOption } from "@/components/ui/wheel-picker"
 import { WheelPicker, WheelPickerWrapper } from "@/components/ui/wheel-picker"
 import { useIsMobile } from "@/hooks/use-media-query"
-import { toPersianDigits, type DigitStyle } from "@/lib/persian-date"
-import { cn } from "@/lib/utils"
+import { toPersianDigits, type DigitStyle } from "@/lib/localization/persian-date"
+import { cn } from "@/lib/core/utils"
 
 /** Time-of-day value. Plain fields, not a `Date` -- a clock has no calendar date. */
 export interface TimePickerValue {

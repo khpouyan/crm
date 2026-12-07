@@ -1,4 +1,4 @@
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
 
 /**
  * 3-digit issuance-office prefixes assigned by Iran's National Organization

@@ -1,6 +1,6 @@
 // app/admin-dashboard/(dashboard)/clinics/queries.ts
-import { prisma } from "@/lib/prisma";
-import type { ClinicUser } from "@/components/admin-dashboard/ClinicsManagementList";
+import { prisma } from "@/lib/core/prisma";
+import type { ClinicUser } from "@/components/admin-dashboard/clinics/clinics-management-list";
 
 export async function getAdminClinicsList(): Promise<ClinicUser[]> {
   const rows = await prisma.clinic.findMany({

@@ -23,10 +23,10 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { DatePicker } from "@/components/ui/date-picker";
-import { formatJalali } from "@/lib/jalali";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
-import { isValidNationalId } from "@/lib/national-id";
-import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile";
+import { formatJalali } from "@/lib/localization/jalali";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import { isValidNationalId } from "@/lib/localization/national-id";
+import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile";
 import { updateClientAdditionalInfoAction } from "@/app/clinic-dashboard/(dashboard)/clients/actions";
 
 interface ClientAdditionalInfoClientProps {

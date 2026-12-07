@@ -26,7 +26,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { CreateClinicDialog } from "@/components/admin-dashboard/CreateClinicDialog";
+import { CreateClinicDialog } from "@/components/admin-dashboard/clinics/create-clinic-dialog";
 import type { PlanOption } from "@/app/admin-dashboard/(dashboard)/clinics/queries";
 
 export interface ClinicUser {

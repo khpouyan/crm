@@ -1,16 +1,16 @@
 // app/clinic-dashboard/(dashboard)/clients/[id]/invoices/[invoiceId]/edit/page.tsx
 import { notFound, redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission, buildServiceScopeFilter } from "@/lib/permissions";
 import {
   InvoiceWizardContainer,
   type InitialInvoiceEditData,
-} from "@/components/clinic-dashboard/invoice-wizard/invoice-wizard-container";
+} from "@/components/clinic-dashboard/invoices/invoice-wizard/invoice-wizard-container";
 import type {
   AttributeEntry,
   DraftServiceAccordionBlock,
-} from "@/components/clinic-dashboard/invoice-wizard/types";
+} from "@/components/clinic-dashboard/invoices/invoice-wizard/types";
 
 export const metadata = {
   title: "ویرایش فاکتور و جزئیات سرویس | پنل کلینیک",

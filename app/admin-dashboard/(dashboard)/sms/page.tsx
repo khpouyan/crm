@@ -1,8 +1,8 @@
 // app/admin-dashboard/(dashboard)/sms/page.tsx
 import Link from "next/link";
 import { Layers } from "lucide-react";
-import { getAccountInfo } from "@/lib/kavenegar/kavenegar-account";
-import { SmsBalanceOverview } from "@/components/admin-dashboard/sms/SmsBalanceOverview";
+import { getAccountInfo } from "@/lib/integrations/kavenegar/kavenegar-account";
+import { SmsBalanceOverview } from "@/components/admin-dashboard/sms/sms-balance-overview";
 import { Button } from "@/components/ui/button";
 import {
   KAVENEGAR_SMS_COST_WITH_TAX,

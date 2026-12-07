@@ -11,7 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ExportEntityType } from "@/lib/export/data-export";
+import { ExportEntityType } from "@/lib/data/data-export";
 
 interface ExportDataMenuProps {
   entity: ExportEntityType;

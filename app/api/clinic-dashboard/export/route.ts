@@ -5,7 +5,7 @@ import {
   generateExportPayload,
   ExportEntityType,
   ExportFormat,
-} from "@/lib/export/data-export";
+} from "@/lib/data/data-export";
 
 export async function GET(req: NextRequest) {
   try {

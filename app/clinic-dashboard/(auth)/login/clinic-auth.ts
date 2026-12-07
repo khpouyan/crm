@@ -4,10 +4,10 @@
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
-import { sendOTPWithKavenegar } from "@/lib/kavenegar/kavenegar";
-import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
+import { prisma } from "@/lib/core/prisma";
+import { sendOTPWithKavenegar } from "@/lib/integrations/kavenegar/kavenegar";
+import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import {
   createSession,
   destroySession,

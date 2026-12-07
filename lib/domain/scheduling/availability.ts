@@ -6,9 +6,9 @@ import {
   ServiceTimingMode,
   StaffScheduleStatus,
 } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
-import { toGregorian, toJalali } from "@/lib/jalali";
+import { prisma } from "@/lib/core/prisma";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import { toGregorian, toJalali } from "@/lib/localization/jalali";
 
 export interface TimeWindow {
   startMinutes: number;

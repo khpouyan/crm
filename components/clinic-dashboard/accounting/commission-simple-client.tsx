@@ -26,7 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import {
   AccountingStatCard,
   CollapsibleFilterPanel,

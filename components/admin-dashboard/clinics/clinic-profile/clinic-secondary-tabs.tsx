@@ -4,7 +4,7 @@
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { TabsContent } from "@/components/ui/tabs";
-import { formatJalali } from "@/lib/jalali";
+import { formatJalali } from "@/lib/localization/jalali";
 import type {
   ClinicTicketSummary,
   ClinicSmsSummary,

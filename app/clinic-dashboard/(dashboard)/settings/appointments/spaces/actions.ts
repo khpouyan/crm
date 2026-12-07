@@ -3,10 +3,10 @@
 
 import { revalidatePath } from "next/cache";
 import { ClinicSpaceType } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 
 export interface UpsertClinicSpaceInput {
   id?: string;

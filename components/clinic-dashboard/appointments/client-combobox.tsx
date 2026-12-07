@@ -36,10 +36,10 @@ import {
   quickCreateClientAction,
   type CreatedClientSummary,
 } from "@/app/clinic-dashboard/(dashboard)/calendar/actions"
-import { isValidNationalId } from "@/lib/national-id"
-import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile"
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits"
-import { cn } from "@/lib/utils"
+import { isValidNationalId } from "@/lib/localization/national-id"
+import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
+import { cn } from "@/lib/core/utils"
 
 export interface ClientComboboxItem {
   id: string

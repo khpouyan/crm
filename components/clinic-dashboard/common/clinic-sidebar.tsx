@@ -48,7 +48,7 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar"
-import { LogoutButton } from "@/components/clinic-dashboard/logout-button"
+import { LogoutButton } from "@/components/clinic-dashboard/common/logout-button"
 import { PermissionKey } from "@/lib/permissions"
 
 export interface SidebarUserProp {

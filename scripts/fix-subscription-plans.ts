@@ -1,6 +1,6 @@
 // scripts/fix-subscription-plans.ts
 import "dotenv/config";
-import { prisma } from "../lib/prisma";
+import { prisma } from "../lib/core/prisma";
 
 async function main() {
   const deleted = await prisma.$executeRawUnsafe(`

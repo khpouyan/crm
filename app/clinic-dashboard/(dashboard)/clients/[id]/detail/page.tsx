@@ -1,11 +1,11 @@
 import { notFound, redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import {
   hasPermission,
   buildProvidedServiceScopeFilter,
 } from "@/lib/permissions";
-import { ClientDetailPrintClient } from "@/components/clinic-dashboard/client-detail-print-client";
+import { ClientDetailPrintClient } from "@/components/clinic-dashboard/clients/client-detail-print-client";
 
 export const metadata = {
   title: "گزارش پرونده و پرینت | پنل کلینیک",

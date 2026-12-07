@@ -1,6 +1,6 @@
 // app/admin-dashboard/(dashboard)/clinics/page.tsx
 import { getActivePlansForNewClinic, getAdminClinicsList } from "./queries";
-import { ClinicsManagementList } from "@/components/admin-dashboard/ClinicsManagementList";
+import { ClinicsManagementList } from "@/components/admin-dashboard/clinics/clinics-management-list";
 
 export const dynamic = "force-dynamic";
 

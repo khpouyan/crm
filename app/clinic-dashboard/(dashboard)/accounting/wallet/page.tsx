@@ -1,5 +1,5 @@
 // app/clinic-dashboard/(dashboard)/accounting/wallet/page.tsx
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { AccountingWalletClient } from "@/components/clinic-dashboard/accounting/wallet-report-client";
 

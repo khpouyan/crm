@@ -5,7 +5,7 @@ import { CheckIcon, ChevronDownIcon } from "lucide-react"
 import * as React from "react"
 
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/core/utils"
 
 /**
  * SelectContent renders through a Portal, so it doesn't inherit `dir` from a

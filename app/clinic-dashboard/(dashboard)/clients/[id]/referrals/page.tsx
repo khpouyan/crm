@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Users, Gift } from "lucide-react";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { formatJalali } from "@/lib/jalali";
+import { formatJalali } from "@/lib/localization/jalali";
 import {
   Table,
   TableBody,

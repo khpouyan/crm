@@ -3,11 +3,11 @@
 
 import { revalidatePath } from "next/cache";
 import { AccountingEntryType } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
-import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile";
 
 function canManageAccounting(
   ctx: NonNullable<Awaited<ReturnType<typeof getCurrentClinicContext>>>

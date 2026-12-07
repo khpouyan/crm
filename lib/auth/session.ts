@@ -1,7 +1,7 @@
 // lib/auth/session.ts
 import { cookies } from "next/headers";
 import crypto from "crypto";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 
 export const SESSION_COOKIE_NAME = "clinic_session_token";
 const SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // ۷ روز به میلی‌ثانیه

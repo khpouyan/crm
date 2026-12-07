@@ -1,6 +1,6 @@
 // app/clinic-dashboard/(dashboard)/settings/appointments/spaces/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
 import {

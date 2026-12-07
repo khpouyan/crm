@@ -4,11 +4,11 @@ import {
   isBefore,
   toParts,
   type CalendarType,
-} from "@/lib/persian-date"
+} from "@/lib/localization/persian-date"
 import {
   persianHolidaysData,
   type PersianHolidayEntry,
-} from "@/lib/persian-holidays-data"
+} from "@/lib/localization/persian-holidays-data"
 
 export interface ResolvedHoliday extends PersianHolidayEntry {
   date: Date

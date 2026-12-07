@@ -1,10 +1,10 @@
 // app/clinic-dashboard/(dashboard)/services/actions.ts
 "use server";
 
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import { ServiceTimingMode } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 

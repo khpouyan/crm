@@ -63,8 +63,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { formatJalaliNumeric } from "@/lib/jalali";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
+import { formatJalaliNumeric } from "@/lib/localization/jalali";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import {
   stockInBatchAction,
   updateProductBatchAction,
@@ -74,8 +74,8 @@ import {
   InventoryFilterBar,
   InventoryFilterValues,
 } from "./inventory-filter-bar";
-import { TablePaginationBar } from "./table-pagination-bar";
-import { ExportDataMenu } from "./export-data-menu";
+import { TablePaginationBar } from "../common/table-pagination-bar";
+import { ExportDataMenu } from "../common/export-data-menu";
 import { TableRowsSkeleton } from "./inventory-skeletons";
 
 interface InventoryStockInClientProps {

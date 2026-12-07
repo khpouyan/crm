@@ -23,7 +23,7 @@ import {
   ResponsiveDialogTrigger,
   ResponsiveDialogDescription,
 } from "@/components/ui/responsive-dialog";
-import { formatJalali } from "@/lib/jalali";
+import { formatJalali } from "@/lib/localization/jalali";
 import {
   addClientAttachmentAction,
   deleteClientAttachmentAction,

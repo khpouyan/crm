@@ -1,13 +1,13 @@
 // app/clinic-dashboard/(dashboard)/clients/[id]/page.tsx
 import { notFound, redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import {
   hasPermission,
   buildServiceScopeFilter,
   buildProvidedServiceScopeFilter,
 } from "@/lib/permissions";
-import { ClientInvoiceCards } from "@/components/clinic-dashboard/client-invoice-cards";
+import { ClientInvoiceCards } from "@/components/clinic-dashboard/clients/client-invoice-cards";
 
 export const metadata = {
   title: "سرویس‌ها و صورت‌حساب‌های پرونده | پنل کلینیک",

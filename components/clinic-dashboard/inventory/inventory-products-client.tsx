@@ -30,13 +30,13 @@ import {
   ResponsiveDialogTitle,
   ResponsiveDialogTrigger,
 } from "@/components/ui/responsive-dialog";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import {
   upsertClinicProductAction,
   deleteClinicProductAction,
 } from "@/app/clinic-dashboard/(dashboard)/inventory/actions";
-import { TablePaginationBar } from "./table-pagination-bar";
-import { ExportDataMenu } from "./export-data-menu";
+import { TablePaginationBar } from "../common/table-pagination-bar";
+import { ExportDataMenu } from "../common/export-data-menu";
 import { TableRowsSkeleton } from "./inventory-skeletons";
 
 interface ProductRow {

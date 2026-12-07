@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { LogOut, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { logoutAction } from "@/app/clinic-dashboard/(auth)/login/clinic-auth";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/core/utils";
 
 interface LogoutButtonProps {
   className?: string;

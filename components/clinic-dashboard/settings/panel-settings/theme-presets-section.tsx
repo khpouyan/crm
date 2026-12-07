@@ -6,7 +6,7 @@ import { useTheme } from "next-themes";
 import { Check, Moon, Sun, Monitor, Palette } from "lucide-react";
 import { toastManager } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn } from "@/lib/core/utils";
 
 export interface ShadcnThemePreset {
   id: string;

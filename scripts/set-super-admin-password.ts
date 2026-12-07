@@ -1,7 +1,7 @@
 // scripts/set-super-admin-password.ts
 import "dotenv/config";
 import crypto from "crypto";
-import { prisma } from "../lib/prisma";
+import { prisma } from "../lib/core/prisma";
 
 function hashPasswordScrypt(plainPassword: string): string {
   const salt = crypto.randomBytes(16).toString("hex");

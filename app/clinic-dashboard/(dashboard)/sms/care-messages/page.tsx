@@ -1,11 +1,11 @@
 // app/clinic-dashboard/(dashboard)/sms/care-messages/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import {
   CareMessagesClient,
   type CareMessageRow,
-} from "@/components/clinic-dashboard/sms/CareMessagesClient";
+} from "@/components/clinic-dashboard/sms/care-messages-client";
 
 export const dynamic = "force-dynamic";
 

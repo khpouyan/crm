@@ -1,10 +1,10 @@
 // app/clinic-dashboard/(dashboard)/inventory/stock-out/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { parsePaginationParams } from "@/lib/inventory/pagination-helper";
-import { InventoryStockOutClient } from "@/components/clinic-dashboard/inventory-stock-out-client";
+import { parsePaginationParams } from "@/lib/domain/inventory/pagination-helper";
+import { InventoryStockOutClient } from "@/components/clinic-dashboard/inventory/inventory-stock-out-client";
 
 export const metadata = {
   title: "خروج کالا از انبار | انبار",

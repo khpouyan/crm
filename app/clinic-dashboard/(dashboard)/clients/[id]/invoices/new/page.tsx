@@ -1,10 +1,10 @@
 // app/clinic-dashboard/(dashboard)/clients/[id]/invoices/new/page.tsx
 import { notFound, redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission, buildServiceScopeFilter } from "@/lib/permissions";
-import { InvoiceWizardContainer } from "@/components/clinic-dashboard/invoice-wizard/invoice-wizard-container";
-import type { AttributeEntry } from "@/components/clinic-dashboard/invoice-wizard/types";
+import { InvoiceWizardContainer } from "@/components/clinic-dashboard/invoices/invoice-wizard/invoice-wizard-container";
+import type { AttributeEntry } from "@/components/clinic-dashboard/invoices/invoice-wizard/types";
 
 export const metadata = {
   title: "ثبت سرویس و صدور فاکتور جدید | پنل کلینیک",

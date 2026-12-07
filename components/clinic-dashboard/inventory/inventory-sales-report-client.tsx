@@ -18,13 +18,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatJalaliNumeric } from "@/lib/jalali";
+import { formatJalaliNumeric } from "@/lib/localization/jalali";
 import {
   InventoryFilterBar,
   InventoryFilterValues,
 } from "./inventory-filter-bar";
-import { TablePaginationBar } from "./table-pagination-bar";
-import { ExportDataMenu } from "./export-data-menu";
+import { TablePaginationBar } from "../common/table-pagination-bar";
+import { ExportDataMenu } from "../common/export-data-menu";
 import { TableRowsSkeleton } from "./inventory-skeletons";
 
 interface ReportRow {

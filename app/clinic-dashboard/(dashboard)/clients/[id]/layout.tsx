@@ -1,9 +1,9 @@
 // app/clinic-dashboard/(dashboard)/clients/[id]/layout.tsx
 import { notFound, redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { ClientProfileShell } from "@/components/clinic-dashboard/client-profile-shell";
+import { ClientProfileShell } from "@/components/clinic-dashboard/clients/client-profile-shell";
 
 export default async function ClientProfileLayout({
   children,

@@ -1,5 +1,5 @@
 // app/clinic-dashboard/(dashboard)/accounting/services/page.tsx
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { buildProvidedServiceScopeFilter, buildServiceScopeFilter } from "@/lib/permissions";
 import { AccountingServicesClient } from "@/components/clinic-dashboard/accounting/services-report-client";

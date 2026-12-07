@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { formatJalali } from "@/lib/jalali";
-import { MEDICAL_CONDITIONS } from "@/components/clinic-dashboard/client-medical-file-client";
+import { formatJalali } from "@/lib/localization/jalali";
+import { MEDICAL_CONDITIONS } from "@/components/clinic-dashboard/clients/client-medical-file-client";
 
 interface ClientDetailPrintClientProps {
   clinicName: string;

@@ -32,9 +32,9 @@ import {
   CitySelector,
   type CitySelectorValue,
 } from "@/components/ui/city-selector";
-import { persianProvinces } from "@/lib/persian-provinces";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
-import { isValidNationalId } from "@/lib/national-id";
+import { persianProvinces } from "@/lib/localization/persian-provinces";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import { isValidNationalId } from "@/lib/localization/national-id";
 import { updateClinicProfileAction } from "@/app/clinic-dashboard/(dashboard)/settings/clinic-profile/actions";
 
 interface ClinicProfileClientProps {

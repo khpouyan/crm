@@ -4,8 +4,8 @@ import type * as React from "react"
 
 import { Input } from "@/components/ui/input"
 import { useControllableState } from "@/hooks/use-controllable-state"
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits"
-import { cn } from "@/lib/utils"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
+import { cn } from "@/lib/core/utils"
 
 export interface PriceInputProps extends Omit<
   React.ComponentProps<typeof Input>,

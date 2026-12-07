@@ -3,7 +3,7 @@ import { useRender } from "@base-ui/react/use-render"
 import type * as React from "react"
 
 import { Empty } from "@/components/ui/empty"
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/core/utils"
 
 export type TableVariant = "default" | "card"
 

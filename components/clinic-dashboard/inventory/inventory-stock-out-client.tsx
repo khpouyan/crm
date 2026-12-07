@@ -49,14 +49,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { formatJalaliNumeric } from "@/lib/jalali";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
+import { formatJalaliNumeric } from "@/lib/localization/jalali";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import {
   stockOutProductAction,
   updateStockOutAction,
   deleteStockOutAction,
 } from "@/app/clinic-dashboard/(dashboard)/inventory/actions";
-import { TablePaginationBar } from "./table-pagination-bar";
+import { TablePaginationBar } from "../common/table-pagination-bar";
 import { TableRowsSkeleton } from "./inventory-skeletons";
 
 interface InventoryStockOutClientProps {

@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/tooltip"
 import { useControllableState } from "@/hooks/use-controllable-state"
 import { useIsMobile } from "@/hooks/use-media-query"
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/core/utils"
 
 const SIDEBAR_WIDTH = "16rem"
 const SIDEBAR_WIDTH_MOBILE = "18rem"

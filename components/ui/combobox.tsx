@@ -8,7 +8,7 @@ import { Virtuoso, type VirtuosoHandle } from "react-virtuoso"
 
 import { Hitbox } from "@/components/ui/hitbox"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/core/utils"
 
 /**
  * ComboboxContent renders through a Portal, so it doesn't inherit `dir` from

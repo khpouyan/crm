@@ -11,7 +11,7 @@ import {
   DialogClose,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/core/utils"
 
 interface QuickActionModalProps {
   /** عنوان بالای مودال (مثلاً: نوبت جدید، ثبت هزینه و...) */

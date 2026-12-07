@@ -1,9 +1,9 @@
 // app/clinic-dashboard/(dashboard)/settings/panel/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { PanelSettingsClient } from "@/components/clinic-dashboard/panel-settings/panel-settings-client";
+import { PanelSettingsClient } from "@/components/clinic-dashboard/settings/panel-settings/panel-settings-client";
 
 export const metadata = {
   title: "تنظیمات پنل | پنل کلینیک",

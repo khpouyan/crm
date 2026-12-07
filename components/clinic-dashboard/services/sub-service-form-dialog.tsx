@@ -34,7 +34,7 @@ import {
   ServiceAttributeItem,
   DefaultProductInput,
 } from "@/app/clinic-dashboard/(dashboard)/services/actions"
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
 import { toast } from "sonner"
 import { SearchableSelect } from "@/components/ui/searchable-select"
 

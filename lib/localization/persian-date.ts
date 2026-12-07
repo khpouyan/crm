@@ -3,7 +3,7 @@ import { enUS as gregorianEnUS, faIR as gregorianFaIR } from "date-fns/locale"
 import * as jalali from "date-fns-jalali"
 import { enUS as jalaliEnUS, faIR as jalaliFaIR } from "date-fns-jalali/locale"
 
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
 
 /**
  * "shamsi" is the Jalali/Solar Hijri calendar (default, Iran-first).

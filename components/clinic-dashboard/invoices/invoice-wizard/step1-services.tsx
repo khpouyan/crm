@@ -40,7 +40,7 @@ import {
 import { SearchableSelect } from "@/components/ui/searchable-select"
 import { DatePicker } from "@/components/ui/date-picker"
 import { PriceInput } from "@/components/ui/price-input"
-import { formatJalali } from "@/lib/jalali"
+import { formatJalali } from "@/lib/localization/jalali"
 import {
   ResponsiveTimePicker,
   ResponsiveTimePickerContent,
@@ -53,8 +53,8 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits"
-import { toPersianDigits } from "@/lib/persian-date"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
+import { toPersianDigits } from "@/lib/localization/persian-date"
 import type {
   DraftServiceAccordionBlock,
   DraftSubServiceSelection,

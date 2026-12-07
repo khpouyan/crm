@@ -1,9 +1,9 @@
 // app/admin-dashboard/(dashboard)/sms/categories/[categoryKey]/page.tsx
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { Button } from "@/components/ui/button";
-import { TemplateManagerClient } from "@/components/admin-dashboard/sms/TemplateManagerClient";
+import { TemplateManagerClient } from "@/components/admin-dashboard/sms/template-manager-client";
 import type {
   AdminSmsTemplateItem,
   CategoryVariableButton,

@@ -1,10 +1,10 @@
 // app/clinic-dashboard/(dashboard)/settings/appointments/working-hours/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { toGregorian, toJalali } from "@/lib/jalali";
-import { getHolidaysInRange } from "@/lib/persian-holidays";
+import { toGregorian, toJalali } from "@/lib/localization/jalali";
+import { getHolidaysInRange } from "@/lib/localization/persian-holidays";
 import {
   WorkingHoursClient,
   type DayScheduleRecord,

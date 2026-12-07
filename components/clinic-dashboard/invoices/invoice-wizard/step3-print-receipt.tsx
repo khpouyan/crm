@@ -6,8 +6,8 @@ import { Printer, Receipt, CheckCircle2, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
-import { formatJalali } from "@/lib/jalali";
-import type { InvoiceCalculationResult } from "@/lib/finance/invoice-calculator";
+import { formatJalali } from "@/lib/localization/jalali";
+import type { InvoiceCalculationResult } from "@/lib/domain/accounting/invoice-calculator";
 import type {
   DraftInstallmentRow,
   DraftPaymentRow,

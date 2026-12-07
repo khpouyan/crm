@@ -1,5 +1,5 @@
 // app/clinic-dashboard/(dashboard)/accounting/commission/page.tsx
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { CommissionSimpleClient } from "@/components/clinic-dashboard/accounting/commission-simple-client";
 

@@ -1,5 +1,5 @@
 // app/clinic-dashboard/(dashboard)/accounting/receivables/page.tsx
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { ReceivablesReportClient } from "@/components/clinic-dashboard/accounting/receivables-report-client";
 

@@ -1,8 +1,8 @@
 // app/clinic-dashboard/(dashboard)/sms/system-messages/[categoryKey]/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
-import { SystemCategoryDetailClient } from "@/components/clinic-dashboard/sms/SystemCategoryDetailClient";
+import { SystemCategoryDetailClient } from "@/components/clinic-dashboard/sms/system-category-detail-client";
 import type {
   ClinicSystemCategoryCardData,
   ClinicSystemMessageItem,

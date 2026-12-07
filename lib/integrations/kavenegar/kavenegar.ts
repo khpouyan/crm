@@ -1,5 +1,5 @@
 // lib/kavenegar/kavenegar.ts
-import { normalizeIranPhone } from "@/lib/iranian-mobile";
+import { normalizeIranPhone } from "@/lib/localization/iranian-mobile";
 
 export interface SendOTPParams {
   receptor: string;

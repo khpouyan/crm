@@ -1,6 +1,6 @@
 // app/admin-dashboard/(dashboard)/sms/templates/page.tsx
-import { prisma } from "@/lib/prisma";
-import { TemplateManagerClient } from "@/components/admin-dashboard/sms/TemplateManagerClient";
+import { prisma } from "@/lib/core/prisma";
+import { TemplateManagerClient } from "@/components/admin-dashboard/sms/template-manager-client";
 import type {
   AdminSmsTemplateItem,
   KavenegarTokenSlot,

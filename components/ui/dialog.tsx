@@ -8,7 +8,7 @@ import * as React from "react"
 
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/core/utils"
 
 /**
  * DialogPopup renders through a Portal, so it doesn't inherit `dir` from a

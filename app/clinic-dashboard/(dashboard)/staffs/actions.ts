@@ -2,10 +2,10 @@
 
 import { revalidatePath } from "next/cache"
 import bcrypt from "bcryptjs"
-import { prisma } from "@/lib/prisma"
+import { prisma } from "@/lib/core/prisma"
 import { getCurrentClinicContext } from "@/lib/auth/session"
 import { ALL_PERMISSION_KEYS, PermissionKey } from "@/lib/permissions"
-import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile"
+import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile"
 import { getClinicStaffLimit } from "@/lib/clinic-permissions"
 
 // تابع کمکی برای بررسی مجوز مدیریت پرسنل و دریافت سقف پرسنل کلینیک

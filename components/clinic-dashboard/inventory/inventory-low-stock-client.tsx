@@ -17,7 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { TablePaginationBar } from "./table-pagination-bar";
+import { TablePaginationBar } from "../common/table-pagination-bar";
 import { TableRowsSkeleton } from "./inventory-skeletons";
 
 interface InventoryLowStockClientProps {

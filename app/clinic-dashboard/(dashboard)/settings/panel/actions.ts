@@ -2,10 +2,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 
 function canManagePanelSettings(
   ctx: NonNullable<Awaited<ReturnType<typeof getCurrentClinicContext>>>

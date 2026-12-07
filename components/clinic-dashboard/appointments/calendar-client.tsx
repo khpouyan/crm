@@ -92,12 +92,12 @@ import {
   ClientCombobox,
   type ClientComboboxItem,
 } from "@/components/clinic-dashboard/appointments/client-combobox"
-import type { AvailableSlotSuggestion } from "@/lib/scheduling/availability"
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits"
-import { toGregorian, toJalali } from "@/lib/jalali"
-import * as persianHolidaysLib from "@/lib/persian-holidays"
-import "@/lib/persian-holidays-data"
-import { cn } from "@/lib/utils"
+import type { AvailableSlotSuggestion } from "@/lib/domain/scheduling/availability"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
+import { toGregorian, toJalali } from "@/lib/localization/jalali"
+import * as persianHolidaysLib from "@/lib/localization/persian-holidays"
+import "@/lib/localization/persian-holidays-data"
+import { cn } from "@/lib/core/utils"
 
 export interface AppointmentRecord {
   id: string

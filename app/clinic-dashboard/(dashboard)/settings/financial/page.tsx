@@ -1,9 +1,9 @@
 // app/clinic-dashboard/(dashboard)/settings/financial/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { FinancialSettingsClient } from "@/components/clinic-dashboard/financial-settings-client";
+import { FinancialSettingsClient } from "@/components/clinic-dashboard/settings/financial-settings-client";
 
 export const metadata = {
   title: "تنظیمات مالی و سرویس‌های اعتباری | پنل کلینیک",

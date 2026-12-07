@@ -3,17 +3,17 @@
 
 import { revalidatePath } from "next/cache";
 import { AppointmentBookingSource, AppointmentStatus } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { canAccessServiceCategory, hasPermission } from "@/lib/permissions";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import {
   evaluateAppointmentSlot,
   findAvailableSlotsForDate,
   resolveCalendarDate,
   type AvailableSlotSuggestion,
   type ValidationIssue,
-} from "@/lib/scheduling/availability";
+} from "@/lib/domain/scheduling/availability";
 
 const CALENDAR_PATH = "/clinic-dashboard/calendar";
 

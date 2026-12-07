@@ -2,10 +2,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { toGregorian, toJalali } from "@/lib/jalali";
+import { toGregorian, toJalali } from "@/lib/localization/jalali";
 
 export type ShiftCategory =
   | "MORNING"

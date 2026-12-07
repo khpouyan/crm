@@ -1,11 +1,11 @@
 // app/clinic-dashboard/(dashboard)/inventory/products/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { parsePaginationParams } from "@/lib/inventory/pagination-helper";
-import { checkClinicExportCapability } from "@/lib/export/data-export";
-import { InventoryProductsClient } from "@/components/clinic-dashboard/inventory-products-client";
+import { parsePaginationParams } from "@/lib/domain/inventory/pagination-helper";
+import { checkClinicExportCapability } from "@/lib/data/data-export";
+import { InventoryProductsClient } from "@/components/clinic-dashboard/inventory/inventory-products-client";
 
 export const metadata = {
   title: "تعریف کالا و مصرفی | انبار",

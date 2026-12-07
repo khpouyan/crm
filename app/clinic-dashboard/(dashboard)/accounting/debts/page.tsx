@@ -1,6 +1,6 @@
 // app/clinic-dashboard/(dashboard)/accounting/debts/page.tsx
 import { AccountingEntryType } from "@prisma/client";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { PayoutsDebtsClient } from "@/components/clinic-dashboard/accounting/payouts-debts-client";
 

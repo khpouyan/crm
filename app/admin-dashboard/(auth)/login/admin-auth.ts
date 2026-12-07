@@ -3,8 +3,8 @@
 
 import crypto from "crypto";
 import { cookies } from "next/headers";
-import { prisma } from "@/lib/prisma";
-import {normalizeIranPhone } from "@/lib/iranian-mobile";
+import { prisma } from "@/lib/core/prisma";
+import {normalizeIranPhone } from "@/lib/localization/iranian-mobile";
 
 export async function loginSuperAdminAction(rawPhone: string, passwordPlain: string) {
   const phone = normalizeIranPhone(rawPhone);

@@ -3,7 +3,7 @@
 
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import {
   TemplateOperationError,
   deleteKavenegarTemplateById,
@@ -14,7 +14,7 @@ import {
   syncTemplateToKavenegar,
   validateKavenegarTemplatePayload,
   type KavenegarRemoteTemplateDto,
-} from "@/lib/kavenegar/kavenegar-templates";
+} from "@/lib/integrations/kavenegar/kavenegar-templates";
 import type { SmsApprovalStatus } from "@/components/admin-dashboard/sms/types";
 
 export type TemplateDeleteScope = "KAVENEGAR" | "DB";

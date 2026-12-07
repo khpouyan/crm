@@ -34,7 +34,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { TomanIcon } from "@/components/ui/toman-icon";
-import { formatJalali } from "@/lib/jalali";
+import { formatJalali } from "@/lib/localization/jalali";
 import { deleteFullInvoiceAction } from "@/app/clinic-dashboard/(dashboard)/clients/actions";
 
 export interface InvoiceCardServiceLine {

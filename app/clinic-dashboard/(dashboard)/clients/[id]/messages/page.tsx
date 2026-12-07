@@ -1,9 +1,9 @@
 // app/clinic-dashboard/(dashboard)/clients/[id]/messages/page.tsx
 import { notFound, redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { ClientMessagesClient } from "@/components/clinic-dashboard/client-messages-client";
+import { ClientMessagesClient } from "@/components/clinic-dashboard/clients/client-messages-client";
 
 export const metadata = {
   title: "پیام‌های ارسالی مراجع | پنل کلینیک",

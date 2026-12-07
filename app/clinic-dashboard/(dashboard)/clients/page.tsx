@@ -1,16 +1,16 @@
 // app/clinic-dashboard/(dashboard)/clients/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { parsePaginationParams } from "@/lib/inventory/pagination-helper";
-import { checkClinicExportCapability } from "@/lib/export/data-export";
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits";
-import { isValidNationalId } from "@/lib/national-id";
+import { parsePaginationParams } from "@/lib/domain/inventory/pagination-helper";
+import { checkClinicExportCapability } from "@/lib/data/data-export";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import { isValidNationalId } from "@/lib/localization/national-id";
 import {
   ClientsListClient,
   type ClientListItem,
-} from "@/components/clinic-dashboard/clients-list-client";
+} from "@/components/clinic-dashboard/clients/clients-list-client";
 
 export const metadata = {
   title: "پرونده‌ها و مراجعین | پنل کلینیک",

@@ -5,7 +5,7 @@ import "@ncdai/react-wheel-picker/style.css"
 import { useEffect, useRef, type ComponentProps } from "react"
 import * as WheelPickerPrimitive from "@ncdai/react-wheel-picker"
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/core/utils"
 
 type WheelPickerValue = WheelPickerPrimitive.WheelPickerValue
 

@@ -1,6 +1,6 @@
 // lib/export/data-export.ts
 import { cookies } from "next/headers";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { hasClinicModuleAccess } from "@/lib/clinic-permissions";
 
 export type ExportEntityType =

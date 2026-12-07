@@ -1,9 +1,9 @@
 // app/clinic-dashboard/(dashboard)/clients/[id]/additional-info/page.tsx
 import { notFound, redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { ClientAdditionalInfoClient } from "@/components/clinic-dashboard/client-additional-info-client";
+import { ClientAdditionalInfoClient } from "@/components/clinic-dashboard/clients/client-additional-info-client";
 
 export const metadata = {
   title: "اطلاعات تکمیلی مراجع | پنل کلینیک",

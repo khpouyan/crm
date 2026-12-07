@@ -1,10 +1,10 @@
 // app/clinic-dashboard/(dashboard)/inventory/low-stock/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { parsePaginationParams } from "@/lib/inventory/pagination-helper";
-import { InventoryLowStockClient } from "@/components/clinic-dashboard/inventory-low-stock-client";
+import { parsePaginationParams } from "@/lib/domain/inventory/pagination-helper";
+import { InventoryLowStockClient } from "@/components/clinic-dashboard/inventory/inventory-low-stock-client";
 
 export const metadata = {
   title: "کالاهای تمام‌شده و نزدیک به اتمام | انبار",

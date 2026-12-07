@@ -3,7 +3,7 @@
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 import * as React from "react"
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/core/utils"
 
 /**
  * PopoverContent renders through a Portal, so it doesn't inherit `dir` from a

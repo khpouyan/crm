@@ -78,12 +78,12 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { isValidNationalId } from "@/lib/national-id"
-import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile"
+import { isValidNationalId } from "@/lib/localization/national-id"
+import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile"
 
 import { DatePicker } from "@/components/ui/date-picker"
-import { TablePaginationBar } from "@/components/clinic-dashboard/table-pagination-bar"
-import { ExportDataMenu } from "@/components/clinic-dashboard/export-data-menu"
+import { TablePaginationBar } from "@/components/clinic-dashboard/common/table-pagination-bar"
+import { ExportDataMenu } from "@/components/clinic-dashboard/common/export-data-menu"
 import {
   createClientAction,
   updateClientMetaAction,

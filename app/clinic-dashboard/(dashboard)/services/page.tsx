@@ -1,9 +1,9 @@
 // app/clinic-dashboard/(dashboard)/services/page.tsx
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
 import { redirect } from "next/navigation";
-import { ServicesClientView } from "@/components/clinic-dashboard/services-client-view";
+import { ServicesClientView } from "@/components/clinic-dashboard/services/services-client-view";
 
 export default async function ServicesPage() {
   const ctx = await getCurrentClinicContext();

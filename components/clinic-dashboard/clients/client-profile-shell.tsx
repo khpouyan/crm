@@ -2,7 +2,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { ClientProfileHeader } from "@/components/clinic-dashboard/client-profile-header";
+import { ClientProfileHeader } from "@/components/clinic-dashboard/clients/client-profile-header";
 
 interface ClientProfileShellProps {
   client: {

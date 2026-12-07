@@ -1,5 +1,5 @@
 // app/clinic-dashboard/(dashboard)/accounting/claims/page.tsx
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { ClaimsReportClient } from "@/components/clinic-dashboard/accounting/claims-report-client";
 

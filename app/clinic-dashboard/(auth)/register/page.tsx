@@ -45,7 +45,7 @@ import {
 } from "lucide-react"
 import { ModeToggle } from "@/components/mode-toggle"
 import DotField from "@/components/kokonutui/dot-field"
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
 
 function RegisterFormContent() {
   const router = useRouter()

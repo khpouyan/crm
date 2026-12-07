@@ -1,5 +1,5 @@
 // lib/clinic-permissions.ts
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 
 export const CORE_CLINIC_MODULES = [
   {

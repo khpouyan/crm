@@ -8,7 +8,7 @@ import { cn } from "cn"
 // into Farsi. This font is LOCAL ONLY: the file is ours, nothing on Google
 // Fonts matches it.
 const Vazirmatn = localFont({
-  src: "../app/_assets/fonts/Vazirmatn.woff2",
+  src: "../../app/_assets/fonts/Vazirmatn.woff2",
   weight: "100 900",
   variable: "--font-fa",
   display: "swap",
@@ -17,7 +17,7 @@ const Vazirmatn = localFont({
 })
 
 const Geist = localFont({
-  src: "../app/_assets/fonts/Geist.woff2",
+  src: "../../app/_assets/fonts/Geist.woff2",
   weight: "100 900",
   variable: "--font-geist",
   display: "swap",
@@ -26,7 +26,7 @@ const Geist = localFont({
 })
 
 const GeistMono = localFont({
-  src: "../app/_assets/fonts/GeistMono.woff2",
+  src: "../../app/_assets/fonts/GeistMono.woff2",
   weight: "100 900",
   variable: "--font-mono-geist-mono",
   display: "swap",

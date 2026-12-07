@@ -1,5 +1,5 @@
 // app/clinic-dashboard/(dashboard)/accounting/settings/page.tsx
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { AccountingSettingsClient } from "@/components/clinic-dashboard/accounting/accounting-settings-client";
 

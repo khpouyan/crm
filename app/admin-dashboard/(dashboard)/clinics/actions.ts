@@ -2,10 +2,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { cookies } from "next/headers";
-import { normalizeIranPhone, isValidIranPhone } from "@/lib/iranian-mobile";
-import type { ClinicModulesState } from "@/components/admin-dashboard/clinic-profile/types";
+import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile";
+import type { ClinicModulesState } from "@/components/admin-dashboard/clinics/clinic-profile/types";
 
 async function requireSuperAdmin() {
   const cookieStore = await cookies();

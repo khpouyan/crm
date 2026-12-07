@@ -17,8 +17,8 @@ import {
   persianProvinces,
   type PersianCity,
   type PersianProvince,
-} from "@/lib/persian-provinces"
-import { cn } from "@/lib/utils"
+} from "@/lib/localization/persian-provinces"
+import { cn } from "@/lib/core/utils"
 
 export type CitySelectorLocale = "fa" | "en"
 

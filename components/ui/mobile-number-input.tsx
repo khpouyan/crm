@@ -9,8 +9,8 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group"
 import { useControllableState } from "@/hooks/use-controllable-state"
-import { isValidIranPhone, normalizeIranPhone } from "@/lib/iranian-mobile"
-import { cn } from "@/lib/utils"
+import { isValidIranPhone, normalizeIranPhone } from "@/lib/localization/iranian-mobile"
+import { cn } from "@/lib/core/utils"
 
 export interface MobileNumberInputProps extends Omit<
   React.ComponentProps<typeof InputGroupInput>,

@@ -1,11 +1,11 @@
 // app/clinic-dashboard/(dashboard)/sms/reports/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import {
   SmsReportsClient,
   type ClinicSmsReportRow,
-} from "@/components/clinic-dashboard/sms/SmsReportsClient";
+} from "@/components/clinic-dashboard/sms/sms-reports-client";
 
 export const dynamic = "force-dynamic";
 

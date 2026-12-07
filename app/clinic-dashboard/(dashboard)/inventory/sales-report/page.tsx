@@ -1,11 +1,11 @@
 // app/clinic-dashboard/(dashboard)/inventory/sales-report/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { parsePaginationParams } from "@/lib/inventory/pagination-helper";
-import { checkClinicExportCapability } from "@/lib/export/data-export";
-import { InventorySalesReportClient } from "@/components/clinic-dashboard/inventory-sales-report-client";
+import { parsePaginationParams } from "@/lib/domain/inventory/pagination-helper";
+import { checkClinicExportCapability } from "@/lib/data/data-export";
+import { InventorySalesReportClient } from "@/components/clinic-dashboard/inventory/inventory-sales-report-client";
 
 export const metadata = {
   title: "گزارش فروش و هزینه کالاها | انبار",

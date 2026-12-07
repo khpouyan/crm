@@ -46,7 +46,7 @@ import {
   ResponsiveDialogTrigger,
 } from "@/components/ui/responsive-dialog"
 import { upsertServiceAction } from "@/app/clinic-dashboard/(dashboard)/services/actions"
-import { normalizePersianDigits } from "@/lib/normalize-persian-digits"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
 import { toast } from "sonner"
 
 export interface ServiceTimingSummary {

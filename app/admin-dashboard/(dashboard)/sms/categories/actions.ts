@@ -3,7 +3,7 @@
 
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import type {
   CategoryVariableButton,
   KavenegarTokenSlot,

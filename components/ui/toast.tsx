@@ -12,7 +12,7 @@ import {
 import * as React from "react"
 
 import { Button, buttonVariants } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/core/utils"
 
 const TOAST_ICONS = {
   success: CircleCheckIcon,

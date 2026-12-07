@@ -1,10 +1,10 @@
 // app/clinic-dashboard/(dashboard)/inventory/suppliers/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { parsePaginationParams } from "@/lib/inventory/pagination-helper";
-import { formatJalaliNumeric } from "@/lib/jalali";
+import { parsePaginationParams } from "@/lib/domain/inventory/pagination-helper";
+import { formatJalaliNumeric } from "@/lib/localization/jalali";
 import { Truck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";

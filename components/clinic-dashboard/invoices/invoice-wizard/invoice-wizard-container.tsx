@@ -5,7 +5,7 @@ import { useState, useMemo, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
-import { calculateInvoiceFinancials } from "@/lib/finance/invoice-calculator";
+import { calculateInvoiceFinancials } from "@/lib/domain/accounting/invoice-calculator";
 import { saveMultiServiceInvoiceAction } from "@/app/clinic-dashboard/(dashboard)/clients/actions";
 import { CircularStepper } from "./circular-stepper";
 import { Step1Services, createEmptyServiceBlock } from "./step1-services";

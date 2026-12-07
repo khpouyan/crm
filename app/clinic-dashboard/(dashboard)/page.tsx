@@ -1,8 +1,8 @@
 // app/clinic-dashboard/(dashboard)/page.tsx
-import { PackagesAndModulesCard } from "@/components/clinic-dashboard/PackagesAndModulesCard";
-import { ClinicStatCards } from "@/components/clinic-dashboard/ClinicStatCards";
-import { ClinicAlertsCard } from "@/components/clinic-dashboard/ClinicAlertsCard";
-import { ClinicTutorialsCard } from "@/components/clinic-dashboard/ClinicTutorialsCard";
+import { PackagesAndModulesCard } from "@/components/clinic-dashboard/dashboard/packages-and-modules-card";
+import { ClinicStatCards } from "@/components/clinic-dashboard/dashboard/clinic-stat-cards";
+import { ClinicAlertsCard } from "@/components/clinic-dashboard/dashboard/clinic-alerts-card";
+import { ClinicTutorialsCard } from "@/components/clinic-dashboard/dashboard/clinic-tutorials-card";
 import {
   getDashboardStatsAction,
   getClinicPackageDataAction,

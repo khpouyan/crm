@@ -26,7 +26,7 @@ import {
   ResponsiveDialogDescription,
 } from "@/components/ui/responsive-dialog";
 import { PriceInput } from "@/components/ui/price-input";
-import { formatJalali } from "@/lib/jalali";
+import { formatJalali } from "@/lib/localization/jalali";
 import { settleInvoiceOrInstallmentAction } from "@/app/clinic-dashboard/(dashboard)/clients/actions";
 
 interface InvoiceRecord {

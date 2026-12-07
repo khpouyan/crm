@@ -13,8 +13,8 @@ import {
   type TemplateDeleteScope,
 } from "@/app/admin-dashboard/(dashboard)/sms/templates/actions";
 import { unassignTemplateFromCategoryAction } from "@/app/admin-dashboard/(dashboard)/sms/categories/actions";
-import { TemplateFormCard, type TemplateFormValues } from "./TemplateFormCard";
-import { TemplateRemoteListCard } from "./TemplateRemoteListCard";
+import { TemplateFormCard, type TemplateFormValues } from "./template-form-card";
+import { TemplateRemoteListCard } from "./template-remote-list-card";
 import {
   DEFAULT_SMS_CATEGORIES,
   type AdminSmsTemplateItem,

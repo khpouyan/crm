@@ -14,11 +14,11 @@ import {
   upsertSmsWebhookAction,
   deleteSmsWebhookAction,
 } from "@/app/admin-dashboard/(dashboard)/sms/actions";
-import { SmsBalanceOverview } from "./SmsBalanceOverview";
-import { SmsTemplateEditor } from "./SmsTemplateEditor";
-import { SmsTemplatesList } from "./SmsTemplatesList";
-import { SmsPricingAndPackages } from "./SmsPricingAndPackages";
-import { SmsFallbackAndWebhooks } from "./SmsFallbackAndWebhooks";
+import { SmsBalanceOverview } from "./sms-balance-overview";
+import { SmsTemplateEditor } from "./sms-template-editor";
+import { SmsTemplatesList } from "./sms-templates-list";
+import { SmsPricingAndPackages } from "./sms-pricing-and-packages";
+import { SmsFallbackAndWebhooks } from "./sms-fallback-and-webhooks";
 import type {
   AdminSmsFinancialStats,
   AdminSmsSettingsData,

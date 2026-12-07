@@ -1,9 +1,9 @@
 // app/clinic-dashboard/(dashboard)/settings/clinic-profile/page.tsx
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { ClinicProfileClient } from "@/components/clinic-dashboard/clinic-profile-client";
+import { ClinicProfileClient } from "@/components/clinic-dashboard/settings/clinic-profile-client";
 
 export const metadata = {
   title: "مشخصات و اطلاعات تکمیلی کلینیک | پنل کلینیک",

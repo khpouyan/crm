@@ -1,9 +1,9 @@
-import { StatsCards } from "@/components/admin-dashboard/StatsCards";
-import { ServerStatusCard } from "@/components/admin-dashboard/ServerStatusCard";
-import { SmsPanelCard } from "@/components/admin-dashboard/SmsPanelCard";
-import { CloudStorageCard } from "@/components/admin-dashboard/CloudStorageCard";
-import { ClinicsDistributionCard } from "@/components/admin-dashboard/ClinicsDistributionCard";
-import { TicketsStatusCard } from "@/components/admin-dashboard/TicketsStatusCard";
+import { StatsCards } from "@/components/admin-dashboard/dashboard/stats-cards";
+import { ServerStatusCard } from "@/components/admin-dashboard/dashboard/server-status-card";
+import { SmsPanelCard } from "@/components/admin-dashboard/dashboard/sms-panel-card";
+import { CloudStorageCard } from "@/components/admin-dashboard/dashboard/cloud-storage-card";
+import { ClinicsDistributionCard } from "@/components/admin-dashboard/dashboard/clinics-distribution-card";
+import { TicketsStatusCard } from "@/components/admin-dashboard/dashboard/tickets-status-card";
 
 export default function DashboardPage() {
   return (

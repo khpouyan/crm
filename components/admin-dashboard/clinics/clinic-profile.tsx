@@ -25,11 +25,11 @@ import {
   type ClinicSocials,
   type ClinicModulesState,
 } from "./clinic-profile/types";
-import { ClinicProfileHeader } from "./clinic-profile/ClinicProfileHeader";
-import { ClinicInfoTab } from "./clinic-profile/ClinicInfoTab";
-import { ClinicPlansTab } from "./clinic-profile/ClinicPlansTab";
-import { ClinicModulesTab } from "./clinic-profile/ClinicModulesTab";
-import { ClinicSecondaryTabs } from "./clinic-profile/ClinicSecondaryTabs";
+import { ClinicProfileHeader } from "./clinic-profile/clinic-profile-header";
+import { ClinicInfoTab } from "./clinic-profile/clinic-info-tab";
+import { ClinicPlansTab } from "./clinic-profile/clinic-plans-tab";
+import { ClinicModulesTab } from "./clinic-profile/clinic-modules-tab";
+import { ClinicSecondaryTabs } from "./clinic-profile/clinic-secondary-tabs";
 
 export type { ClinicProfileProps };
 
