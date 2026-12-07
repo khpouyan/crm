@@ -17,6 +17,7 @@ import {
   User,
   Users,
   Wallet,
+  Percent,
 } from "lucide-react"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -202,15 +203,27 @@ const COLLAPSIBLE_GROUPS: NavGroupItem[] = [
         requiredAnyPermissions: ["finance.accounting"],
       },
       {
-        title: "محاسبه کمیسیون",
-        href: "/clinic-dashboard/accounting/commission",
-        requiredAnyPermissions: ["finance.accounting"],
-        requiredModule: "commission",
-      },
-      {
         title: "تنظیمات حسابداری",
         href: "/clinic-dashboard/accounting/settings",
         requiredAnyPermissions: ["finance.accounting", "management.settings"],
+      },
+    ],
+  },
+  {
+    title: "کمیسیون و پرکیس",
+    icon: Percent,
+    requiredAnyPermissions: ["finance.commission"],
+    requiredModule: "commission",
+    items: [
+      {
+        title: "قوانین سهم",
+        href: "/clinic-dashboard/percase-commission",
+        requiredAnyPermissions: ["finance.commission"],
+      },
+      {
+        title: "تراکنش‌ها",
+        href: "/clinic-dashboard/percase-commission/transactions",
+        requiredAnyPermissions: ["finance.commission"],
       },
     ],
   },
