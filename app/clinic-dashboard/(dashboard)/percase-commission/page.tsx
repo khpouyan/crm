@@ -1,0 +1,96 @@
+// app/clinic-dashboard/(dashboard)/percase-commission/page.tsx
+import { unstable_noStore as noStore } from "next/cache";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClinicContext } from "@/lib/auth/session";
+import { hasPermission } from "@/lib/permissions";
+import { RulesClient } from "@/components/clinic-dashboard/percase-commission/rules-client";
+
+export const dynamic = "force-dynamic";
+
+export const metadata = {
+  title: "کمیسیون و پرکیس — قوانین سهم | پنل کلینیک",
+};
+
+export default async function RulesPage() {
+  noStore();
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return null;
+
+  if (
+    !ctx.clinicUser.isOwner &&
+    !hasPermission(ctx.clinicUser, "finance.commission")
+  ) {
+    return (
+      <div className="rounded-xl border bg-card p-6 text-center text-sm text-destructive">
+        شما مجوز دسترسی به مدیریت قوانین کمیسیون و پرکیس را ندارید.
+      </div>
+    );
+  }
+
+  const [staffMembers, services, rules] = await Promise.all([
+    prisma.clinicUser.findMany({
+      where: { clinicId: ctx.clinicId, deletedAt: null },
+      include: { user: { select: { fullName: true, phone: true } } },
+      orderBy: [{ jobTitle: "asc" }, { user: { fullName: "asc" } }],
+    }),
+    prisma.service.findMany({
+      where: { clinicId: ctx.clinicId },
+      select: {
+        id: true,
+        title: true,
+        subServices: { select: { id: true, title: true }, orderBy: { title: "asc" } },
+      },
+      orderBy: { title: "asc" },
+    }),
+    prisma.commissionRule.findMany({
+      where: { clinicId: ctx.clinicId },
+      include: {
+        clinicUser: { include: { user: { select: { fullName: true } } } },
+        service: { select: { id: true, title: true } },
+        subService: { select: { id: true, title: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
+
+  return (
+    <RulesClient
+      staffOptions={staffMembers.map((m) => ({
+        value: m.id,
+        label: m.user.fullName || m.jobTitle || "پرسنل",
+        phone: m.user.phone || "",
+        jobTitle: m.jobTitle || "",
+        canBeTherapist: m.canBeTherapist,
+        canBeAssistant: m.canBeAssistant,
+        canBeReferrer: m.canBeReferrer,
+      }))}
+      services={services.map((s) => ({
+        id: s.id,
+        title: s.title,
+        subServices: s.subServices.map((ss) => ({ id: ss.id, title: ss.title })),
+      }))}
+      rules={rules.map((r) => ({
+        id: r.id,
+        clinicUserId: r.clinicUserId,
+        clinicUserName:
+          r.clinicUser.user?.fullName || r.clinicUser.jobTitle || "پرسنل",
+        role: r.role,
+        serviceId: r.serviceId ?? null,
+        serviceTitle: r.service?.title || "همه خدمات",
+        subServiceId: r.subServiceId ?? null,
+        subServiceTitle: r.subService?.title || "همه زیرخدمات",
+        calcType: r.calcType,
+        value: r.value,
+        baseType: r.baseType,
+        deductPurchaseCost: r.deductPurchaseCost,
+        removeProductCost: r.removeProductCost,
+        profitShare: r.profitShare,
+        deductDiscount: r.deductDiscount,
+        addExtraCharge: r.addExtraCharge,
+        effectiveFrom: r.effectiveFrom?.toISOString() ?? null,
+        effectiveTo: r.effectiveTo?.toISOString() ?? null,
+        isActive: r.isActive,
+      }))}
+    />
+  );
+}

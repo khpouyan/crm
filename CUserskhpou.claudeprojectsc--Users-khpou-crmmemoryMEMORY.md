@@ -1,0 +1,1 @@
+- [Commission & Perks Refactor](percase-commission-refactor.md) — project structure

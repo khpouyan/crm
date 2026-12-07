@@ -1,0 +1,652 @@
+"use client";
+
+import { useState, useMemo, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import {
+  Building2,
+  FileText,
+  RefreshCw,
+  Search,
+  Settings2,
+  Stethoscope,
+  TrendingUp,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  AccountingStatCard,
+  CollapsibleFilterPanel,
+  QuickDateRangeBar,
+  formatJalaliShort,
+  formatTimeShort,
+  formatToman,
+  getTodayDate,
+} from "@/components/clinic-dashboard/accounting/accounting-shared";
+import {
+  getCommissionTransactions,
+  type CommissionRole,
+  type CommissionSummaryTotals,
+  type CommissionTransactionRow,
+  type StaffCommissionSummaryRow,
+} from "@/app/clinic-dashboard/(dashboard)/percase-commission/actions";
+
+interface ServiceOption {
+  id: string;
+  title: string;
+  subServices: { id: string; title: string }[];
+}
+
+interface StaffOption {
+  value: string;
+  label: string;
+  canBeTherapist?: boolean;
+  canBeAssistant?: boolean;
+  canBeReferrer?: boolean;
+}
+
+interface TransactionsClientProps {
+  initialFromIso?: string | null;
+  initialToIso?: string | null;
+  services: ServiceOption[];
+  staffOptions: StaffOption[];
+}
+
+const EMPTY_SUMMARY: CommissionSummaryTotals = {
+  clinicTotal: 0,
+  therapistTotal: 0,
+  assistantTotal: 0,
+  referrerTotal: 0,
+  staffGrandTotal: 0,
+  serviceGrandTotal: 0,
+};
+
+export function TransactionsClient({
+  initialFromIso,
+  initialToIso,
+  services,
+  staffOptions,
+}: TransactionsClientProps) {
+  const router = useRouter();
+
+  const [fromDate, setFromDate] = useState<Date | null>(() =>
+    initialFromIso ? new Date(initialFromIso) : getTodayDate()
+  );
+  const [toDate, setToDate] = useState<Date | null>(() =>
+    initialToIso ? new Date(initialToIso) : getTodayDate()
+  );
+  const [serviceId, setServiceId] = useState<string>("ALL");
+  const [subServiceId, setSubServiceId] = useState<string>("ALL");
+  const [personId, setPersonId] = useState<string>("ALL");
+  const [role, setRole] = useState<"ALL" | CommissionRole>("ALL");
+  const [page, setPage] = useState(1);
+  const pageSize = 50;
+
+  const [data, setData] = useState<CommissionTransactionRow[]>([]);
+  const [summaryCards, setSummaryCards] =
+    useState<CommissionSummaryTotals>(EMPTY_SUMMARY);
+  const [staffSummary, setStaffSummary] = useState<StaffCommissionSummaryRow[]>(
+    []
+  );
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [loading, setLoading] = useState(false);
+
+  const selectedService = useMemo(
+    () => services.find((s) => s.id === serviceId),
+    [services, serviceId]
+  );
+
+  const filteredSubServices = useMemo(
+    () => selectedService?.subServices ?? [],
+    [selectedService]
+  );
+
+  const fetchTransactions = useCallback(
+    async (opts?: {
+      nextPage?: number;
+      nextFrom?: Date | null;
+      nextTo?: Date | null;
+      nextServiceId?: string;
+      nextSubServiceId?: string;
+      nextPersonId?: string;
+      nextRole?: "ALL" | CommissionRole;
+    }) => {
+      setLoading(true);
+      try {
+        const targetPage = opts?.nextPage ?? page;
+        const targetFrom =
+          opts?.nextFrom !== undefined ? opts.nextFrom : fromDate;
+        const targetTo = opts?.nextTo !== undefined ? opts.nextTo : toDate;
+        const targetServiceId = opts?.nextServiceId ?? serviceId;
+        const targetSubServiceId = opts?.nextSubServiceId ?? subServiceId;
+        const targetPersonId = opts?.nextPersonId ?? personId;
+        const targetRole = opts?.nextRole ?? role;
+
+        const res = await getCommissionTransactions({
+          fromDate: targetFrom?.toISOString() || null,
+          toDate: targetTo?.toISOString() || null,
+          serviceId: targetServiceId !== "ALL" ? targetServiceId : null,
+          subServiceId:
+            targetServiceId !== "ALL" && targetSubServiceId !== "ALL"
+              ? targetSubServiceId
+              : null,
+          personId: targetPersonId !== "ALL" ? targetPersonId : null,
+          role: targetRole !== "ALL" ? targetRole : null,
+          page: targetPage,
+          pageSize,
+        });
+
+        if (res.success) {
+          setData(res.data || []);
+          setSummaryCards(res.summaryCards || EMPTY_SUMMARY);
+          setStaffSummary(res.staffSummary || []);
+          setTotalCount(res.totalCount || 0);
+          setTotalPages(res.totalPages || 0);
+        } else {
+          toast.error(res.error || "خطا در دریافت تراکنش‌ها.");
+        }
+      } catch (err: unknown) {
+        toast.error(err instanceof Error ? err.message : "خطای ناشناخته.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [fromDate, toDate, serviceId, subServiceId, personId, role, page]
+  );
+
+  useEffect(() => {
+    fetchTransactions();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function handleSearch(e: React.SyntheticEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setPage(1);
+    fetchTransactions({ nextPage: 1 });
+  }
+
+  function resetFilters() {
+    const today = getTodayDate();
+    setFromDate(today);
+    setToDate(today);
+    setServiceId("ALL");
+    setSubServiceId("ALL");
+    setPersonId("ALL");
+    setRole("ALL");
+    setPage(1);
+    fetchTransactions({
+      nextPage: 1,
+      nextFrom: today,
+      nextTo: today,
+      nextServiceId: "ALL",
+      nextSubServiceId: "ALL",
+      nextPersonId: "ALL",
+      nextRole: "ALL",
+    });
+  }
+
+  const serviceItems = useMemo(
+    () => [
+      { value: "ALL", label: "همه خدمات" },
+      ...services.map((s) => ({ value: s.id, label: s.title })),
+    ],
+    [services]
+  );
+
+  const subServiceItems = useMemo(
+    () => [
+      { value: "ALL", label: "همه زیرخدمات" },
+      ...filteredSubServices.map((ss) => ({ value: ss.id, label: ss.title })),
+    ],
+    [filteredSubServices]
+  );
+
+  const staffItems = useMemo(
+    () => [
+      { value: "ALL", label: "همه پرسنل" },
+      ...staffOptions.map((s) => ({ value: s.value, label: s.label })),
+    ],
+    [staffOptions]
+  );
+
+  return (
+    <div className="space-y-5" dir="rtl">
+      {/* هدر */}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-bold">
+            کمیسیون و پرکیس — گزارش تراکنش‌ها
+          </h1>
+          <p className="mt-1 text-xs text-muted-foreground">
+            محاسبه زنده بر اساس هزینه خدمات ارائه‌شده و قوانین فعال (بدون کش قدیمی)
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <QuickDateRangeBar
+            onSelectRange={(f, t) => {
+              setFromDate(f);
+              setToDate(t);
+              setPage(1);
+              fetchTransactions({ nextPage: 1, nextFrom: f, nextTo: t });
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link href="/clinic-dashboard/percase-commission/rules" />}
+          >
+            <Settings2 className="ml-1.5 size-4" />
+            تنظیم قوانین
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => fetchTransactions()}
+            disabled={loading}
+          >
+            <RefreshCw className={`ml-1.5 size-4 ${loading ? "animate-spin" : ""}`} />
+            بروزرسانی
+          </Button>
+        </div>
+      </div>
+
+      {/* بنر اطلاع‌رسانی */}
+      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+        محاسبات این صفحه مستقیماً از روی مبلغ کل خدمات ارائه‌شده و قوانین فعال انجام می‌شود و برای کاهش فشار به سرور، نتایج به صورت صفحه‌بندی‌شده بازیابی می‌شوند.
+      </div>
+
+      {/* پنل فیلترها */}
+      <CollapsibleFilterPanel
+        resetLabel="بازنشانی به امروز"
+        onReset={resetFilters}
+      >
+        <form onSubmit={handleSearch} className="space-y-4">
+          <FieldGroup>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+              <Field>
+                <FieldLabel className="text-xs">از تاریخ</FieldLabel>
+                <DatePicker
+                  calendarType="shamsi"
+                  value={fromDate}
+                  onValueChange={setFromDate}
+                />
+              </Field>
+              <Field>
+                <FieldLabel className="text-xs">تا تاریخ</FieldLabel>
+                <DatePicker
+                  calendarType="shamsi"
+                  value={toDate}
+                  onValueChange={setToDate}
+                />
+              </Field>
+              <Field>
+                <FieldLabel className="text-xs">خدمات</FieldLabel>
+                <Select
+                  value={serviceId}
+                  items={serviceItems}
+                  onValueChange={(v) => {
+                    setServiceId(v || "ALL");
+                    setSubServiceId("ALL");
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">همه خدمات</SelectItem>
+                    {services.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel className="text-xs">زیرخدمات</FieldLabel>
+                <Select
+                  value={subServiceId}
+                  disabled={serviceId === "ALL"}
+                  items={subServiceItems}
+                  onValueChange={(v) => setSubServiceId(v || "ALL")}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">همه زیرخدمات</SelectItem>
+                    {filteredSubServices.map((ss) => (
+                      <SelectItem key={ss.id} value={ss.id}>
+                        {ss.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel className="text-xs">پرسنل</FieldLabel>
+                <Select
+                  value={personId}
+                  items={staffItems}
+                  onValueChange={(v) => setPersonId(v || "ALL")}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">همه پرسنل</SelectItem>
+                    {staffOptions.map((s) => (
+                      <SelectItem key={s.value} value={s.value}>
+                        {s.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel className="text-xs">نقش</FieldLabel>
+                <Select
+                  value={role}
+                  items={[
+                    { value: "ALL", label: "همه نقش‌ها" },
+                    { value: "THERAPIST", label: "درمانگر" },
+                    { value: "ASSISTANT", label: "دستیار درمان" },
+                    { value: "REFERRER", label: "معرف (همکار)" },
+                  ]}
+                  onValueChange={(v) =>
+                    setRole((v as "ALL" | CommissionRole) || "ALL")
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">همه نقش‌ها</SelectItem>
+                    <SelectItem value="THERAPIST">درمانگر</SelectItem>
+                    <SelectItem value="ASSISTANT">دستیار درمان</SelectItem>
+                    <SelectItem value="REFERRER">معرف (همکار)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+          </FieldGroup>
+
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button
+              type="submit"
+              disabled={loading}
+              className="w-full sm:w-auto"
+            >
+              <Search className="ml-1.5 size-4" />
+              جستجو و محاسبه
+            </Button>
+          </div>
+        </form>
+      </CollapsibleFilterPanel>
+
+      {/* ۴ کارت جمع سهم‌ها */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <AccountingStatCard
+          title="جمع سهم کلینیک"
+          amount={summaryCards.clinicTotal}
+          icon={<Building2 className="size-4" />}
+          tone="amber"
+        />
+        <AccountingStatCard
+          title="جمع سهم معرف‌ها"
+          amount={summaryCards.referrerTotal}
+          icon={<Users className="size-4" />}
+          tone="blue"
+        />
+        <AccountingStatCard
+          title="جمع سهم درمانگرها"
+          amount={summaryCards.therapistTotal}
+          icon={<TrendingUp className="size-4" />}
+          tone="emerald"
+        />
+        <AccountingStatCard
+          title="جمع سهم دستیاران درمان"
+          amount={summaryCards.assistantTotal}
+          icon={<UserPlus className="size-4" />}
+          tone="rose"
+        />
+      </div>
+
+      {/* تب‌های خلاصه و جزئیات تراکنش‌ها */}
+      <Tabs defaultValue="summary" dir="rtl" className="space-y-4">
+        <TabsList className="flex w-full flex-wrap justify-start gap-1 [&_[data-slot=tabs-indicator]]:hidden">
+          <TabsTrigger
+            value="summary"
+            className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
+          >
+            <Stethoscope className="size-3.5" />
+            خلاصه تراکنش‌ها (جمع‌بندی سهم‌ها)
+          </TabsTrigger>
+          <TabsTrigger
+            value="details"
+            className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
+          >
+            <FileText className="size-3.5" />
+            جزئیات تراکنش‌ها ({totalCount.toLocaleString("fa-IR")})
+          </TabsTrigger>
+        </TabsList>
+
+        {/* تب ۱: خلاصه سهم اشخاص */}
+        <TabsContent value="summary" className="space-y-3">
+          <div className="overflow-x-auto rounded-xl border bg-card shadow-2xs">
+            <Table>
+              <TableHeader>
+                <TableRow className="whitespace-nowrap bg-muted/50 text-xs">
+                  <TableHead className="text-right">ردیف</TableHead>
+                  <TableHead className="text-right">نام و نام خانوادگی</TableHead>
+                  <TableHead className="text-right">سهم معرف (تومان)</TableHead>
+                  <TableHead className="text-right">سهم درمانگر (تومان)</TableHead>
+                  <TableHead className="text-right">سهم دستیار درمان (تومان)</TableHead>
+                  <TableHead className="text-right">جمع کل (تومان)</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {staffSummary.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={6}
+                      className="py-10 text-center text-xs text-muted-foreground"
+                    >
+                      {loading
+                        ? "در حال محاسبه..."
+                        : "در این بازه سهمی برای پرسنل محاسبه نشد."}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  staffSummary.map((row, idx) => (
+                    <TableRow key={row.clinicUserId} className="whitespace-nowrap text-xs">
+                      <TableCell>{(idx + 1).toLocaleString("fa-IR")}</TableCell>
+                      <TableCell className="font-semibold text-primary">
+                        {row.fullName}
+                      </TableCell>
+                      <TableCell dir="ltr">{formatToman(row.referrerShare)}</TableCell>
+                      <TableCell dir="ltr">{formatToman(row.therapistShare)}</TableCell>
+                      <TableCell dir="ltr">{formatToman(row.assistantShare)}</TableCell>
+                      <TableCell dir="ltr" className="font-bold text-emerald-600">
+                        {formatToman(row.totalShare)}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </TabsContent>
+
+        {/* تب ۲: جزئیات کامل تراکنش‌ها */}
+        <TabsContent value="details" className="space-y-3">
+          <div className="text-xs text-muted-foreground">
+            نمایش{" "}
+            <strong>{data.length.toLocaleString("fa-IR")}</strong> از{" "}
+            <strong>{totalCount.toLocaleString("fa-IR")}</strong> تراکنش
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border bg-card shadow-2xs">
+            <Table>
+              <TableHeader>
+                <TableRow className="whitespace-nowrap bg-muted/50 text-xs">
+                  <TableHead className="text-right">ردیف</TableHead>
+                  <TableHead className="text-right">تاریخ</TableHead>
+                  <TableHead className="text-right">ساعت</TableHead>
+                  <TableHead className="text-right">مراجعه‌کننده</TableHead>
+                  <TableHead className="text-right">خدمات</TableHead>
+                  <TableHead className="text-right">مبلغ خدمت</TableHead>
+                  <TableHead className="text-right">کالا (خرید / فروش)</TableHead>
+                  <TableHead className="text-right">خالص خدمت</TableHead>
+                  <TableHead className="text-right">معرف / سهم</TableHead>
+                  <TableHead className="text-right">درمانگر / سهم</TableHead>
+                  <TableHead className="text-right">دستیار / سهم</TableHead>
+                  <TableHead className="text-right">سهم کلینیک</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.length === 0 ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={12}
+                      className="py-10 text-center text-xs text-muted-foreground"
+                    >
+                      {loading ? "در حال دریافت داده‌ها..." : "تراکنشی یافت نشد"}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  data.map((r, idx) => (
+                    <TableRow
+                      key={r.id}
+                      onClick={() =>
+                        router.push(`/clinic-dashboard/clients/${r.clientId}`)
+                      }
+                      className="cursor-pointer whitespace-nowrap text-xs hover:bg-primary/5"
+                    >
+                      <TableCell>
+                        {((page - 1) * pageSize + idx + 1).toLocaleString("fa-IR")}
+                      </TableCell>
+                      <TableCell>{formatJalaliShort(r.performedAtIso)}</TableCell>
+                      <TableCell>{formatTimeShort(r.performedAtIso)}</TableCell>
+                      <TableCell className="font-semibold text-primary">
+                        {r.clientName}
+                      </TableCell>
+                      <TableCell>
+                        {r.serviceTitle} — {r.subServiceTitle}
+                      </TableCell>
+                      <TableCell dir="ltr" className="font-medium">
+                        {formatToman(r.serviceAmount)}
+                      </TableCell>
+                      <TableCell dir="ltr" className="text-muted-foreground">
+                        {r.purchaseCost > 0 || r.sellCost > 0
+                          ? `${formatToman(r.purchaseCost)} / ${formatToman(r.sellCost)}`
+                          : "—"}
+                      </TableCell>
+                      <TableCell dir="ltr" className="font-semibold">
+                        {formatToman(r.netServiceAmount)}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col">
+                          <span>{r.referrerName || "—"}</span>
+                          {r.referrerShare > 0 && (
+                            <span className="font-bold text-sky-600">
+                              {formatToman(r.referrerShare)} تومان
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col">
+                          <span>{r.therapistName || "—"}</span>
+                          {r.therapistShare > 0 && (
+                            <span className="font-bold text-emerald-600">
+                              {formatToman(r.therapistShare)} تومان
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col">
+                          <span>{r.assistantNames || "—"}</span>
+                          {r.assistantShare > 0 && (
+                            <span className="font-bold text-rose-600">
+                              {formatToman(r.assistantShare)} تومان
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell dir="ltr" className="font-bold text-amber-600">
+                        {formatToman(r.clinicShare)}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <div>
+            صفحه <strong>{page.toLocaleString("fa-IR")}</strong> از{" "}
+            <strong>{totalPages.toLocaleString("fa-IR")}</strong>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={page <= 1 || loading}
+              onClick={() => {
+                const next = page - 1;
+                setPage(next);
+                fetchTransactions({ nextPage: next });
+              }}
+            >
+              قبلی
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={page >= totalPages || loading}
+              onClick={() => {
+                const next = page + 1;
+                setPage(next);
+                fetchTransactions({ nextPage: next });
+              }}
+            >
+              بعدی
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
