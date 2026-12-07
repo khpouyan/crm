@@ -1,704 +1,704 @@
 {
   "app/admin-dashboard/(auth)/login/admin-auth.ts": {
-    "mtime": 1795893430.8742027,
-    "seen": 1796595018.4761121,
-    "ast_hash": "adebf6478abcaac6916d5627c9660b77",
+    "mtime": 1796654434.494502,
+    "seen": 1796656427.5595233,
+    "ast_hash": "28cba6d73f8678015bba26eac3e8a542",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(auth)/login/page.tsx": {
-    "mtime": 1794692553.6365855,
-    "seen": 1796595018.4761188,
-    "ast_hash": "51b8a6b4fb6b2d65326db0607973faca",
+    "mtime": 1796654434.5211437,
+    "seen": 1796656427.5595295,
+    "ast_hash": "772ac3f3039c96fb7662e3d31adba828",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/clinics/[id]/page.tsx": {
-    "mtime": 1795904763.325716,
-    "seen": 1796595018.4761217,
-    "ast_hash": "251bf6178934c322c6c943a43a5d5063",
+    "mtime": 1796654434.6427076,
+    "seen": 1796656427.559532,
+    "ast_hash": "93f0f778c457057f12848cdd42870e92",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/clinics/actions.ts": {
-    "mtime": 1795902969.6918364,
-    "seen": 1796595018.4761226,
-    "ast_hash": "51f4972a346bb30611ef414b69333fea",
+    "mtime": 1796654434.5345078,
+    "seen": 1796656427.5595336,
+    "ast_hash": "6526bf8a2f09885f7899757e8a48fc2e",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/clinics/page.tsx": {
-    "mtime": 1796590645.0044384,
-    "seen": 1796595018.4761236,
-    "ast_hash": "153ffee56b1959ab6311956e7c014760",
+    "mtime": 1796654434.5753667,
+    "seen": 1796656427.5595345,
+    "ast_hash": "6c4d4a9e5bc045f9e5863e731187932b",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/clinics/queries.ts": {
-    "mtime": 1796590644.9407625,
-    "seen": 1796595018.4761245,
-    "ast_hash": "67f6a4d1bffd6497e7133b7fcbbfc417",
+    "mtime": 1796654434.6020641,
+    "seen": 1796656427.5595355,
+    "ast_hash": "83645aaeb5a2bffcaed69d3a73efc8d2",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/layout.tsx": {
-    "mtime": 1795891744.584891,
-    "seen": 1796595018.4761255,
-    "ast_hash": "8e23cb261778afede5e0542635940602",
+    "mtime": 1796654434.6678476,
+    "seen": 1796656427.5595365,
+    "ast_hash": "04b660ab1346ddc585ffc307eea8798b",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/page.tsx": {
-    "mtime": 1793470319.52584,
-    "seen": 1796595018.4761264,
-    "ast_hash": "d66cd3401b90af0fd71121b81c1b5d30",
+    "mtime": 1796654434.7078147,
+    "seen": 1796656427.5595374,
+    "ast_hash": "62e0585b93ccdf9b53e6993a15868c2b",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/plans/actions.ts": {
-    "mtime": 1795898981.3682,
-    "seen": 1796595018.4761271,
-    "ast_hash": "a90b56ba2e69fbf03e286e241c51e253",
+    "mtime": 1796654434.7351277,
+    "seen": 1796656427.5595381,
+    "ast_hash": "8ac4d77dcb48c58c504960cc52020b1e",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/plans/page.tsx": {
-    "mtime": 1795901254.769947,
-    "seen": 1796595018.4761283,
-    "ast_hash": "7f7277a2d22a3cc52daf3029eeac23a1",
+    "mtime": 1796654434.7534938,
+    "seen": 1796656427.5595393,
+    "ast_hash": "d8eaecdd4a28a95657602acd1755aaf8",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/sms/actions.ts": {
-    "mtime": 1795953734.2284405,
-    "seen": 1796595018.476129,
-    "ast_hash": "ad086baab5b35d5ed95882e905273d06",
+    "mtime": 1796654434.795322,
+    "seen": 1796656427.55954,
+    "ast_hash": "ba95ee967c34b64bb87c0c9a83194272",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/sms/categories/[categoryKey]/page.tsx": {
-    "mtime": 1796139958.4102423,
-    "seen": 1796595018.4761302,
-    "ast_hash": "c3e8af8e19443bf1891a5a9c32025bc6",
+    "mtime": 1796654434.8989527,
+    "seen": 1796656427.5595407,
+    "ast_hash": "e62928ade1309d9efd796f80e1a38256",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/sms/categories/actions.ts": {
-    "mtime": 1796139958.4072428,
-    "seen": 1796595018.4761314,
-    "ast_hash": "dbdb55caef84ed0375ea6fe0f9b4ebb8",
+    "mtime": 1796654434.8154297,
+    "seen": 1796656427.5595415,
+    "ast_hash": "81237f778ec9e6778f2d13943c664b51",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/sms/categories/page.tsx": {
-    "mtime": 1796139958.409242,
-    "seen": 1796595018.4761322,
-    "ast_hash": "3642b0b7182aaf56fc69266b56db5a18",
+    "mtime": 1796654434.8549454,
+    "seen": 1796656427.5595422,
+    "ast_hash": "ecd1aee89dea329dbfdf939d17accf6e",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/sms/page.tsx": {
-    "mtime": 1795955279.2111082,
-    "seen": 1796595018.4761329,
-    "ast_hash": "3975334b87415e6dd823b0a873fd5b70",
+    "mtime": 1796654434.9327252,
+    "seen": 1796656427.5595434,
+    "ast_hash": "1f4be470366a104bcdd1595ec9311d63",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/sms/templates/actions.ts": {
-    "mtime": 1796135462.976684,
-    "seen": 1796595018.4761338,
-    "ast_hash": "c70bf0b41f587ccd86f830ea89e5fd3d",
+    "mtime": 1796654434.969983,
+    "seen": 1796656427.559544,
+    "ast_hash": "8e573a2c07fa94b423b23929cae3e767",
     "semantic_hash": ""
   },
   "app/admin-dashboard/(dashboard)/sms/templates/page.tsx": {
-    "mtime": 1796137522.8736005,
-    "seen": 1796595018.4761345,
-    "ast_hash": "8f34056e11bb0a9fed34d27197e8a822",
+    "mtime": 1796654435.0070772,
+    "seen": 1796656427.5595448,
+    "ast_hash": "94953ceaf65e90574ce9b2c003454405",
     "semantic_hash": ""
   },
   "app/api/clinic-dashboard/export/route.ts": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.4761357,
-    "ast_hash": "86d68aee28fc754d5b7522a22efc9f36",
+    "mtime": 1796654435.0377107,
+    "seen": 1796656427.5595458,
+    "ast_hash": "58de906c704dcdf5c6abec456b09c02c",
     "semantic_hash": ""
   },
   "app/api/clinic-dashboard/upload-logo/route.ts": {
-    "mtime": 1795187750.247177,
-    "seen": 1796595018.4761364,
-    "ast_hash": "003ebf61beb22a1e33681c26e61974e6",
+    "mtime": 1796654435.0552268,
+    "seen": 1796656427.5595467,
+    "ast_hash": "e458ba3b9a7da1a415786969ace363c2",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(auth)/login/clinic-auth.ts": {
-    "mtime": 1796049628.0097404,
-    "seen": 1796595018.4761374,
-    "ast_hash": "a10d75560a4d4cf3e4a9a95f768a0a65",
+    "mtime": 1796654435.0942254,
+    "seen": 1796656427.5595477,
+    "ast_hash": "4716daa1fd306dd61f5cec88b5025e92",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(auth)/login/page.tsx": {
-    "mtime": 1795203907.8807292,
-    "seen": 1796595018.4761386,
-    "ast_hash": "37b43852a4a1a86d93c2925d0caa6648",
+    "mtime": 1796654435.2119925,
+    "seen": 1796656427.5595484,
+    "ast_hash": "8f0915905c29cd04ee010db7c486155f",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(auth)/register/page.tsx": {
-    "mtime": 1795203927.5527873,
-    "seen": 1796595018.4761395,
-    "ast_hash": "219b0f6c1e4a5a6f56d078dd2396f48f",
+    "mtime": 1796654435.3968475,
+    "seen": 1796656427.559549,
+    "ast_hash": "67f6eee927849185dba0f802992572f3",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/actions.ts": {
-    "mtime": 1795558016.0555139,
-    "seen": 1796595018.4761405,
-    "ast_hash": "bc5275db555a0cc3fb01e315e182188b",
+    "mtime": 1796654435.4741757,
+    "seen": 1796656427.5595503,
+    "ast_hash": "22c3e9b800a47bea4e571eb12723b41f",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/claims/loading.tsx": {
-    "mtime": 1795635445.0930867,
-    "seen": 1796595018.4761415,
-    "ast_hash": "7747a9170f1079d128e5767426c44a24",
+    "mtime": 1796654435.526004,
+    "seen": 1796656427.559551,
+    "ast_hash": "74508afa9f6dd765556594ba0f011b0a",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/claims/page.tsx": {
-    "mtime": 1795950045.7348545,
-    "seen": 1796595018.4761426,
-    "ast_hash": "0fd372aebfca05478ce78cf6a822ea81",
+    "mtime": 1796654435.5735214,
+    "seen": 1796656427.5595517,
+    "ast_hash": "3e1e553f8f38d52f7312f229ed92df0f",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/commission/loading.tsx": {
-    "mtime": 1795635445.100087,
-    "seen": 1796595018.4761436,
-    "ast_hash": "af704931d876937dd41637967ea9308b",
+    "mtime": 1796654435.611214,
+    "seen": 1796656427.5595527,
+    "ast_hash": "b860925b968c57e08d0d3a8d0fe0b8ed",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/commission/page.tsx": {
-    "mtime": 1795950045.741613,
-    "seen": 1796595018.4761443,
-    "ast_hash": "55026daf1d617f4309689d74ae6143a5",
+    "mtime": 1796654435.6378677,
+    "seen": 1796656427.5595536,
+    "ast_hash": "f581c4f9679b834a4f118e0cc1a9abfd",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/debts/loading.tsx": {
-    "mtime": 1795635445.0980852,
-    "seen": 1796595018.4761455,
-    "ast_hash": "c76e80ff15cf6e1756d0c309e42c5fb4",
+    "mtime": 1796654435.6742084,
+    "seen": 1796656427.5595543,
+    "ast_hash": "0836b47a02422bf8b0c9f27b16055ea0",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/debts/page.tsx": {
-    "mtime": 1795950045.741613,
-    "seen": 1796595018.4761465,
-    "ast_hash": "a375bfc6f3288a626fc400c4b99db54d",
+    "mtime": 1796654435.7022095,
+    "seen": 1796656427.559555,
+    "ast_hash": "0dfcd5f947d8431abc661f9fa0466de6",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/layout.tsx": {
-    "mtime": 1795558103.8561392,
-    "seen": 1796595018.4761472,
-    "ast_hash": "240ce0d68778e17e9479ea9af407d0de",
+    "mtime": 1796654435.724208,
+    "seen": 1796656427.559556,
+    "ast_hash": "d4aa3d83dedc126f697f1e451fb949bd",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/payouts/loading.tsx": {
-    "mtime": 1795635445.0960865,
-    "seen": 1796595018.4761481,
-    "ast_hash": "8389044b5531c7a97470d8bc88f3fc25",
+    "mtime": 1796654435.7553372,
+    "seen": 1796656427.559557,
+    "ast_hash": "64c9efd8d529ae385dc3d92c5f9b0293",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/payouts/page.tsx": {
-    "mtime": 1795950045.747619,
-    "seen": 1796595018.476149,
-    "ast_hash": "15bdab883bc1a5b6cd0dc47b530c43ae",
+    "mtime": 1796654435.7816315,
+    "seen": 1796656427.5595577,
+    "ast_hash": "743fd42b528eebbd964e3296898c9434",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/receivables/loading.tsx": {
-    "mtime": 1795637289.5684302,
-    "seen": 1796595018.47615,
-    "ast_hash": "715fd858ce653dd8f6bb835af43064aa",
+    "mtime": 1796654435.8061466,
+    "seen": 1796656427.5595584,
+    "ast_hash": "2cc8e123678954d8f83fc6e4711c8949",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/receivables/page.tsx": {
-    "mtime": 1795950045.7494972,
-    "seen": 1796595018.4761508,
-    "ast_hash": "b60b35cb522b50488e2e0d486f8e0646",
+    "mtime": 1796654435.8257475,
+    "seen": 1796656427.5595593,
+    "ast_hash": "0a22350cd610b180c1fb68e32bf012c8",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/services/loading.tsx": {
-    "mtime": 1795635445.0880837,
-    "seen": 1796595018.4761517,
-    "ast_hash": "0c331224fddd2f3512b7f1336825739f",
+    "mtime": 1796654435.8461168,
+    "seen": 1796656427.5595603,
+    "ast_hash": "39cb10990d48426f5cab7f2cce9a4ae1",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/services/page.tsx": {
-    "mtime": 1795950045.7515047,
-    "seen": 1796595018.476153,
-    "ast_hash": "47be722ee6217bfd0b3fc888212e9981",
+    "mtime": 1796654435.8671184,
+    "seen": 1796656427.559561,
+    "ast_hash": "6e10b55f0f56f267dbb2c6132e4c1204",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/settings/loading.tsx": {
-    "mtime": 1795635445.1020854,
-    "seen": 1796595018.4761539,
-    "ast_hash": "d071aee46e3e54bee50c4f29a57af065",
+    "mtime": 1796654435.8866236,
+    "seen": 1796656427.5595617,
+    "ast_hash": "02376f4f35e1306e1c166552aeb64e08",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/settings/page.tsx": {
-    "mtime": 1795557424.0193462,
-    "seen": 1796595018.4761546,
-    "ast_hash": "7bbad64195a033460fe26b1a52104e74",
+    "mtime": 1796654435.9133525,
+    "seen": 1796656427.5595624,
+    "ast_hash": "635c487d3c952562adf202c9b8fdd41b",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/wallet/loading.tsx": {
-    "mtime": 1795635445.0940874,
-    "seen": 1796595018.4761553,
-    "ast_hash": "ab9ebacd1bbe377e7a6c243f83cfe12f",
+    "mtime": 1796654436.0077927,
+    "seen": 1796656427.5595636,
+    "ast_hash": "6f114dcade9c27750cc493321109a246",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/accounting/wallet/page.tsx": {
-    "mtime": 1795950045.7525463,
-    "seen": 1796595018.4761565,
-    "ast_hash": "61bd5d331c00a605e08238eacda9431b",
+    "mtime": 1796654436.077212,
+    "seen": 1796656427.5595644,
+    "ast_hash": "7062ad3afa152aa603d6041295f82ef0",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/calendar/actions.ts": {
-    "mtime": 1796157132.1654086,
-    "seen": 1796595018.4761574,
-    "ast_hash": "8ed01f6d3b888265309d65be1fa48f55",
+    "mtime": 1796654436.122854,
+    "seen": 1796656427.559565,
+    "ast_hash": "59534ad843e9c7a5bc75d50163b675cd",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/calendar/loading.tsx": {
-    "mtime": 1795383763.716409,
-    "seen": 1796595018.4761581,
-    "ast_hash": "005290b823f6da3fda10e7d17a8ba547",
+    "mtime": 1796654436.2057512,
+    "seen": 1796656427.5595658,
+    "ast_hash": "2d885df29fb459ee95d5ab3f89170261",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/calendar/page.tsx": {
-    "mtime": 1795950045.7552795,
-    "seen": 1796595018.4761589,
-    "ast_hash": "a72623c92a5d02306e0ea7d1e7e16042",
+    "mtime": 1796654436.2472732,
+    "seen": 1796656427.5595665,
+    "ast_hash": "e81af45c3f19dbf384c5536fd3e15773",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/additional-info/loading.tsx": {
-    "mtime": 1794864341.515347,
-    "seen": 1796595018.4761608,
-    "ast_hash": "9d2e226081f84951ce7ee2649cd786e0",
+    "mtime": 1796654436.422897,
+    "seen": 1796656427.5595677,
+    "ast_hash": "fc0cb892746dc434ca9fd6c8b8150eee",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/additional-info/page.tsx": {
-    "mtime": 1795950045.7552795,
-    "seen": 1796595018.4761615,
-    "ast_hash": "c5921023a1b14695627700b94f35529d",
+    "mtime": 1796654436.4503126,
+    "seen": 1796656427.5595684,
+    "ast_hash": "9e97b96613216d63307ea67d8806f969",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/attachments/loading.tsx": {
-    "mtime": 1794864725.6205113,
-    "seen": 1796595018.4761622,
-    "ast_hash": "d35ff8b5bc8d9ad617b8738a544bac25",
+    "mtime": 1796654436.4793105,
+    "seen": 1796656427.5595691,
+    "ast_hash": "60a36dbb6834a7d6e84c8bcd79822c80",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/attachments/page.tsx": {
-    "mtime": 1794864802.9985552,
-    "seen": 1796595018.4761631,
-    "ast_hash": "3b9176313ddf116520c6cee3340ffb3f",
+    "mtime": 1796654436.4998312,
+    "seen": 1796656427.5595698,
+    "ast_hash": "bda0d5d32a94a710b8e9b4a1dfd9ac6e",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/detail/loading.tsx": {
-    "mtime": 1794865096.5925498,
-    "seen": 1796595018.476164,
-    "ast_hash": "554f4496bd3c3fa1ce44bc4fb39c7168",
+    "mtime": 1796654436.5308366,
+    "seen": 1796656427.5595708,
+    "ast_hash": "566cafafb302ef04a6640024ca6f2fb9",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/detail/page.tsx": {
-    "mtime": 1795950045.7552795,
-    "seen": 1796595018.4761648,
-    "ast_hash": "e7f7b605035e797d0596ce78f3a5b28f",
+    "mtime": 1796654436.5495415,
+    "seen": 1796656427.5595717,
+    "ast_hash": "9e6ce7629ad680c853bc36c535e8772a",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/financial-records/loading.tsx": {
-    "mtime": 1794864078.4790952,
-    "seen": 1796595018.4761658,
-    "ast_hash": "411d2341c5a13d3581023cd0f4230b61",
+    "mtime": 1796654436.5683184,
+    "seen": 1796656427.5595725,
+    "ast_hash": "aa2ce496ca82c78d047381aeb5605b54",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/financial-records/page.tsx": {
-    "mtime": 1795950045.7552795,
-    "seen": 1796595018.4761667,
-    "ast_hash": "af7b6b001688e30c2f62aee6daf41528",
+    "mtime": 1796654436.5869064,
+    "seen": 1796656427.5595732,
+    "ast_hash": "96ff19e3ec1393509d1d7a32a0ff5886",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/invoices/[invoiceId]/edit/page.tsx": {
-    "mtime": 1795950045.7552795,
-    "seen": 1796595018.4761677,
-    "ast_hash": "f92bb42899d39b20cc3b95770a0a56bd",
+    "mtime": 1796654436.6238637,
+    "seen": 1796656427.5595741,
+    "ast_hash": "226c2aa02b13eb2005537f64827d4af8",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/invoices/new/page.tsx": {
-    "mtime": 1795950045.7686043,
-    "seen": 1796595018.4761684,
-    "ast_hash": "fd36af9b84d5a6048022f7d71451502d",
+    "mtime": 1796654436.6049118,
+    "seen": 1796656427.5595748,
+    "ast_hash": "ed069048d63bc8a2e8414bccb4000436",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/layout.tsx": {
-    "mtime": 1795950045.7552795,
-    "seen": 1796595018.476169,
-    "ast_hash": "6e1dd1294449746719842020c8cc9de0",
+    "mtime": 1796654436.659184,
+    "seen": 1796656427.5595758,
+    "ast_hash": "d87302ab82fc6243711b807e0203ffa0",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/loading.tsx": {
-    "mtime": 1794861971.5662298,
-    "seen": 1796595018.4761703,
-    "ast_hash": "afcb027387442efba636e0b34899608b",
+    "mtime": 1796654436.678187,
+    "seen": 1796656427.5595765,
+    "ast_hash": "b8f31a663aed629b4d6610cc9575ac99",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/medical-file/loading.tsx": {
-    "mtime": 1794864460.3549063,
-    "seen": 1796595018.476171,
-    "ast_hash": "3addb7d55484db229dccc19387997cdc",
+    "mtime": 1796654436.6971903,
+    "seen": 1796656427.559577,
+    "ast_hash": "fca8cd048b2bb64a73955a19fbdecdf4",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/medical-file/page.tsx": {
-    "mtime": 1794864649.4118292,
-    "seen": 1796595018.476172,
-    "ast_hash": "f2c239a63c1da08d04bc13f985a14e92",
+    "mtime": 1796654436.7192495,
+    "seen": 1796656427.5595782,
+    "ast_hash": "d19616d8bd845b9315f759b2594c9e35",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/messages/actions.ts": {
-    "mtime": 1796138886.9409928,
-    "seen": 1796595018.4761727,
-    "ast_hash": "a5d19ad761bfef6825cab2c0f943c5d1",
+    "mtime": 1796654436.7392523,
+    "seen": 1796656427.559579,
+    "ast_hash": "201bf50ca0c53074069b9a867d1eab40",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/messages/loading.tsx": {
-    "mtime": 1794864859.603598,
-    "seen": 1796595018.4761739,
-    "ast_hash": "a59ad110d9a86fd6a3c3cb49910abbba",
+    "mtime": 1796654436.7577665,
+    "seen": 1796656427.5595794,
+    "ast_hash": "8d6cc7824f8a1f1836c37d03a72fe767",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/messages/page.tsx": {
-    "mtime": 1796138886.9485087,
-    "seen": 1796595018.4761746,
-    "ast_hash": "20add00e5622ff86c3cfc49bd04ad0a6",
+    "mtime": 1796654436.7765405,
+    "seen": 1796656427.5595803,
+    "ast_hash": "65f0bbd26025015ce18b54c01e9f18f6",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/page.tsx": {
-    "mtime": 1795950045.7716024,
-    "seen": 1796595018.4761755,
-    "ast_hash": "6fbd5df344f52674ed148b3a945452a9",
+    "mtime": 1796654436.797165,
+    "seen": 1796656427.5595813,
+    "ast_hash": "d2613de1af54dec79ecc85f487648401",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/referrals/laoding.tsx": {
-    "mtime": 1794864991.4675865,
-    "seen": 1796595018.4761765,
-    "ast_hash": "dbd35086d8cc6df662740d5353ed8132",
+    "mtime": 1796654436.8222399,
+    "seen": 1796656427.559582,
+    "ast_hash": "3fb4638471fd62b2a55d9a08059ee0cd",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/referrals/page.tsx": {
-    "mtime": 1795950045.7736034,
-    "seen": 1796595018.4761772,
-    "ast_hash": "938a11e5bb2741b8f72e93071bb58747",
+    "mtime": 1796654436.8948007,
+    "seen": 1796656427.5595827,
+    "ast_hash": "dcb001082bfceeeb224ae606320093b0",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/wallet/loading.tsx": {
-    "mtime": 1794868804.3736339,
-    "seen": 1796595018.476178,
-    "ast_hash": "751fe478601b2dc244a89bed308ee888",
+    "mtime": 1796654437.1255803,
+    "seen": 1796656427.5595834,
+    "ast_hash": "abfff00849181eca8b089e9cd8b2315f",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/[id]/wallet/page.tsx": {
-    "mtime": 1795950045.7745543,
-    "seen": 1796595018.476179,
-    "ast_hash": "389432e2b36b22aff78dffae175784cb",
+    "mtime": 1796654437.2389858,
+    "seen": 1796656427.5595846,
+    "ast_hash": "1646481fec624b10a4d83af546c3cd17",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/actions.ts": {
-    "mtime": 1795949310.4421055,
-    "seen": 1796595018.4761796,
-    "ast_hash": "9a160361b9c640da5d4c4e68a9622450",
+    "mtime": 1796654436.2967994,
+    "seen": 1796656427.5595853,
+    "ast_hash": "ca73a7fec3ba6ced74806e063597f1cc",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/loading.tsx": {
-    "mtime": 1794860874.8708813,
-    "seen": 1796595018.4761808,
-    "ast_hash": "c158b3f62ed36b2ccf0dc121fcb6d0d5",
+    "mtime": 1796654436.3388093,
+    "seen": 1796656427.559586,
+    "ast_hash": "ef5a6fafd04dc326d122d234af4bbebc",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/clients/page.tsx": {
-    "mtime": 1795949310.4431064,
-    "seen": 1796595018.4761815,
-    "ast_hash": "3a22c72a8043b5694ae324a3804d99ff",
+    "mtime": 1796654436.3650794,
+    "seen": 1796656427.559587,
+    "ast_hash": "f22a3ea358f0b3defc6be00fdf4699b6",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/actions.ts": {
-    "mtime": 1794949980.2971444,
-    "seen": 1796595018.4761825,
-    "ast_hash": "e0af8bdcc12ada0eeb59759fa37dcb10",
+    "mtime": 1796654437.280012,
+    "seen": 1796656427.5595882,
+    "ast_hash": "71de7eddcb436499c0b171669654fc29",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/layout.tsx": {
-    "mtime": 1795177025.1667151,
-    "seen": 1796595018.4761834,
-    "ast_hash": "3acef75ff46933a00d5bdc76ed73df2f",
+    "mtime": 1796654437.3667927,
+    "seen": 1796656427.559589,
+    "ast_hash": "9de2fa261db13df1c9228c2de9ee41ec",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/low-stock/loading.tsx": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.4761844,
-    "ast_hash": "c244b3cbbf84b9c987e574d0022e5ae2",
+    "mtime": 1796654437.408799,
+    "seen": 1796656427.5595896,
+    "ast_hash": "f5d49e995b90be6a824a4be43016e83b",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/low-stock/page.tsx": {
-    "mtime": 1795174419.3486798,
-    "seen": 1796595018.476185,
-    "ast_hash": "1b8e26a44b9804b4272cb6a7ea44b5e5",
+    "mtime": 1796654437.4579093,
+    "seen": 1796656427.5595903,
+    "ast_hash": "9453a01de25d3ef2029db0759f198b0d",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/page.tsx": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.4761858,
+    "mtime": 1796654437.4947193,
+    "seen": 1796656427.5595915,
     "ast_hash": "8c95f8fac759d8aafde1e6578df6409c",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/products/loading.tsx": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.4761865,
-    "ast_hash": "c244b3cbbf84b9c987e574d0022e5ae2",
+    "mtime": 1796654437.525746,
+    "seen": 1796656427.5595922,
+    "ast_hash": "f5d49e995b90be6a824a4be43016e83b",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/products/page.tsx": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.4761877,
-    "ast_hash": "fdb5847979b93fb55018877f099ca3c9",
+    "mtime": 1796654437.551463,
+    "seen": 1796656427.5595932,
+    "ast_hash": "8819f8fc591c40c0a50d141f762a14d4",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/sales-report/loading.tsx": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.4761884,
-    "ast_hash": "cd7ab277a850df827a30b30cc2b33ca6",
+    "mtime": 1796654437.5764205,
+    "seen": 1796656427.559594,
+    "ast_hash": "9df6053f6c671c4af574255749081fb9",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/sales-report/page.tsx": {
-    "mtime": 1795183523.4918082,
-    "seen": 1796595018.4761891,
-    "ast_hash": "cf3c77d73460174f3030ee642ec02c65",
+    "mtime": 1796654437.6012938,
+    "seen": 1796656427.5595949,
+    "ast_hash": "9ee7e270d70bdab936719d12f6c241fb",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/service-usage/loading.tsx": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.47619,
-    "ast_hash": "c244b3cbbf84b9c987e574d0022e5ae2",
+    "mtime": 1796654437.6214201,
+    "seen": 1796656427.5595956,
+    "ast_hash": "f5d49e995b90be6a824a4be43016e83b",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/service-usage/page.tsx": {
-    "mtime": 1795950045.7745543,
-    "seen": 1796595018.476191,
-    "ast_hash": "275cae04332eb789a78b3754458108bc",
+    "mtime": 1796654437.6424305,
+    "seen": 1796656427.5595963,
+    "ast_hash": "cac14abe4729d40799d07bd885711b4e",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/stock-in/loading.tsx": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.476192,
-    "ast_hash": "947f12929a69830d14b85327a30d62b7",
+    "mtime": 1796654437.6858823,
+    "seen": 1796656427.559597,
+    "ast_hash": "f8324e192775373bb5f52f559681a56a",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/stock-in/page.tsx": {
-    "mtime": 1794950431.700608,
-    "seen": 1796595018.4761927,
-    "ast_hash": "d1c700aa2e81b2d78fea351a6ff81c91",
+    "mtime": 1796654437.707654,
+    "seen": 1796656427.5595977,
+    "ast_hash": "fb2cf079002721c185f83eb8b99ba7ed",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/stock-out/loading.tsx": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.476194,
-    "ast_hash": "c244b3cbbf84b9c987e574d0022e5ae2",
+    "mtime": 1796654437.729151,
+    "seen": 1796656427.559599,
+    "ast_hash": "f5d49e995b90be6a824a4be43016e83b",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/stock-out/page.tsx": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.4761946,
-    "ast_hash": "ce627aeb5816c745a3bd81376e262f11",
+    "mtime": 1796654437.7496707,
+    "seen": 1796656427.5595996,
+    "ast_hash": "acf753f3bbf38c6876e4024fc13a53e5",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/suppliers/loading.tsx": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.4761956,
-    "ast_hash": "c244b3cbbf84b9c987e574d0022e5ae2",
+    "mtime": 1796654437.7689013,
+    "seen": 1796656427.5596006,
+    "ast_hash": "f5d49e995b90be6a824a4be43016e83b",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/inventory/suppliers/page.tsx": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.4761965,
-    "ast_hash": "90371a1906f46575f74457293e8d28d8",
+    "mtime": 1796654437.787054,
+    "seen": 1796656427.5596015,
+    "ast_hash": "fbe674ce3b6d6b0c08dd4bad4143bb88",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/layout.tsx": {
-    "mtime": 1796158089.1241422,
-    "seen": 1796595018.4761977,
-    "ast_hash": "ae22462e355504f8ea0f05ae31a7ae2e",
+    "mtime": 1796654437.8365457,
+    "seen": 1796656427.5596025,
+    "ast_hash": "4ca698e469c0793d20103c6c36114041",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/page.tsx": {
-    "mtime": 1796592886.3976376,
-    "seen": 1796595018.4761994,
-    "ast_hash": "8925c1577076f14f5f6f6ab90f13ad0e",
+    "mtime": 1796654437.9864829,
+    "seen": 1796656427.5596032,
+    "ast_hash": "1f22232f5a6be3c702714446543aa85f",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/queries.ts": {
-    "mtime": 1796592998.4407125,
-    "seen": 1796595018.4762,
-    "ast_hash": "1685985d3368ca6be2b4bb9d119e5578",
+    "mtime": 1796654438.0339975,
+    "seen": 1796656427.5596042,
+    "ast_hash": "cf1982eee8c2c62185b2bf89a7bcff1a",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/services/actions.ts": {
-    "mtime": 1795382457.8059146,
-    "seen": 1796595018.4762013,
-    "ast_hash": "bd8361a2953f64c65d5eaf3fdd6dbf04",
+    "mtime": 1796654438.1025195,
+    "seen": 1796656427.559605,
+    "ast_hash": "e3cd001499318b425ada66b2a572deab",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/services/layout.tsx": {
-    "mtime": 1795180225.2254777,
-    "seen": 1796595018.476202,
-    "ast_hash": "ec5fc782e2f13abd5b44aa7c554fe59c",
+    "mtime": 1796654438.20943,
+    "seen": 1796656427.559606,
+    "ast_hash": "cc332610e9e00cc23f3a05da979d19e9",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/services/page.tsx": {
-    "mtime": 1795382476.0292075,
-    "seen": 1796595018.476203,
-    "ast_hash": "c2642d5e0b305d760cb7de44665208ca",
+    "mtime": 1796654438.2369716,
+    "seen": 1796656427.5596066,
+    "ast_hash": "f29bb5044d47481db15ed77740a0fd64",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/appointments/spaces/actions.ts": {
-    "mtime": 1795374476.020453,
-    "seen": 1796595018.4762037,
-    "ast_hash": "218248a34525cb196d7814e04bcb1639",
+    "mtime": 1796654438.2584865,
+    "seen": 1796656427.5596075,
+    "ast_hash": "85cd4af186621e600404872b603f3e8c",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/appointments/spaces/loading.tsx": {
-    "mtime": 1795374497.7274814,
-    "seen": 1796595018.4762046,
-    "ast_hash": "9a1d4fdbbfc10657254ff5e72eece436",
+    "mtime": 1796654438.2919936,
+    "seen": 1796656427.5596082,
+    "ast_hash": "f6bd627f937bf9ab1d449cbc2f3d16c1",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/appointments/spaces/page.tsx": {
-    "mtime": 1795374488.9473338,
-    "seen": 1796595018.4762053,
-    "ast_hash": "73a4d824e2ca40bebff39ca4f723b903",
+    "mtime": 1796654438.3119926,
+    "seen": 1796656427.5596092,
+    "ast_hash": "8590acefd81a4a150bbf919f3a10e74b",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/appointments/staff-schedule/actions.ts": {
-    "mtime": 1795381815.69573,
-    "seen": 1796595018.476206,
-    "ast_hash": "2a0689fe47ee9aca9f28ed371eb48e67",
+    "mtime": 1796654438.3311865,
+    "seen": 1796656427.55961,
+    "ast_hash": "8b84b09fd7438ffb7f4c7096532ffa08",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/appointments/staff-schedule/loading.tsx": {
-    "mtime": 1795377486.9613962,
-    "seen": 1796595018.476207,
-    "ast_hash": "0dc46a033264919ac0d6283474009f81",
+    "mtime": 1796654438.37924,
+    "seen": 1796656427.5596106,
+    "ast_hash": "b8935e6d665794763dc23e46a03affc0",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/appointments/staff-schedule/page.tsx": {
-    "mtime": 1795385190.701234,
-    "seen": 1796595018.4762082,
-    "ast_hash": "8ad49378ffa568db425295b3a43aa6e3",
+    "mtime": 1796654438.422285,
+    "seen": 1796656427.5596113,
+    "ast_hash": "ff87b9f215363f5c4e4b39d120f557a0",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/appointments/working-hours/actions.ts": {
-    "mtime": 1795272039.0452774,
-    "seen": 1796595018.476209,
-    "ast_hash": "b9e1adc8a44230f4c585efd1dfbf600b",
+    "mtime": 1796654438.4484313,
+    "seen": 1796656427.5596125,
+    "ast_hash": "bf3f6a2cc8909de08f34ee07d795cc0f",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/appointments/working-hours/loading.tsx": {
-    "mtime": 1795271825.8392377,
-    "seen": 1796595018.4762096,
-    "ast_hash": "fa078dbe390ac6101b22c574263ccc56",
+    "mtime": 1796654438.4844296,
+    "seen": 1796656427.5596132,
+    "ast_hash": "f4b1cff442ec2d4cd3bc5987625fc386",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/appointments/working-hours/page.tsx": {
-    "mtime": 1795272021.1414452,
-    "seen": 1796595018.4762104,
-    "ast_hash": "f8a5bf70ff7596619a97c440e79acc8b",
+    "mtime": 1796654438.5056756,
+    "seen": 1796656427.559614,
+    "ast_hash": "dd64b58e95e338b8c7a77459c4421d26",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/clinic-profile/actions.ts": {
-    "mtime": 1795187797.3037567,
-    "seen": 1796595018.4762115,
-    "ast_hash": "817157bb4d117adbb8023e02c371e3ae",
+    "mtime": 1796654438.5246778,
+    "seen": 1796656427.5596147,
+    "ast_hash": "b6aa4a0df8eb3a8c1f0455abb5e21d31",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/clinic-profile/loading.tsx": {
-    "mtime": 1795189166.2250865,
-    "seen": 1796595018.4762123,
-    "ast_hash": "8f18429909e2f8657fb32ff880ce7fe0",
+    "mtime": 1796654438.543679,
+    "seen": 1796656427.5596154,
+    "ast_hash": "5f3b95eace8541e1eccb46c41b11886b",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/clinic-profile/page.tsx": {
-    "mtime": 1795187885.3061564,
-    "seen": 1796595018.476213,
-    "ast_hash": "7f8d1fe29262fd20c4116b22c137eaba",
+    "mtime": 1796654438.5635903,
+    "seen": 1796656427.5596163,
+    "ast_hash": "785d7672502de9702f050e05cf290241",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/financial/actions.ts": {
-    "mtime": 1794920462.8844879,
-    "seen": 1796595018.4762137,
-    "ast_hash": "f9ad50daef98355795619bfd8eb387e9",
+    "mtime": 1796654438.5842173,
+    "seen": 1796656427.559617,
+    "ast_hash": "a0412f28de93bb6135622adc919ac22b",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/financial/loading.tsx": {
-    "mtime": 1794920500.9468868,
-    "seen": 1796595018.476215,
-    "ast_hash": "dc78a163da33103f51ef67b8702fc85c",
+    "mtime": 1796654438.6174533,
+    "seen": 1796656427.559618,
+    "ast_hash": "5fd3ac3bff52eef03bdf5758d66149f5",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/financial/page.tsx": {
-    "mtime": 1794920561.9493723,
-    "seen": 1796595018.4762156,
-    "ast_hash": "b4c2f319ce914fd2761bdc379cee27ef",
+    "mtime": 1796654438.6475534,
+    "seen": 1796656427.5596192,
+    "ast_hash": "6de652b240afa156a4788745be04070d",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/panel/actions.ts": {
-    "mtime": 1796157132.16741,
-    "seen": 1796595018.4762166,
-    "ast_hash": "c98d98077a4e7c180712bd431683c71d",
+    "mtime": 1796654438.6772249,
+    "seen": 1796656427.55962,
+    "ast_hash": "e71b65c8d8c66840ee845fe74cf5b990",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/panel/loading.tsx": {
-    "mtime": 1795673862.465331,
-    "seen": 1796595018.4762175,
-    "ast_hash": "c7009ace13ed266cc67c81282933a7a4",
+    "mtime": 1796654438.7094867,
+    "seen": 1796656427.5596206,
+    "ast_hash": "ecc64a5df26df81593d19a832064a4c4",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/settings/panel/page.tsx": {
-    "mtime": 1796157132.16741,
-    "seen": 1796595018.4762185,
-    "ast_hash": "7609a4bf04ed35282271e03d883c9dcd",
+    "mtime": 1796654438.729488,
+    "seen": 1796656427.5596213,
+    "ast_hash": "f6020c2867941c756682c1d676cdbe72",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/sms/actions.ts": {
-    "mtime": 1796139262.8465233,
-    "seen": 1796595018.4762192,
-    "ast_hash": "a5005de0e61e9e06a089057f81526fac",
+    "mtime": 1796654438.7485733,
+    "seen": 1796656427.5596223,
+    "ast_hash": "b6d5cbd84d86e272229291e6be15fdc4",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/sms/bulk-messages/page.tsx": {
-    "mtime": 1796139262.8615205,
-    "seen": 1796595018.47622,
-    "ast_hash": "7f846799f5b008fdccd9a0e2b01a558b",
+    "mtime": 1796654438.7892084,
+    "seen": 1796656427.5596232,
+    "ast_hash": "62a7094993f36308f73ce169e88e2ea1",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/sms/care-messages/page.tsx": {
-    "mtime": 1796139262.8575227,
-    "seen": 1796595018.4762206,
-    "ast_hash": "78b870fbffe2e98798db5c74efece527",
+    "mtime": 1796654438.874823,
+    "seen": 1796656427.5596242,
+    "ast_hash": "390c9d3b4188cb919a5aa727b18f0d62",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/sms/reports/page.tsx": {
-    "mtime": 1796139262.8635204,
-    "seen": 1796595018.4762218,
-    "ast_hash": "e95a3b8d86a72dfe545c21d5ae3e72c8",
+    "mtime": 1796654439.0484457,
+    "seen": 1796656427.5596247,
+    "ast_hash": "446e7b88b2deeb168fb8dcfcc22a0150",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/sms/system-messages/[categoryKey]/page.tsx": {
-    "mtime": 1796139958.414887,
-    "seen": 1796595018.4762225,
-    "ast_hash": "11230dfdc9c147d9cdc6efa72c36e412",
+    "mtime": 1796654439.1825495,
+    "seen": 1796656427.5596256,
+    "ast_hash": "d38c449683c87baf5c86cd5951aa36f6",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/sms/system-messages/page.tsx": {
-    "mtime": 1796139958.4132428,
-    "seen": 1796595018.4762232,
-    "ast_hash": "608c33aee77dd54dbea449edd7c9b98d",
+    "mtime": 1796654439.1391792,
+    "seen": 1796656427.5596266,
+    "ast_hash": "a6f78a3627619903d3098eb7651fac2c",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/staffs/actions.ts": {
-    "mtime": 1795900607.6706903,
-    "seen": 1796595018.4762242,
-    "ast_hash": "e708e1b5a29795630c4b2b768789dfe6",
+    "mtime": 1796654439.2104194,
+    "seen": 1796656427.5596275,
+    "ast_hash": "fa5cb39fb6f28093ae22d4a6fe585ccb",
     "semantic_hash": ""
   },
   "app/clinic-dashboard/(dashboard)/staffs/page.tsx": {
-    "mtime": 1794690979.8345935,
-    "seen": 1796595018.4762251,
-    "ast_hash": "685635d8a75e58ab8cbeb5b485485dd7",
+    "mtime": 1796654439.2722104,
+    "seen": 1796656427.5596282,
+    "ast_hash": "88f7e438068fa629b80df0e765802361",
     "semantic_hash": ""
   },
   "app/globals.css": {
@@ -708,14 +708,14 @@
     "semantic_hash": ""
   },
   "app/layout.tsx": {
-    "mtime": 1796158089.1171412,
-    "seen": 1796595018.4762266,
-    "ast_hash": "4c371b00fbc1b1f28b6bd35c4b7b2cb6",
+    "mtime": 1796654439.3061495,
+    "seen": 1796656427.559631,
+    "ast_hash": "9d97f05a06b7291dd06c1368a3c8754c",
     "semantic_hash": ""
   },
   "app/page.tsx": {
-    "mtime": 1793436955.1214864,
-    "seen": 1796595018.4762273,
+    "mtime": 1796654439.3318112,
+    "seen": 1796656427.559632,
     "ast_hash": "2baeb4916cad100118a3531d9e57f2d5",
     "semantic_hash": ""
   },
@@ -725,898 +725,442 @@
     "ast_hash": "6585b30214dbf4e1f6d5babed47d2c04",
     "semantic_hash": ""
   },
-  "components/admin-dashboard/AdminSidebar.tsx": {
-    "mtime": 1795963063.3023546,
-    "seen": 1796595018.4762292,
-    "ast_hash": "b0d94648cc8f62ead458c27750954ad4",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/ClinicProfile.tsx": {
-    "mtime": 1795904763.325716,
-    "seen": 1796595018.4762301,
-    "ast_hash": "90b03e1143f6bff5ec0405bedec1a96a",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/ClinicsDistributionCard.tsx": {
-    "mtime": 1793470366.4357102,
-    "seen": 1796595018.476231,
-    "ast_hash": "62162a6e998a13b0e957f8dc014aa798",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/ClinicsManagementList.tsx": {
-    "mtime": 1796590708.353599,
-    "seen": 1796595018.476232,
-    "ast_hash": "4deef4554c5940722601c242ffb335d9",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/CloudStorageCard.tsx": {
-    "mtime": 1793450688.0,
-    "seen": 1796595018.4762328,
-    "ast_hash": "e0c7b4b69e83f0d192903c90ff13c878",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/CreateClinicDialog.tsx": {
-    "mtime": 1796590919.7387555,
-    "seen": 1796595018.4762337,
-    "ast_hash": "1211081b5d123f63db08537cbf830534",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/DashboardView.tsx": {
-    "mtime": 1793450688.0,
-    "seen": 1796595018.4762344,
-    "ast_hash": "c9494f4c06bc26d54e7eef7b26b04737",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/ServerStatusCard.tsx": {
-    "mtime": 1793450688.0,
-    "seen": 1796595018.4762352,
-    "ast_hash": "6481e89e7ac5932932d1173409ce1487",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/SmsPanelCard.tsx": {
-    "mtime": 1794497023.8311636,
-    "seen": 1796595018.4762363,
-    "ast_hash": "8fba0c0cf9fc89ec1a8c92a274eee246",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/StatsCards.tsx": {
-    "mtime": 1793450688.0,
-    "seen": 1796595018.476237,
-    "ast_hash": "8e9302e5ff07e39d5a1f7c9a153babc1",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/TicketsStatusCard.tsx": {
-    "mtime": 1793470387.8792043,
-    "seen": 1796595018.476238,
-    "ast_hash": "f0bcd38e0d09490710032f6914a628c0",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/clinic-profile/ClinicInfoTab.tsx": {
-    "mtime": 1795904538.970532,
-    "seen": 1796595018.4762392,
-    "ast_hash": "6a82b8bb4941e4a8ff82bafd16c9de0d",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/clinic-profile/ClinicModulesTab.tsx": {
-    "mtime": 1795898035.3782446,
-    "seen": 1796595018.4762402,
-    "ast_hash": "c94e161001e0edda0ca995f6f26e8332",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/clinic-profile/ClinicPlansTab.tsx": {
-    "mtime": 1795902969.6918364,
-    "seen": 1796595018.476241,
-    "ast_hash": "b76b8843b912635bad2a27e81e0796ba",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/clinic-profile/ClinicProfileHeader.tsx": {
-    "mtime": 1795896955.6805327,
-    "seen": 1796595018.4762418,
-    "ast_hash": "a7ed02a81012ebb09526bcda1e83f77d",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/clinic-profile/ClinicSecondaryTabs.tsx": {
-    "mtime": 1795896955.6835384,
-    "seen": 1796595018.4762428,
-    "ast_hash": "1a0faebff6abcda2240179eed276a80d",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/clinic-profile/types.ts": {
-    "mtime": 1795904763.325716,
-    "seen": 1796595018.4762435,
-    "ast_hash": "492408df0a610762ccdeaf099aa6a716",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/sms/SmsAdminDashboard.tsx": {
-    "mtime": 1795953734.2274294,
-    "seen": 1796595018.4762442,
-    "ast_hash": "f9103f07ed2e36ba2adbc2794651e8ea",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/sms/SmsBalanceOverview.tsx": {
-    "mtime": 1795953734.2233958,
-    "seen": 1796595018.4762452,
-    "ast_hash": "a3303044eac6ae66f54cf2d95f76f376",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/sms/SmsCategoryManager.tsx": {
-    "mtime": 1796136548.0480382,
-    "seen": 1796595018.476246,
-    "ast_hash": "03ac56f568f9d0d864b136635cce18d1",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/sms/SmsFallbackAndWebhooks.tsx": {
-    "mtime": 1795953734.22614,
-    "seen": 1796595018.4762468,
-    "ast_hash": "a1fa312583a046d13b25b239dfb197a5",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/sms/SmsPricingAndPackages.tsx": {
-    "mtime": 1795953734.22614,
-    "seen": 1796595018.4762478,
-    "ast_hash": "595e8168264a243145497ced0f729b2f",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/sms/SmsTemplateEditor.tsx": {
-    "mtime": 1795953734.2244065,
-    "seen": 1796595018.4762485,
-    "ast_hash": "36b80ac68556eadcb59692f28878911a",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/sms/SmsTemplatesList.tsx": {
-    "mtime": 1795953734.2255485,
-    "seen": 1796595018.4762497,
-    "ast_hash": "984a2c59f9137d8cc2e6462f98565fdc",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/sms/TemplateFormCard.tsx": {
-    "mtime": 1796151703.118608,
-    "seen": 1796595018.4762504,
-    "ast_hash": "6d0d0afdd40e1f5f6e672a87be0762ce",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/sms/TemplateManagerClient.tsx": {
-    "mtime": 1796135462.9819403,
-    "seen": 1796595018.4762511,
-    "ast_hash": "b4464b0f692142f330ab6f37183b2701",
-    "semantic_hash": ""
-  },
-  "components/admin-dashboard/sms/TemplateRemoteListCard.tsx": {
-    "mtime": 1796135462.980431,
-    "seen": 1796595018.4762518,
-    "ast_hash": "babde2d53cdaffe1bd8aef3c455468f3",
-    "semantic_hash": ""
-  },
   "components/admin-dashboard/sms/types.ts": {
-    "mtime": 1796136508.035077,
-    "seen": 1796595018.4762526,
-    "ast_hash": "75e63905b82f240611b4737a7094128a",
+    "mtime": 1796654440.469095,
+    "seen": 1796656427.5596614,
+    "ast_hash": "3c2974321d22999a6c0ee45cac51b94d",
     "semantic_hash": ""
   },
   "components/app-sidebar.tsx": {
-    "mtime": 1793437877.9544468,
-    "seen": 1796595018.4762537,
-    "ast_hash": "975809fd34db88f738f19602f56760c1",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/ClinicAlertsCard.tsx": {
-    "mtime": 1794562081.9494953,
-    "seen": 1796595018.4762545,
-    "ast_hash": "543da8006104482fde1e4d7db6d8b81c",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/ClinicSidebar.tsx": {
-    "mtime": 1796157337.6597102,
-    "seen": 1796595018.4762552,
-    "ast_hash": "43a0c429056c9acce759860927fe4e21",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/ClinicStatCards.tsx": {
-    "mtime": 1796592923.1997263,
-    "seen": 1796595018.476256,
-    "ast_hash": "f248d8d1ed8e908152070951bf2bcb83",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/ClinicTutorialsCard.tsx": {
-    "mtime": 1794565270.189791,
-    "seen": 1796595018.476257,
-    "ast_hash": "77b4117da02b4379e2032d4c0d5583e5",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/PackagesAndModulesCard.tsx": {
-    "mtime": 1796593100.9687617,
-    "seen": 1796595018.476258,
-    "ast_hash": "c8c4095f806e18fd151c627e331692e1",
+    "mtime": 1796654440.5029309,
+    "seen": 1796656427.5596623,
+    "ast_hash": "de3bfb95617a2e65b759b9d1008c54eb",
     "semantic_hash": ""
   },
   "components/clinic-dashboard/accounting/accounting-settings-client.tsx": {
-    "mtime": 1795557424.020348,
-    "seen": 1796595018.4762588,
-    "ast_hash": "10deb0c0a50bf62fc873773597e05dbd",
+    "mtime": 1796654440.522445,
+    "seen": 1796656427.5596633,
+    "ast_hash": "a0c8f7b87e824a5adb2e79a1a3acd7de",
     "semantic_hash": ""
   },
   "components/clinic-dashboard/accounting/accounting-shared.tsx": {
-    "mtime": 1795636410.3680341,
-    "seen": 1796595018.4762595,
-    "ast_hash": "d5aea44c07afd2c778f4d61a52c68f54",
+    "mtime": 1796654440.5519116,
+    "seen": 1796656427.559664,
+    "ast_hash": "3c77c868855428d1ee62d3fd55cb771e",
     "semantic_hash": ""
   },
   "components/clinic-dashboard/accounting/claims-report-client.tsx": {
-    "mtime": 1795634847.3140593,
-    "seen": 1796595018.4762607,
-    "ast_hash": "d5b2ed33f5f444248ba60c4b8dbf613c",
+    "mtime": 1796654440.6897707,
+    "seen": 1796656427.559665,
+    "ast_hash": "63178686a9e9cb167270ec575cfc4572",
     "semantic_hash": ""
   },
   "components/clinic-dashboard/accounting/commission-simple-client.tsx": {
-    "mtime": 1795636164.1514404,
-    "seen": 1796595018.4762614,
-    "ast_hash": "59786a1f07e447b7eb2d2fb76b6cc5c4",
+    "mtime": 1796654440.750258,
+    "seen": 1796656427.559666,
+    "ast_hash": "cd289f39130020bc200024890c41da0a",
     "semantic_hash": ""
   },
   "components/clinic-dashboard/accounting/payouts-debts-client.tsx": {
-    "mtime": 1795636164.1494446,
-    "seen": 1796595018.4762623,
-    "ast_hash": "553beb76c927cb0223c18a24c254c942",
+    "mtime": 1796654440.8304873,
+    "seen": 1796656427.5596678,
+    "ast_hash": "f0b10b467b5ac1de778b4492d7da1ab5",
     "semantic_hash": ""
   },
   "components/clinic-dashboard/accounting/receivables-report-client.tsx": {
-    "mtime": 1795637267.6863165,
-    "seen": 1796595018.4762633,
-    "ast_hash": "8f71b29cc64eea4f50dd6519969e6b42",
+    "mtime": 1796654440.883353,
+    "seen": 1796656427.5596685,
+    "ast_hash": "715d2fab301ee9807fc8c2427c3b1b02",
     "semantic_hash": ""
   },
   "components/clinic-dashboard/accounting/services-report-client.tsx": {
-    "mtime": 1795636164.1464438,
-    "seen": 1796595018.4762642,
-    "ast_hash": "3e0628289b7901119d15ec5bdfe600c6",
+    "mtime": 1796654440.930017,
+    "seen": 1796656427.5596695,
+    "ast_hash": "0f40ac7623b023d4bff70abda4072841",
     "semantic_hash": ""
   },
   "components/clinic-dashboard/accounting/wallet-report-client.tsx": {
-    "mtime": 1795636164.1484451,
-    "seen": 1796595018.476265,
-    "ast_hash": "5b9e420c708477dc49b805dbe0a2f7e0",
+    "mtime": 1796654440.9795203,
+    "seen": 1796656427.5596702,
+    "ast_hash": "8353960a12a6236b6b7ef7be281c9568",
     "semantic_hash": ""
   },
   "components/clinic-dashboard/appointments/calendar-client.tsx": {
-    "mtime": 1795634325.2171357,
-    "seen": 1796595018.4762657,
-    "ast_hash": "5d818479699aeeb30722f716e4c5792a",
+    "mtime": 1796654441.0147073,
+    "seen": 1796656427.5596714,
+    "ast_hash": "f0c34c9c74d6c7c5ac893086a7cfd220",
     "semantic_hash": ""
   },
   "components/clinic-dashboard/appointments/client-combobox.tsx": {
-    "mtime": 1795528469.9734578,
-    "seen": 1796595018.4762664,
-    "ast_hash": "4dd187d4ee1c60fe614f04d7ace9a70d",
+    "mtime": 1796654441.062273,
+    "seen": 1796656427.559672,
+    "ast_hash": "3b5769681c1dd5ffd12e3d92e15980cf",
     "semantic_hash": ""
   },
   "components/clinic-dashboard/appointments/spaces-client.tsx": {
-    "mtime": 1795374830.311598,
-    "seen": 1796595018.4762676,
-    "ast_hash": "c8711cd99cd49d048d6326e3dbeaee15",
+    "mtime": 1796654441.1068177,
+    "seen": 1796656427.5596738,
+    "ast_hash": "d6445005568e9b3ba435ae88433c4832",
     "semantic_hash": ""
   },
   "components/clinic-dashboard/appointments/staff-schedule-client.tsx": {
-    "mtime": 1795385218.6671028,
-    "seen": 1796595018.4762683,
-    "ast_hash": "b1a658e9f612b63f4fbc7eea027415b1",
+    "mtime": 1796654441.152834,
+    "seen": 1796656427.5596747,
+    "ast_hash": "eded0f4a460054d02d2508a4f076e718",
     "semantic_hash": ""
   },
   "components/clinic-dashboard/appointments/working-hours-client.tsx": {
-    "mtime": 1795531323.3395734,
-    "seen": 1796595018.476269,
-    "ast_hash": "54458426a14102b364329026e9cf329a",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/client-additional-info-client.tsx": {
-    "mtime": 1795684996.6676135,
-    "seen": 1796595018.4762697,
-    "ast_hash": "23de48f887e3705a06f63724c57cf699",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/client-attachments-client.tsx": {
-    "mtime": 1794866585.570554,
-    "seen": 1796595018.4762707,
-    "ast_hash": "cb835968e69e630d37fe0d3dbcbbd521",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/client-detail-print-client.tsx": {
-    "mtime": 1795186030.9913797,
-    "seen": 1796595018.4762716,
-    "ast_hash": "63f1e70600e869b36253e32caf8f9bd8",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/client-financial-records-client.tsx": {
-    "mtime": 1794866593.0355754,
-    "seen": 1796595018.4762738,
-    "ast_hash": "91d758f203982ce0e4ff2328f2be9cdb",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/client-invoice-cards.tsx": {
-    "mtime": 1794946011.2897768,
-    "seen": 1796595018.4762745,
-    "ast_hash": "45a0b18fbb6358bd7f5063bc733baea7",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/client-medical-file-client.tsx": {
-    "mtime": 1795684996.6811638,
-    "seen": 1796595018.4762752,
-    "ast_hash": "42b26c6f9ee8784deb80bb0ab84f8687",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/client-messages-client.tsx": {
-    "mtime": 1796138886.9514413,
-    "seen": 1796595018.4762762,
-    "ast_hash": "b71e58f525f2c70e9b7ef5375ba88969",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/client-profile-header.tsx": {
-    "mtime": 1794861907.8986692,
-    "seen": 1796595018.4762769,
-    "ast_hash": "a784a87fca592b5b6fe110986c99fb2c",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/client-profile-shell.tsx": {
-    "mtime": 1794944277.768374,
-    "seen": 1796595018.4762778,
-    "ast_hash": "c2d9c197ab5797a7361103f00ad1a439",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/client-wallet-client.tsx": {
-    "mtime": 1794866605.2832193,
-    "seen": 1796595018.4762783,
-    "ast_hash": "bf447e209675184c73685b1234551a67",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/clients-list-client.tsx": {
-    "mtime": 1795683662.5226865,
-    "seen": 1796595018.4762793,
-    "ast_hash": "117cd48ae2b98714a34ae1f6b7eeafe4",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/clinic-profile-client.tsx": {
-    "mtime": 1795189116.4782436,
-    "seen": 1796595018.47628,
-    "ast_hash": "9d3951228ac818bc0e2b1a66551723da",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/export-data-menu.tsx": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.4762812,
-    "ast_hash": "76c100a747d7c95a01cf09e36a9922c9",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/financial-settings-client.tsx": {
-    "mtime": 1795181051.2559094,
-    "seen": 1796595018.476282,
-    "ast_hash": "4c3dac3b6b26a377f9779667667abb00",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/inventory-filter-bar.tsx": {
-    "mtime": 1794777423.4211297,
-    "seen": 1796595018.4762826,
-    "ast_hash": "8d6023b6d383172fa8c7c7068b2f0520",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/inventory-low-stock-client.tsx": {
-    "mtime": 1794780700.0154686,
-    "seen": 1796595018.4762833,
-    "ast_hash": "e9993fa00fd97c9251850b235e498ca7",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/inventory-products-client.tsx": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.4762845,
-    "ast_hash": "961c791bd44bc77a999b93c14bc66227",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/inventory-sales-report-client.tsx": {
-    "mtime": 1796049628.0097404,
-    "seen": 1796595018.4762852,
-    "ast_hash": "9c7184a9b568fbcb0afef449f989d841",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/inventory-skeletons.tsx": {
-    "mtime": 1795184095.7491865,
-    "seen": 1796595018.476286,
-    "ast_hash": "fbeb3b285ecf276b600b33ca59bfa203",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/inventory-stock-in-client.tsx": {
-    "mtime": 1796049628.0097404,
-    "seen": 1796595018.4762866,
-    "ast_hash": "2348e63f1423cfea27ace4ef75aba6dc",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/inventory-stock-out-client.tsx": {
-    "mtime": 1795183711.9875984,
-    "seen": 1796595018.4762876,
-    "ast_hash": "8dcff1485350fb85a682037270019f05",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/invoice-wizard/circular-stepper.tsx": {
-    "mtime": 1795168193.931498,
-    "seen": 1796595018.4762886,
-    "ast_hash": "2b1c8b8f1cbf4ceb64c1730cf077a50a",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/invoice-wizard/invoice-wizard-container.tsx": {
-    "mtime": 1795561177.5350127,
-    "seen": 1796595018.4762893,
-    "ast_hash": "a5f6d9b6f44cdf2bb14031ede707e44b",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/invoice-wizard/step1-services.tsx": {
-    "mtime": 1795171840.2994964,
-    "seen": 1796595018.47629,
-    "ast_hash": "b42f2f268ae574be5876e3cb5940bca0",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/invoice-wizard/step2-payments.tsx": {
-    "mtime": 1795561177.5326352,
-    "seen": 1796595018.4762907,
-    "ast_hash": "ae8da5cf984a29ea86eee5cf0469673c",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/invoice-wizard/step3-print-receipt.tsx": {
-    "mtime": 1795560277.592688,
-    "seen": 1796595018.4762917,
-    "ast_hash": "87d63c0baa4a68db8e69e87e9d4843ce",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/invoice-wizard/types.ts": {
-    "mtime": 1795560277.589175,
-    "seen": 1796595018.4762926,
-    "ast_hash": "4bd1576f5007a70cd849ac6e4f20c40b",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/logout-button.tsx": {
-    "mtime": 1794694001.3614564,
-    "seen": 1796595018.4762936,
-    "ast_hash": "06b22e30155270d53b8789796f0ae963",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/panel-settings/completeness-step1-section.tsx": {
-    "mtime": 1795684996.6676135,
-    "seen": 1796595018.4762945,
-    "ast_hash": "7c58bd0ec8b42d8baa4a361cadc454ee",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/panel-settings/font-settings-section.tsx": {
-    "mtime": 1796158089.1211412,
-    "seen": 1796595018.4762952,
-    "ast_hash": "4d06759898439ed81579424d1e66fcda",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/panel-settings/numbering-settings-section.tsx": {
-    "mtime": 1795684996.6676135,
-    "seen": 1796595018.476296,
-    "ast_hash": "6e4b2db655d9f6957b481ccf8441c19e",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/panel-settings/panel-settings-client.tsx": {
-    "mtime": 1796157132.1704092,
-    "seen": 1796595018.4762967,
-    "ast_hash": "18907507f0ad8d4a0494884dacb6d863",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/panel-settings/theme-presets-section.tsx": {
-    "mtime": 1796158747.545758,
-    "seen": 1796595018.4762976,
-    "ast_hash": "feba4a2bb0312d02ee6f0adf57b526cb",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/service-form-dialog.tsx": {
-    "mtime": 1795523721.0197487,
-    "seen": 1796595018.4762986,
-    "ast_hash": "fa23e5c709da082a24c05bfae0ee40ba",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/services-client-view.tsx": {
-    "mtime": 1795523724.0196953,
-    "seen": 1796595018.4762993,
-    "ast_hash": "7b338d036743503359066bb2d6395184",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/sms/BulkMessagesClient.tsx": {
-    "mtime": 1796139262.8585238,
-    "seen": 1796595018.4763,
-    "ast_hash": "2772b14300aaf453ebb500bfa1f33b94",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/sms/CareMessagesClient.tsx": {
-    "mtime": 1796139262.85452,
-    "seen": 1796595018.4763007,
-    "ast_hash": "e1084671ebd940d643651bc2db4aa76d",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/sms/SmsReportsClient.tsx": {
-    "mtime": 1796139262.8625212,
-    "seen": 1796595018.476302,
-    "ast_hash": "42d3735d166f7d145c32bb84788699ce",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/sms/SystemCategoryDetailClient.tsx": {
-    "mtime": 1796152190.2723265,
-    "seen": 1796595018.4763026,
-    "ast_hash": "131e25984da67a307eb2ce18f04153bb",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/sms/SystemMessagesOverviewClient.tsx": {
-    "mtime": 1796139262.8475225,
-    "seen": 1796595018.4763033,
-    "ast_hash": "87623c607faa9d3aed2fc552547e9af3",
+    "mtime": 1796654441.201973,
+    "seen": 1796656427.5596757,
+    "ast_hash": "c737a9bc44e12e0c5e1af91fbc52a381",
     "semantic_hash": ""
   },
   "components/clinic-dashboard/sms/clinic-sms-utils.ts": {
-    "mtime": 1796151703.118608,
-    "seen": 1796595018.4763043,
-    "ast_hash": "5f79eedb5e39d8b7ba015fd6d465e3dd",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/staffs-client.tsx": {
-    "mtime": 1794690075.0432947,
-    "seen": 1796595018.4763052,
-    "ast_hash": "5613ba5bf386ad2b6b26a908f94b52a9",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/sub-service-form-dialog.tsx": {
-    "mtime": 1795523733.2889595,
-    "seen": 1796595018.476306,
-    "ast_hash": "03f6d3be3b883bf32371737232945823",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/table-pagination-bar.tsx": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.476307,
-    "ast_hash": "8b0ac8b414a7b6712073d3ed070ec6b5",
-    "semantic_hash": ""
-  },
-  "components/clinic-dashboard/user-appearance-sync.tsx": {
-    "mtime": 1796159116.8522842,
-    "seen": 1796595018.4763076,
-    "ast_hash": "3a8d9003bb04ddb2a7b1d28e736c765a",
+    "mtime": 1796654443.0256279,
+    "seen": 1796656427.5597203,
+    "ast_hash": "931d146ad500b1d9ea840da84395538f",
     "semantic_hash": ""
   },
   "components/kokonutui/dot-field.tsx": {
-    "mtime": 1794858707.0814319,
-    "seen": 1796595018.4763086,
-    "ast_hash": "d67a683c4b8c3c6bd0f32ae79d810136",
+    "mtime": 1796654443.436064,
+    "seen": 1796656427.559726,
+    "ast_hash": "0bdf87224a32e7ab31b06605b5cd74c8",
     "semantic_hash": ""
   },
   "components/mode-toggle.tsx": {
-    "mtime": 1793471124.4941645,
-    "seen": 1796595018.4763095,
-    "ast_hash": "4ceaf3c10366211eca7af07e65ee199d",
+    "mtime": 1796654443.473493,
+    "seen": 1796656427.5597272,
+    "ast_hash": "2cc48d0b3d8696f576a91c08282a588a",
     "semantic_hash": ""
   },
   "components/quick-action-modal.tsx": {
-    "mtime": 1794575736.2675903,
-    "seen": 1796595018.4763103,
-    "ast_hash": "877ce4c85ee9f930246122cf7f5772a0",
+    "mtime": 1796654443.5060055,
+    "seen": 1796656427.5597281,
+    "ast_hash": "1a5a99fe65b80162352cb1eda4ef028e",
     "semantic_hash": ""
   },
   "components/section-cards.tsx": {
-    "mtime": 1793462769.0835295,
-    "seen": 1796595018.476311,
-    "ast_hash": "b786c6bc3e74697dca95bfe034ecbf9b",
+    "mtime": 1796654443.5348525,
+    "seen": 1796656427.559729,
+    "ast_hash": "007a14eb71a12ec0399e0b1a45477125",
     "semantic_hash": ""
   },
   "components/theme-provider.tsx": {
-    "mtime": 1794575268.3803792,
-    "seen": 1796595018.476312,
+    "mtime": 1796654443.552319,
+    "seen": 1796656427.5597298,
     "ast_hash": "f229fbe2f9d0980bc84c4a70d936ce89",
     "semantic_hash": ""
   },
   "components/ui/accordion.tsx": {
-    "mtime": 1794579338.3799474,
-    "seen": 1796595018.4763129,
-    "ast_hash": "2aab72a8a5f3b541bac035b809db59d5",
+    "mtime": 1796654443.583132,
+    "seen": 1796656427.559731,
+    "ast_hash": "f2bc07289bb4f32673a71577af7dfa7a",
     "semantic_hash": ""
   },
   "components/ui/alert-dialog.tsx": {
-    "mtime": 1794657896.6568868,
-    "seen": 1796595018.4763136,
-    "ast_hash": "872c32fc1c43b264625ef7f35aff65f1",
+    "mtime": 1796654443.6005833,
+    "seen": 1796656427.5597317,
+    "ast_hash": "2b355e5c576c670d0916b4a98e14af82",
     "semantic_hash": ""
   },
   "components/ui/alert.tsx": {
-    "mtime": 1794496483.1215086,
-    "seen": 1796595018.4763145,
-    "ast_hash": "617d45a4cc6f13ed2186ae8556ec0db4",
+    "mtime": 1796654443.6232407,
+    "seen": 1796656427.5597327,
+    "ast_hash": "1162680ecf5bed3744424ac79994df86",
     "semantic_hash": ""
   },
   "components/ui/avatar.tsx": {
-    "mtime": 1794301108.7287343,
-    "seen": 1796595018.4763155,
-    "ast_hash": "66c34ac4dc7b4b5ff79849963062dc54",
+    "mtime": 1796654443.6440647,
+    "seen": 1796656427.5597334,
+    "ast_hash": "eabc8d1ba4ccee1ba8aa1281c793f116",
     "semantic_hash": ""
   },
   "components/ui/badge.tsx": {
-    "mtime": 1794301125.4295266,
-    "seen": 1796595018.4763162,
-    "ast_hash": "ca264b9a711734c9ac4228fe144a96d1",
+    "mtime": 1796654443.6603158,
+    "seen": 1796656427.5597343,
+    "ast_hash": "023e21db0f667fb6ab6c95f4b8b29a95",
     "semantic_hash": ""
   },
   "components/ui/breadcrumb.tsx": {
-    "mtime": 1794579863.366197,
-    "seen": 1796595018.4763172,
-    "ast_hash": "cef9f3dec387d0d5a28abd9b477682fc",
+    "mtime": 1796654443.6823082,
+    "seen": 1796656427.5597353,
+    "ast_hash": "c42eba816ffd2c56b6a36d6dc916cf5d",
     "semantic_hash": ""
   },
   "components/ui/button.tsx": {
-    "mtime": 1794301158.4351523,
-    "seen": 1796595018.476318,
-    "ast_hash": "5a181d009e425437e39e8f0c49662821",
+    "mtime": 1796654443.69751,
+    "seen": 1796656427.559736,
+    "ast_hash": "66cf2762b12bedf3389d9581a2d93c1e",
     "semantic_hash": ""
   },
   "components/ui/calendar.tsx": {
-    "mtime": 1794696360.6192286,
-    "seen": 1796595018.4763188,
-    "ast_hash": "356171a44eb59050e4959b2617d43426",
+    "mtime": 1796654443.713199,
+    "seen": 1796656427.5597367,
+    "ast_hash": "904ff6ff737f6b72febe5b12284197c7",
     "semantic_hash": ""
   },
   "components/ui/card.tsx": {
-    "mtime": 1794301174.0134888,
-    "seen": 1796595018.4763196,
-    "ast_hash": "0588503d42f0102b50f38ce51df00c70",
+    "mtime": 1796654443.7492092,
+    "seen": 1796656427.5597377,
+    "ast_hash": "229f6282245a5d3c2c7547113cc0d84e",
     "semantic_hash": ""
   },
   "components/ui/checkbox.tsx": {
-    "mtime": 1794583914.2880528,
-    "seen": 1796595018.4763203,
-    "ast_hash": "ac4dbc792985589ec79c46ae33035d44",
+    "mtime": 1796654443.7607315,
+    "seen": 1796656427.5597386,
+    "ast_hash": "fbb337d6b5849c3f689234b011571dee",
     "semantic_hash": ""
   },
   "components/ui/city-selector.tsx": {
-    "mtime": 1794300534.9199803,
-    "seen": 1796595018.476321,
-    "ast_hash": "1ba4f71d0116858f06ca981631dccb9a",
+    "mtime": 1796654443.7931588,
+    "seen": 1796656427.5597396,
+    "ast_hash": "32da5cb108142e8dddcd217252cea4f7",
     "semantic_hash": ""
   },
   "components/ui/collapsible.tsx": {
-    "mtime": 1794522407.084733,
-    "seen": 1796595018.476322,
+    "mtime": 1796654443.8287733,
+    "seen": 1796656427.5597408,
     "ast_hash": "609bee4c8644f33715274cce7e61a281",
     "semantic_hash": ""
   },
   "components/ui/combobox.tsx": {
-    "mtime": 1794300534.9033985,
-    "seen": 1796595018.476323,
-    "ast_hash": "1c02bed655afc5c63b5be1be501a79a6",
+    "mtime": 1796654443.8680837,
+    "seen": 1796656427.5597415,
+    "ast_hash": "83f125ec6dff5148409f43534f179154",
     "semantic_hash": ""
   },
   "components/ui/date-picker.tsx": {
-    "mtime": 1794696360.660192,
-    "seen": 1796595018.4763236,
-    "ast_hash": "75517883f65ed1f39390101d3ec95242",
+    "mtime": 1796654443.9099329,
+    "seen": 1796656427.5597427,
+    "ast_hash": "ef53cd7c6e84a728efdad39c5bc61391",
     "semantic_hash": ""
   },
   "components/ui/dialog.tsx": {
-    "mtime": 1794641793.2304037,
-    "seen": 1796595018.4763243,
-    "ast_hash": "db17def5c73dc842481425707e1d6acc",
+    "mtime": 1796654444.0588737,
+    "seen": 1796656427.5597434,
+    "ast_hash": "044413cf2c33a929bf8d106fa01ccd71",
     "semantic_hash": ""
   },
   "components/ui/direction.tsx": {
-    "mtime": 1794586590.302332,
-    "seen": 1796595018.476325,
+    "mtime": 1796654444.196818,
+    "seen": 1796656427.5597446,
     "ast_hash": "c4775d1309bbbfed6477aac3a3c5a9d9",
     "semantic_hash": ""
   },
   "components/ui/drawer.tsx": {
-    "mtime": 1795165934.4721553,
-    "seen": 1796595018.476326,
-    "ast_hash": "824a2b0f8f2432770b1f8de87b75253f",
+    "mtime": 1796654444.249472,
+    "seen": 1796656427.5597453,
+    "ast_hash": "e2654a81cbec1990c11a7b8e7d7a3289",
     "semantic_hash": ""
   },
   "components/ui/dropdown-menu.tsx": {
-    "mtime": 1793438761.6314104,
-    "seen": 1796595018.476327,
-    "ast_hash": "914b2beeef5437a12b5a2cd5d383d543",
+    "mtime": 1796654444.3096983,
+    "seen": 1796656427.5597463,
+    "ast_hash": "64088b90724013bd8b8af950520b4565",
     "semantic_hash": ""
   },
   "components/ui/empty.tsx": {
-    "mtime": 1794579338.3919535,
-    "seen": 1796595018.4763277,
-    "ast_hash": "4ca95570a75298ff8b2a9243c60a01cf",
+    "mtime": 1796654444.3433218,
+    "seen": 1796656427.559747,
+    "ast_hash": "5a7635fdc06f32f43c8b46a27aefbb34",
     "semantic_hash": ""
   },
   "components/ui/field.tsx": {
-    "mtime": 1794877992.6834252,
-    "seen": 1796595018.4763284,
+    "mtime": 1796654444.3697371,
+    "seen": 1796656427.559748,
     "ast_hash": "6f5bb4c197cc4c7b2ff33abc35b00666",
     "semantic_hash": ""
   },
   "components/ui/hitbox.tsx": {
-    "mtime": 1794300566.0086532,
-    "seen": 1796595018.4763296,
-    "ast_hash": "47d855f29b84177139b1cff140406259",
+    "mtime": 1796654444.3955069,
+    "seen": 1796656427.5597486,
+    "ast_hash": "7c925fb03bcc61defda31ff9b19b9357",
     "semantic_hash": ""
   },
   "components/ui/input-group.tsx": {
-    "mtime": 1794574707.9835887,
-    "seen": 1796595018.4763303,
-    "ast_hash": "dd8a337274e2bb065a0842057ac15201",
+    "mtime": 1796654444.4276073,
+    "seen": 1796656427.5597494,
+    "ast_hash": "0b1d4ad1d7c44efcda5009fdd92fd87c",
     "semantic_hash": ""
   },
   "components/ui/input-otp.tsx": {
-    "mtime": 1793459060.4920957,
-    "seen": 1796595018.476331,
+    "mtime": 1796654444.450887,
+    "seen": 1796656427.5597503,
     "ast_hash": "0a60ec7c7339ff7f8f6cf852cb249eb9",
     "semantic_hash": ""
   },
   "components/ui/input.tsx": {
-    "mtime": 1793437085.0948653,
-    "seen": 1796595018.4763317,
-    "ast_hash": "0607b02d99a2e92f9509223f36ccc6ec",
+    "mtime": 1796654444.466633,
+    "seen": 1796656427.5597515,
+    "ast_hash": "dc56add4e684815edb8a36dc38692d9c",
     "semantic_hash": ""
   },
   "components/ui/label.tsx": {
-    "mtime": 1794301054.2869592,
-    "seen": 1796595018.476333,
-    "ast_hash": "663009942490cdfab7b794a2b6d3e051",
+    "mtime": 1796654444.4823718,
+    "seen": 1796656427.5597522,
+    "ast_hash": "fcc374feea04d0b040914ed48da218cf",
     "semantic_hash": ""
   },
   "components/ui/mobile-number-input.tsx": {
-    "mtime": 1794657896.669887,
-    "seen": 1796595018.4763336,
-    "ast_hash": "234cf3fa748035740d47f1469a15e938",
+    "mtime": 1796654444.506632,
+    "seen": 1796656427.559753,
+    "ast_hash": "caff7a28e18ce91294a8909f17c81de0",
     "semantic_hash": ""
   },
   "components/ui/password-input.tsx": {
-    "mtime": 1794657896.6818874,
-    "seen": 1796595018.4763343,
-    "ast_hash": "729d871c8462221b2ca2c9301c9b3eca",
+    "mtime": 1796654444.5298383,
+    "seen": 1796656427.5597537,
+    "ast_hash": "a9fc0ac79986c44b1e2436e0dac682b6",
     "semantic_hash": ""
   },
   "components/ui/popover.tsx": {
-    "mtime": 1794696583.6354797,
-    "seen": 1796595018.476335,
-    "ast_hash": "857a3039870905ddc4fda951fc31ae4b",
+    "mtime": 1796654444.5516887,
+    "seen": 1796656427.5597546,
+    "ast_hash": "5c111f73b5bd170b46e51a4a9c77af4a",
     "semantic_hash": ""
   },
   "components/ui/price-input.tsx": {
-    "mtime": 1795167590.9426026,
-    "seen": 1796595018.4763358,
-    "ast_hash": "a0a8a6e675ab10ce4c87c2154c2e8d8c",
+    "mtime": 1796654444.5798588,
+    "seen": 1796656427.5597556,
+    "ast_hash": "e68320d23994c8321aea472319aed6a4",
     "semantic_hash": ""
   },
   "components/ui/progress.tsx": {
-    "mtime": 1793463856.5953703,
-    "seen": 1796595018.4763367,
-    "ast_hash": "abc9713ed0c84337e41d645a2935e172",
+    "mtime": 1796654444.596681,
+    "seen": 1796656427.5597563,
+    "ast_hash": "a77cce0f974e4dc37ee02a2c1b9471cb",
     "semantic_hash": ""
   },
   "components/ui/radio-group.tsx": {
-    "mtime": 1795558953.2416434,
-    "seen": 1796595018.4763377,
-    "ast_hash": "7ae47761bf6f650dcd5a68c918b23918",
+    "mtime": 1796654444.6123824,
+    "seen": 1796656427.5597572,
+    "ast_hash": "00dbd90c395cf494456af67f3b24ade4",
     "semantic_hash": ""
   },
   "components/ui/responsive-dialog.tsx": {
-    "mtime": 1794874946.094895,
-    "seen": 1796595018.4763384,
+    "mtime": 1796654444.6286898,
+    "seen": 1796656427.5597582,
     "ast_hash": "dd47ab78211677745ad396ec74b44e81",
     "semantic_hash": ""
   },
   "components/ui/scroll-area.tsx": {
-    "mtime": 1794585860.1304832,
-    "seen": 1796595018.476339,
-    "ast_hash": "cb9f88285ced4052d0d340d831e70a4d",
+    "mtime": 1796654444.6600912,
+    "seen": 1796656427.5597591,
+    "ast_hash": "7e6d8a9b165d734f171ab6173fb889eb",
     "semantic_hash": ""
   },
   "components/ui/searchable-select.tsx": {
-    "mtime": 1795168698.4040296,
-    "seen": 1796595018.4763403,
-    "ast_hash": "aff6ed074f198f36eb6212470f15ab10",
+    "mtime": 1796654444.6751113,
+    "seen": 1796656427.5597599,
+    "ast_hash": "cf908c80782ed99f668fee6f189351a8",
     "semantic_hash": ""
   },
   "components/ui/segmented-control.tsx": {
-    "mtime": 1794522709.9872048,
-    "seen": 1796595018.476341,
-    "ast_hash": "058a85f7bf934994ca3632278fb78fe2",
+    "mtime": 1796654444.7107682,
+    "seen": 1796656427.5597608,
+    "ast_hash": "8d61249117cfffbe40caac62175378dc",
     "semantic_hash": ""
   },
   "components/ui/select.tsx": {
-    "mtime": 1794584404.0170162,
-    "seen": 1796595018.476342,
-    "ast_hash": "8941209aa7a5e0d350f089b4891edc3d",
+    "mtime": 1796654444.726444,
+    "seen": 1796656427.5597618,
+    "ast_hash": "38de1c3333b5c61c38dc6a8da3f87242",
     "semantic_hash": ""
   },
   "components/ui/separator.tsx": {
-    "mtime": 1793437085.0981393,
-    "seen": 1796595018.4763427,
-    "ast_hash": "a3be3100871236393bc3a69b5d7c3dbb",
+    "mtime": 1796654444.7765596,
+    "seen": 1796656427.5597625,
+    "ast_hash": "a0943887b92c16c0a35088dcfa797fed",
     "semantic_hash": ""
   },
   "components/ui/sheet.tsx": {
-    "mtime": 1793437085.1415246,
-    "seen": 1796595018.4763439,
-    "ast_hash": "8c56a4f34ae9b2d63179144cde8e70fd",
+    "mtime": 1796654445.0326872,
+    "seen": 1796656427.5597634,
+    "ast_hash": "b5fc24ba0dff076642d07b56b6c3e6e5",
     "semantic_hash": ""
   },
   "components/ui/sidebar.tsx": {
-    "mtime": 1793437085.17653,
-    "seen": 1796595018.4763448,
-    "ast_hash": "cde2c3ee3c77e7803afc46e40c9e9730",
+    "mtime": 1796654445.1274204,
+    "seen": 1796656427.5597641,
+    "ast_hash": "2913a5271be3ab1e2061b6a03490e0bb",
     "semantic_hash": ""
   },
   "components/ui/skeleton.tsx": {
-    "mtime": 1793437085.1001396,
-    "seen": 1796595018.4763455,
-    "ast_hash": "8da3a086c31b7414d96d75e4e1f32726",
+    "mtime": 1796654445.1886477,
+    "seen": 1796656427.5597656,
+    "ast_hash": "c4c5cc0777ac2db205ce8c69b98c8010",
     "semantic_hash": ""
   },
   "components/ui/sonner.tsx": {
-    "mtime": 1794584129.9021075,
-    "seen": 1796595018.4763463,
+    "mtime": 1796654445.21663,
+    "seen": 1796656427.5597663,
     "ast_hash": "f46214bc2a6a5153a6e04fad523d5587",
     "semantic_hash": ""
   },
   "components/ui/spinner.tsx": {
-    "mtime": 1793436955.1214864,
-    "seen": 1796595018.4763474,
-    "ast_hash": "f228c039a838e7ee0b4420d0858da481",
+    "mtime": 1796654445.252077,
+    "seen": 1796656427.5597672,
+    "ast_hash": "bdbe986c89262bd85ce06aeffcc95da8",
     "semantic_hash": ""
   },
   "components/ui/switch.tsx": {
-    "mtime": 1793715543.6924083,
-    "seen": 1796595018.4763482,
-    "ast_hash": "2e250a1c2211abbf0429822f8b24269c",
+    "mtime": 1796654445.2770808,
+    "seen": 1796656427.559768,
+    "ast_hash": "c83313243865948b2459d87e0d5ab399",
     "semantic_hash": ""
   },
   "components/ui/table.tsx": {
-    "mtime": 1794584599.4737122,
-    "seen": 1796595018.4763489,
-    "ast_hash": "838241c39d6676e6ae8f958e2dff3b42",
+    "mtime": 1796654445.3045888,
+    "seen": 1796656427.559769,
+    "ast_hash": "dcc0a542d679b77da43b555f06921201",
     "semantic_hash": ""
   },
   "components/ui/tabs.tsx": {
-    "mtime": 1794922342.1604042,
-    "seen": 1796595018.4763496,
-    "ast_hash": "b27c0b0fee15eaba1bb3844723f9e46c",
+    "mtime": 1796654445.3285887,
+    "seen": 1796656427.5597699,
+    "ast_hash": "4caebc62c82070f39a1b7f5491f33d96",
     "semantic_hash": ""
   },
   "components/ui/textarea.tsx": {
-    "mtime": 1794572604.795791,
-    "seen": 1796595018.4763508,
-    "ast_hash": "ed6321d422e86ad5eacdd82962e8940e",
+    "mtime": 1796654445.3538196,
+    "seen": 1796656427.5597706,
+    "ast_hash": "5e88d0fb40c1207b4bf23f46573c5e08",
     "semantic_hash": ""
   },
   "components/ui/time-picker.tsx": {
-    "mtime": 1794696360.5532317,
-    "seen": 1796595018.4763515,
-    "ast_hash": "42acaf10b7b94cbc8569ef03b1d7de7d",
+    "mtime": 1796654445.3768365,
+    "seen": 1796656427.5597715,
+    "ast_hash": "d5f0bd023bd925677f43ad019d8c5ab5",
     "semantic_hash": ""
   },
   "components/ui/toast.tsx": {
-    "mtime": 1795684766.089081,
-    "seen": 1796595018.4763525,
-    "ast_hash": "0b071657ed1f97de3b7be549ebfb0bc0",
+    "mtime": 1796654445.4273252,
+    "seen": 1796656427.5597725,
+    "ast_hash": "ad4c40ef9632d22752973f699b26bc38",
     "semantic_hash": ""
   },
   "components/ui/toman-icon.tsx": {
-    "mtime": 1794496502.9820719,
-    "seen": 1796595018.4763532,
+    "mtime": 1796654445.4697456,
+    "seen": 1796656427.5597732,
     "ast_hash": "76df406d5dae499535a2852990127653",
     "semantic_hash": ""
   },
   "components/ui/tooltip.tsx": {
-    "mtime": 1793437085.1195228,
-    "seen": 1796595018.4763541,
-    "ast_hash": "5d800895b8e58bfb3d9f93b419805597",
+    "mtime": 1796654445.4915428,
+    "seen": 1796656427.5597742,
+    "ast_hash": "a31f02f42d74fd381e8c89ced09d9788",
     "semantic_hash": ""
   },
   "components/ui/wheel-picker.tsx": {
-    "mtime": 1794696360.3065972,
-    "seen": 1796595018.4763548,
-    "ast_hash": "b27061aab7c672e73ed78c24292ee0e7",
+    "mtime": 1796654445.5150526,
+    "seen": 1796656427.5597749,
+    "ast_hash": "7480ea1578c5b8c675686f41b02ca6c0",
     "semantic_hash": ""
   },
   "data/clinics-data.tsx": {
-    "mtime": 1793717697.127882,
-    "seen": 1796595018.4763556,
-    "ast_hash": "efcd4e141da62e087d688cf5b0c521f1",
+    "mtime": 1796652791.4407153,
+    "seen": 1796656427.559776,
+    "ast_hash": "bf593b3f576d1c7c752afd432a9638ca",
     "semantic_hash": ""
   },
   "docker-compose.yml": {
@@ -1632,170 +1176,50 @@
     "semantic_hash": ""
   },
   "hooks/use-controllable-state.ts": {
-    "mtime": 1793437391.8755867,
-    "seen": 1796595018.4763582,
+    "mtime": 1796652791.4594421,
+    "seen": 1796656427.5597794,
     "ast_hash": "2b8d7e9200f9590be8d1774f825ab80a",
     "semantic_hash": ""
   },
   "hooks/use-media-query.ts": {
-    "mtime": 1793437360.5614653,
-    "seen": 1796595018.476359,
+    "mtime": 1796652791.4855013,
+    "seen": 1796656427.5597801,
     "ast_hash": "925e0d7357cdc3a633511a12e532932f",
     "semantic_hash": ""
   },
   "lib/auth/admin-session.ts": {
-    "mtime": 1795891744.58289,
-    "seen": 1796595018.4763596,
-    "ast_hash": "55523af6d7983642cbd0864c054472e6",
+    "mtime": 1796654445.5331366,
+    "seen": 1796656427.559781,
+    "ast_hash": "c232e267f087f370180370d770cf9e8e",
     "semantic_hash": ""
   },
   "lib/auth/session.ts": {
-    "mtime": 1794657427.870614,
-    "seen": 1796595018.4763606,
-    "ast_hash": "616ec73de93211cf4c91b35b030cb76c",
+    "mtime": 1796654445.5526578,
+    "seen": 1796656427.5597818,
+    "ast_hash": "1d35d7311a687ad687da7dd89cc68403",
     "semantic_hash": ""
   },
   "lib/clinic-permissions.ts": {
-    "mtime": 1795898981.3682,
-    "seen": 1796595018.4763613,
-    "ast_hash": "78004b3aa1877b7e78faf5228f94da3a",
-    "semantic_hash": ""
-  },
-  "lib/export/data-export.ts": {
-    "mtime": 1795965422.8721454,
-    "seen": 1796595018.476362,
-    "ast_hash": "90d8cfc2bedcf41237c205b8a0a95683",
-    "semantic_hash": ""
-  },
-  "lib/finance/invoice-calculator.ts": {
-    "mtime": 1795560277.5871723,
-    "seen": 1796595018.4763627,
-    "ast_hash": "cb2a829fecabc3e030ad829b00959370",
+    "mtime": 1796654445.572216,
+    "seen": 1796656427.559783,
+    "ast_hash": "38f708d019f23d15d561ce845cef9895",
     "semantic_hash": ""
   },
   "lib/float.tsx": {
-    "mtime": 1794522709.621904,
-    "seen": 1796595018.4763634,
+    "mtime": 1796654446.1305277,
+    "seen": 1796656427.5597908,
     "ast_hash": "c71c9eb4fa54ee15f2a9a9598de24d70",
     "semantic_hash": ""
   },
-  "lib/fonts.ts": {
-    "mtime": 1793436958.03659,
-    "seen": 1796595018.4763646,
-    "ast_hash": "2064a2e86967f8bdbe930ac4c055a96f",
-    "semantic_hash": ""
-  },
-  "lib/inventory/pagination-helper.ts": {
-    "mtime": 1794763370.0,
-    "seen": 1796595018.4763653,
-    "ast_hash": "16069e464a71d9e02c647da68f6f0837",
-    "semantic_hash": ""
-  },
-  "lib/iranian-bank.ts": {
-    "mtime": 1794913456.9106617,
-    "seen": 1796595018.4763663,
-    "ast_hash": "e6b05483839f7ca362d2904cb82ba7e4",
-    "semantic_hash": ""
-  },
-  "lib/iranian-mobile.ts": {
-    "mtime": 1795091199.5973034,
-    "seen": 1796595018.476367,
-    "ast_hash": "dddcf31fe9507d9182a22f470d56758f",
-    "semantic_hash": ""
-  },
-  "lib/jalali.ts": {
-    "mtime": 1794522656.3966036,
-    "seen": 1796595018.4763682,
-    "ast_hash": "eef114e5683f2274f775992b6397cd25",
-    "semantic_hash": ""
-  },
-  "lib/kavenegar/kavenegar-account.ts": {
-    "mtime": 1794495811.2252893,
-    "seen": 1796595018.476369,
-    "ast_hash": "64c113f90f940dff71f5a32ab787a0ec",
-    "semantic_hash": ""
-  },
-  "lib/kavenegar/kavenegar-status.ts": {
-    "mtime": 1796138886.9409928,
-    "seen": 1796595018.4763699,
-    "ast_hash": "efed76729ec27dbad2beb53c42b27c40",
-    "semantic_hash": ""
-  },
-  "lib/kavenegar/kavenegar-templates.ts": {
-    "mtime": 1796049730.6807146,
-    "seen": 1796595018.4763706,
-    "ast_hash": "569d2cdea8d7a3d6e5f60f5ca6d06ee2",
-    "semantic_hash": ""
-  },
-  "lib/kavenegar/kavenegar.ts": {
-    "mtime": 1795097658.0873663,
-    "seen": 1796595018.4763715,
-    "ast_hash": "d1b2d1a4a4f3ae71928bf089cdc3a462",
-    "semantic_hash": ""
-  },
-  "lib/national-id.ts": {
-    "mtime": 1794878646.0117419,
-    "seen": 1796595018.4763722,
-    "ast_hash": "a08789320e3066bd0971f61c74cdbfd9",
-    "semantic_hash": ""
-  },
-  "lib/normalize-persian-digits.ts": {
-    "mtime": 1794579338.3709466,
-    "seen": 1796595018.4763732,
-    "ast_hash": "bb81797585ea556604b07cc677d28a25",
-    "semantic_hash": ""
-  },
   "lib/permissions.ts": {
-    "mtime": 1795377494.7625253,
-    "seen": 1796595018.4763744,
-    "ast_hash": "1ace8f49148c265488808da1b37b40fd",
-    "semantic_hash": ""
-  },
-  "lib/persian-date.ts": {
-    "mtime": 1794696360.434283,
-    "seen": 1796595018.476375,
-    "ast_hash": "36dc835dc82be918da43efa48d999a22",
-    "semantic_hash": ""
-  },
-  "lib/persian-holidays-data.ts": {
-    "mtime": 1794696360.5099034,
-    "seen": 1796595018.4763758,
-    "ast_hash": "aa324fc1047e3870dac96ccd6d82a9fc",
-    "semantic_hash": ""
-  },
-  "lib/persian-holidays.ts": {
-    "mtime": 1794696360.4635754,
-    "seen": 1796595018.4763765,
-    "ast_hash": "95f60f4f8d24adc5a792d7205d02e851",
-    "semantic_hash": ""
-  },
-  "lib/persian-provinces.ts": {
-    "mtime": 1794300535.064859,
-    "seen": 1796595018.4763775,
-    "ast_hash": "54e4bb9fc19a235a3821991911a6e1b7",
-    "semantic_hash": ""
-  },
-  "lib/prisma.ts": {
-    "mtime": 1794582694.4334514,
-    "seen": 1796595018.4763784,
-    "ast_hash": "c469f5938219b2a9d374d8f375e11d09",
-    "semantic_hash": ""
-  },
-  "lib/scheduling/availability.ts": {
-    "mtime": 1795529676.058916,
-    "seen": 1796595018.4763794,
-    "ast_hash": "d36fe339bb2977887fd17098ec6d97c5",
-    "semantic_hash": ""
-  },
-  "lib/utils.ts": {
-    "mtime": 1794574911.5977132,
-    "seen": 1796595018.47638,
-    "ast_hash": "0482d21cfeab8cfcfe44f94927e45afb",
+    "mtime": 1796654446.565804,
+    "seen": 1796656427.559802,
+    "ast_hash": "4ee5315b57a91399502e12667bcc654e",
     "semantic_hash": ""
   },
   "next.config.ts": {
-    "mtime": 1793436955.1214864,
-    "seen": 1796595018.4763808,
+    "mtime": 1796652792.440255,
+    "seen": 1796656427.5598028,
     "ast_hash": "b7b435554429918651a4f01cecf6ed6b",
     "semantic_hash": ""
   },
@@ -1818,21 +1242,21 @@
     "semantic_hash": ""
   },
   "prisma.config.ts": {
-    "mtime": 1793810609.7438326,
-    "seen": 1796595018.4763844,
+    "mtime": 1796652792.5063262,
+    "seen": 1796656427.559807,
     "ast_hash": "49d0249c47e0af58f492b31ccaf68a5e",
     "semantic_hash": ""
   },
   "prisma/seed.ts": {
-    "mtime": 1796049628.0097404,
-    "seen": 1796595018.4763854,
-    "ast_hash": "2307f0f23a5947d315b983789c53bdb1",
+    "mtime": 1796652792.4691813,
+    "seen": 1796656427.559808,
+    "ast_hash": "679a59271fa59c0ba242a959e59ea5ae",
     "semantic_hash": ""
   },
   "scripts/fix-subscription-plans.ts": {
-    "mtime": 1795899449.2304406,
-    "seen": 1796595018.476386,
-    "ast_hash": "05ba7095da4091279aff919b6375014a",
+    "mtime": 1796653303.9762301,
+    "seen": 1796656427.5598087,
+    "ast_hash": "3f1df53979454bf5145eca09397c5784",
     "semantic_hash": ""
   },
   "scripts/hash.mjs": {
@@ -1842,15 +1266,15 @@
     "semantic_hash": ""
   },
   "scripts/reset-user-password.ts": {
-    "mtime": 1796160061.1733973,
-    "seen": 1796595018.476388,
-    "ast_hash": "26f8488d82bb30c1a1bf73b5ea29e3b4",
+    "mtime": 1796652792.562168,
+    "seen": 1796656427.5598109,
+    "ast_hash": "1f520b557313108a146edfabd93456ac",
     "semantic_hash": ""
   },
   "scripts/set-super-admin-password.ts": {
-    "mtime": 1795892715.1698987,
-    "seen": 1796595018.476389,
-    "ast_hash": "8723156eb75d795216dc57e452663070",
+    "mtime": 1796653303.9864755,
+    "seen": 1796656427.5598116,
+    "ast_hash": "40e6da58fc74f1e4cf02c2668083e1b4",
     "semantic_hash": ""
   },
   "scripts/test-account.mjs": {
@@ -1911,6 +1335,684 @@
     "mtime": 1794298378.5880713,
     "seen": 1796595018.4763973,
     "ast_hash": "3516e05da3078c8572424a3b01c52e8b",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/clinics/clinic-profile.tsx": {
+    "mtime": 1796654439.5372696,
+    "seen": 1796656427.5596347,
+    "ast_hash": "651a5dc3eb961348a67c75657bb2e404",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/clinics/clinic-profile/clinic-info-tab.tsx": {
+    "mtime": 1796654439.3654804,
+    "seen": 1796656427.5596359,
+    "ast_hash": "924f6d1e400f30d8001b36200e579189",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/clinics/clinic-profile/clinic-modules-tab.tsx": {
+    "mtime": 1796654439.406489,
+    "seen": 1796656427.5596368,
+    "ast_hash": "b7f741523fb8f0e816d1ce5aa6fbcedf",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/clinics/clinic-profile/clinic-plans-tab.tsx": {
+    "mtime": 1796654439.4457927,
+    "seen": 1796656427.5596375,
+    "ast_hash": "58f1dad49452e3861c10f63e81c5911a",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/clinics/clinic-profile/clinic-profile-header.tsx": {
+    "mtime": 1796654439.4792988,
+    "seen": 1796656427.5596383,
+    "ast_hash": "2bf5a986dddeae12dae507801b031427",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/clinics/clinic-profile/clinic-secondary-tabs.tsx": {
+    "mtime": 1796654439.494771,
+    "seen": 1796656427.559639,
+    "ast_hash": "7cd88fe728d02747c5eda940fd41799b",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/clinics/clinic-profile/index.ts": {
+    "mtime": 1796654796.4670734,
+    "seen": 1796656427.5596397,
+    "ast_hash": "776147fac4a0f0703db6199b7185c873",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/clinics/clinic-profile/types.ts": {
+    "mtime": 1796654439.521466,
+    "seen": 1796656427.5596406,
+    "ast_hash": "4ee03fe0b5ee8a261d9bd1752f789e34",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/clinics/clinics-management-list.tsx": {
+    "mtime": 1796654439.5697863,
+    "seen": 1796656427.5596416,
+    "ast_hash": "2b1ae450609257d42f1e61ce85e482bc",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/clinics/create-clinic-dialog.tsx": {
+    "mtime": 1796654439.6010418,
+    "seen": 1796656427.5596423,
+    "ast_hash": "1211081b5d123f63db08537cbf830534",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/clinics/index.ts": {
+    "mtime": 1796654796.0950942,
+    "seen": 1796656427.559643,
+    "ast_hash": "6911f076770a673373f07adfcca0f93f",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/common/admin-sidebar.tsx": {
+    "mtime": 1796654439.6332698,
+    "seen": 1796656427.559644,
+    "ast_hash": "3192f542af9617af6e4eb5e5238d0bf1",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/common/index.ts": {
+    "mtime": 1796654795.6453583,
+    "seen": 1796656427.559645,
+    "ast_hash": "867fce50a3502b28748e11363c675ad3",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/dashboard/clinics-distribution-card.tsx": {
+    "mtime": 1796654439.6704419,
+    "seen": 1796656427.559646,
+    "ast_hash": "62162a6e998a13b0e957f8dc014aa798",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/dashboard/cloud-storage-card.tsx": {
+    "mtime": 1796654439.6861591,
+    "seen": 1796656427.5596466,
+    "ast_hash": "e0c7b4b69e83f0d192903c90ff13c878",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/dashboard/dashboard-view.tsx": {
+    "mtime": 1796654439.7175725,
+    "seen": 1796656427.5596476,
+    "ast_hash": "3498c93453e3836589ae515d8e15392c",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/dashboard/index.ts": {
+    "mtime": 1796654795.9977305,
+    "seen": 1796656427.5596485,
+    "ast_hash": "2d8a7ba87cc06cb7e569015324c888f9",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/dashboard/server-status-card.tsx": {
+    "mtime": 1796654439.7863526,
+    "seen": 1796656427.559649,
+    "ast_hash": "6481e89e7ac5932932d1173409ce1487",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/dashboard/sms-panel-card.tsx": {
+    "mtime": 1796654439.8963351,
+    "seen": 1796656427.5596497,
+    "ast_hash": "8fba0c0cf9fc89ec1a8c92a274eee246",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/dashboard/stats-cards.tsx": {
+    "mtime": 1796654440.0344296,
+    "seen": 1796656427.5596507,
+    "ast_hash": "8e9302e5ff07e39d5a1f7c9a153babc1",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/dashboard/tickets-status-card.tsx": {
+    "mtime": 1796654440.0898585,
+    "seen": 1796656427.5596514,
+    "ast_hash": "f0bcd38e0d09490710032f6914a628c0",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/sms/index.ts": {
+    "mtime": 1796654796.3409517,
+    "seen": 1796656427.559652,
+    "ast_hash": "36e43945d4c459cb4569f3e11a5f5b2f",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/sms/sms-admin-dashboard.tsx": {
+    "mtime": 1796654440.1277206,
+    "seen": 1796656427.559653,
+    "ast_hash": "c7312ac722b9821ed9ec5e504bf666a4",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/sms/sms-balance-overview.tsx": {
+    "mtime": 1796654440.1722457,
+    "seen": 1796656427.559654,
+    "ast_hash": "e093512e75ba78351c6a0d3c493e9915",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/sms/sms-category-manager.tsx": {
+    "mtime": 1796654440.1936922,
+    "seen": 1796656427.5596547,
+    "ast_hash": "7dd75dbcdac37acc4135409b5c5f7b01",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/sms/sms-fallback-and-webhooks.tsx": {
+    "mtime": 1796654440.2434316,
+    "seen": 1796656427.5596554,
+    "ast_hash": "5a3568d3c0bab322d09f74fff991cc77",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/sms/sms-pricing-and-packages.tsx": {
+    "mtime": 1796654440.274849,
+    "seen": 1796656427.5596561,
+    "ast_hash": "1b890f552bfed4fe19289b4170e77873",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/sms/sms-template-editor.tsx": {
+    "mtime": 1796654440.3153706,
+    "seen": 1796656427.5596569,
+    "ast_hash": "0032b46718260a5a9e8c62af976ebf71",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/sms/sms-templates-list.tsx": {
+    "mtime": 1796654440.350081,
+    "seen": 1796656427.5596578,
+    "ast_hash": "2075c15b63283c4d2baee74ae4a8e908",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/sms/template-form-card.tsx": {
+    "mtime": 1796654440.3718398,
+    "seen": 1796656427.5596585,
+    "ast_hash": "98fa7bb0ff1929a879a43c45cc21ceff",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/sms/template-manager-client.tsx": {
+    "mtime": 1796654440.4027562,
+    "seen": 1796656427.5596595,
+    "ast_hash": "b36ecb0e8bbe2a894054dd4dcf7874a1",
+    "semantic_hash": ""
+  },
+  "components/admin-dashboard/sms/template-remote-list-card.tsx": {
+    "mtime": 1796654440.4288623,
+    "seen": 1796656427.5596602,
+    "ast_hash": "6d47dbfc8cd6a74ff17654e2142af39f",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/accounting/index.ts": {
+    "mtime": 1796654794.2655318,
+    "seen": 1796656427.5596666,
+    "ast_hash": "54d45cbb133c64977adbe093fba5d707",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/appointments/index.ts": {
+    "mtime": 1796654794.3738985,
+    "seen": 1796656427.5596728,
+    "ast_hash": "3d437a7a293aadb79b25125a334e1ce3",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/clients/client-additional-info-client.tsx": {
+    "mtime": 1796654441.2391758,
+    "seen": 1796656427.5596764,
+    "ast_hash": "cdf393a5c14554f915fd5c80af1b8dc0",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/clients/client-attachments-client.tsx": {
+    "mtime": 1796654441.272681,
+    "seen": 1796656427.5596771,
+    "ast_hash": "0f84ced4bcd6d7fccf4c68c6d2554920",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/clients/client-detail-print-client.tsx": {
+    "mtime": 1796654441.3041947,
+    "seen": 1796656427.5596783,
+    "ast_hash": "94e35082fdf5e328d0e8de27b3259915",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/clients/client-financial-records-client.tsx": {
+    "mtime": 1796654441.336197,
+    "seen": 1796656427.559679,
+    "ast_hash": "1806135dc175b60ab7312e7db366da1a",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/clients/client-invoice-cards.tsx": {
+    "mtime": 1796654441.371208,
+    "seen": 1796656427.55968,
+    "ast_hash": "b04b78509dd0215703b66ed4353c31ea",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/clients/client-medical-file-client.tsx": {
+    "mtime": 1796654441.4028962,
+    "seen": 1796656427.5596807,
+    "ast_hash": "725081caf5b76fe507929127b6fcc300",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/clients/client-messages-client.tsx": {
+    "mtime": 1796654441.4607718,
+    "seen": 1796656427.5596817,
+    "ast_hash": "caf0d25bdf8d64def59184f32f0a5ca6",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/clients/client-profile-header.tsx": {
+    "mtime": 1796654441.645765,
+    "seen": 1796656427.5596824,
+    "ast_hash": "07284e90806b4ec430efe67498b503b2",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/clients/client-profile-shell.tsx": {
+    "mtime": 1796654441.6826463,
+    "seen": 1796656427.559683,
+    "ast_hash": "7c2c90d590e783faddcd976ae487d343",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/clients/client-wallet-client.tsx": {
+    "mtime": 1796654441.7526178,
+    "seen": 1796656427.5596838,
+    "ast_hash": "d2036d268ae4f03197a04aa4b54edadb",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/clients/clients-list-client.tsx": {
+    "mtime": 1796654441.795556,
+    "seen": 1796656427.5596845,
+    "ast_hash": "62df06415da7a292922d37c97d35e03f",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/clients/index.ts": {
+    "mtime": 1796654794.5800853,
+    "seen": 1796656427.5596855,
+    "ast_hash": "79f94f74aeb919d181f6f747e5b93fd9",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/common/clinic-sidebar.tsx": {
+    "mtime": 1796654441.8404987,
+    "seen": 1796656427.5596864,
+    "ast_hash": "0e8e7650f8b7d670c3ccaeadfcb6ba77",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/common/export-data-menu.tsx": {
+    "mtime": 1796654441.8750122,
+    "seen": 1796656427.5596871,
+    "ast_hash": "a30e0c6f8cbf3b7bc476550b52bb490d",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/common/index.ts": {
+    "mtime": 1796654794.7124326,
+    "seen": 1796656427.5596879,
+    "ast_hash": "c3679faf1534d3860ac6d243fac25cd0",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/common/logout-button.tsx": {
+    "mtime": 1796654441.8940172,
+    "seen": 1796656427.5596888,
+    "ast_hash": "62015f79ada1d922a713fe5878a59326",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/common/table-pagination-bar.tsx": {
+    "mtime": 1796654441.9146907,
+    "seen": 1796656427.5596895,
+    "ast_hash": "8b0ac8b414a7b6712073d3ed070ec6b5",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/common/user-appearance-sync.tsx": {
+    "mtime": 1796654441.935707,
+    "seen": 1796656427.5596902,
+    "ast_hash": "ab9cb85903cfaa141bdc438a6be6f583",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/dashboard/clinic-alerts-card.tsx": {
+    "mtime": 1796654441.956313,
+    "seen": 1796656427.559691,
+    "ast_hash": "543da8006104482fde1e4d7db6d8b81c",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/dashboard/clinic-stat-cards.tsx": {
+    "mtime": 1796654441.974829,
+    "seen": 1796656427.5596917,
+    "ast_hash": "f248d8d1ed8e908152070951bf2bcb83",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/dashboard/clinic-tutorials-card.tsx": {
+    "mtime": 1796654441.9939778,
+    "seen": 1796656427.5596929,
+    "ast_hash": "77b4117da02b4379e2032d4c0d5583e5",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/dashboard/index.ts": {
+    "mtime": 1796654794.8140664,
+    "seen": 1796656427.5596936,
+    "ast_hash": "282a117a6e61e4628e223ed0d830c2ac",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/dashboard/packages-and-modules-card.tsx": {
+    "mtime": 1796654442.013148,
+    "seen": 1796656427.5596943,
+    "ast_hash": "c8c4095f806e18fd151c627e331692e1",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/inventory/index.ts": {
+    "mtime": 1796654794.9453433,
+    "seen": 1796656427.559695,
+    "ast_hash": "5c20839936a1f16394c500414772e4da",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/inventory/inventory-filter-bar.tsx": {
+    "mtime": 1796654442.0452583,
+    "seen": 1796656427.559696,
+    "ast_hash": "8d6023b6d383172fa8c7c7068b2f0520",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/inventory/inventory-low-stock-client.tsx": {
+    "mtime": 1796654442.0667667,
+    "seen": 1796656427.5596967,
+    "ast_hash": "d6a1cff91e44af32797430c29e47b51d",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/inventory/inventory-products-client.tsx": {
+    "mtime": 1796654442.0857668,
+    "seen": 1796656427.5596974,
+    "ast_hash": "07f97310d7e72efaeee09e2b8ba5f5f2",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/inventory/inventory-sales-report-client.tsx": {
+    "mtime": 1796654442.117278,
+    "seen": 1796656427.559698,
+    "ast_hash": "21469672b1b200b02424a9432e16bbaf",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/inventory/inventory-skeletons.tsx": {
+    "mtime": 1796654442.1484127,
+    "seen": 1796656427.5596993,
+    "ast_hash": "fbeb3b285ecf276b600b33ca59bfa203",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/inventory/inventory-stock-in-client.tsx": {
+    "mtime": 1796654442.1775775,
+    "seen": 1796656427.5597,
+    "ast_hash": "54f0003d5be05abfb9d4f25365641f0a",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/inventory/inventory-stock-out-client.tsx": {
+    "mtime": 1796654442.3454137,
+    "seen": 1796656427.5597007,
+    "ast_hash": "a34de9edf4f0f09bae6755cdf3768913",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/invoices/invoice-wizard/circular-stepper.tsx": {
+    "mtime": 1796654442.408592,
+    "seen": 1796656427.5597014,
+    "ast_hash": "675afebd55bb08fa6dd3b3f7b171b376",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/invoices/invoice-wizard/index.ts": {
+    "mtime": 1796654795.4310265,
+    "seen": 1796656427.5597026,
+    "ast_hash": "5a5a5491323afaac0049f8a12ec29c05",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/invoices/invoice-wizard/invoice-wizard-container.tsx": {
+    "mtime": 1796654442.484695,
+    "seen": 1796656427.5597034,
+    "ast_hash": "113afe56922b14e80f0b357a8dd2c1cf",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/invoices/invoice-wizard/step1-services.tsx": {
+    "mtime": 1796654442.5352235,
+    "seen": 1796656427.559704,
+    "ast_hash": "597ea55a83813c74bf03ed82bbd16797",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/invoices/invoice-wizard/step2-payments.tsx": {
+    "mtime": 1796654442.588367,
+    "seen": 1796656427.5597048,
+    "ast_hash": "3b419c97fd3b18abf899f9ce327865b5",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/invoices/invoice-wizard/step3-print-receipt.tsx": {
+    "mtime": 1796654442.6283145,
+    "seen": 1796656427.5597055,
+    "ast_hash": "4991cc56d957293b32dbcec47f5b4ef6",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/invoices/invoice-wizard/types.ts": {
+    "mtime": 1796654442.6695595,
+    "seen": 1796656427.5597067,
+    "ast_hash": "59d77f83007ac97558974cb2af62b700",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/services/index.ts": {
+    "mtime": 1796654795.0205507,
+    "seen": 1796656427.5597072,
+    "ast_hash": "8abd2ccd291ba17975fee6a13f1d2fbc",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/services/service-form-dialog.tsx": {
+    "mtime": 1796654442.6915672,
+    "seen": 1796656427.5597079,
+    "ast_hash": "c3b1fdd55cfaf99d902e4af4df0161f2",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/services/services-client-view.tsx": {
+    "mtime": 1796654442.7330897,
+    "seen": 1796656427.5597088,
+    "ast_hash": "a9de1620aaa43b611908d68b02a9881b",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/services/sub-service-form-dialog.tsx": {
+    "mtime": 1796654442.7772524,
+    "seen": 1796656427.5597098,
+    "ast_hash": "d4060f6b92878cc64a48d0d38b6b79f8",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/settings/clinic-profile-client.tsx": {
+    "mtime": 1796654442.8039036,
+    "seen": 1796656427.5597107,
+    "ast_hash": "14f6317eb7982475cf84f4935640c27a",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/settings/financial-settings-client.tsx": {
+    "mtime": 1796654442.857214,
+    "seen": 1796656427.5597115,
+    "ast_hash": "38bb4533be8b7d791eb9369d3a1099c8",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/settings/index.ts": {
+    "mtime": 1796654795.4665554,
+    "seen": 1796656427.5597124,
+    "ast_hash": "40a012e58bf4756c141d59dfd88e20e0",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/settings/panel-settings/completeness-step1-section.tsx": {
+    "mtime": 1796654442.8818593,
+    "seen": 1796656427.5597134,
+    "ast_hash": "aecfd3ece4cf2661e5a49bab2641ee1f",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/settings/panel-settings/font-settings-section.tsx": {
+    "mtime": 1796654442.909462,
+    "seen": 1796656427.5597143,
+    "ast_hash": "95403b0b9152062cb83dbe5019d43f89",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/settings/panel-settings/index.ts": {
+    "mtime": 1796654795.5900123,
+    "seen": 1796656427.559715,
+    "ast_hash": "f0221d43c7e71da76f056967d4e63fe2",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/settings/panel-settings/numbering-settings-section.tsx": {
+    "mtime": 1796654442.9239762,
+    "seen": 1796656427.5597157,
+    "ast_hash": "8d7eb359a305a66e518347665a265007",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/settings/panel-settings/panel-settings-client.tsx": {
+    "mtime": 1796654442.9487574,
+    "seen": 1796656427.5597167,
+    "ast_hash": "bdb4e7e9d15c60d3b4473b01c6fa2671",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/settings/panel-settings/theme-presets-section.tsx": {
+    "mtime": 1796654442.9621751,
+    "seen": 1796656427.5597174,
+    "ast_hash": "b3684d4e72bb53a3595e37b4ec32cbcc",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/sms/bulk-messages-client.tsx": {
+    "mtime": 1796654442.985557,
+    "seen": 1796656427.5597181,
+    "ast_hash": "4c22cfd22af5b6737b12871dc497eb2b",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/sms/care-messages-client.tsx": {
+    "mtime": 1796654443.0058644,
+    "seen": 1796656427.5597188,
+    "ast_hash": "20adb08522e4d1770b9f51a3c912c9bc",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/sms/index.ts": {
+    "mtime": 1796654795.1482882,
+    "seen": 1796656427.5597212,
+    "ast_hash": "4cbbe7e29b590e8f98959b40664ee140",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/sms/sms-reports-client.tsx": {
+    "mtime": 1796654443.057212,
+    "seen": 1796656427.559722,
+    "ast_hash": "0d76704c1be547009242c457be39b74b",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/sms/system-category-detail-client.tsx": {
+    "mtime": 1796654443.0729072,
+    "seen": 1796656427.5597227,
+    "ast_hash": "b10ad208c3610aa9b8a3c4377ac991ab",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/sms/system-messages-overview-client.tsx": {
+    "mtime": 1796654443.2226934,
+    "seen": 1796656427.5597236,
+    "ast_hash": "de2a2000d8d15ef34995042bd5ff1739",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/staffs/index.ts": {
+    "mtime": 1796654795.1867907,
+    "seen": 1796656427.5597243,
+    "ast_hash": "27589a99f9da13a168fe9a5f04a8b06d",
+    "semantic_hash": ""
+  },
+  "components/clinic-dashboard/staffs/staffs-client.tsx": {
+    "mtime": 1796654443.3569574,
+    "seen": 1796656427.559725,
+    "ast_hash": "34d73d28476c3fcee8e44ba5f94db8b0",
+    "semantic_hash": ""
+  },
+  "lib/core/fonts.ts": {
+    "mtime": 1796654445.5937438,
+    "seen": 1796656427.5597837,
+    "ast_hash": "63335215483f4eb264edd11a825c5737",
+    "semantic_hash": ""
+  },
+  "lib/core/normalize-persian-digits.ts": {
+    "mtime": 1796654445.614482,
+    "seen": 1796656427.5597847,
+    "ast_hash": "bb81797585ea556604b07cc677d28a25",
+    "semantic_hash": ""
+  },
+  "lib/core/prisma.ts": {
+    "mtime": 1796654445.6345658,
+    "seen": 1796656427.5597858,
+    "ast_hash": "bd5dd3213e25c0cf30e0dca80fc5ef0a",
+    "semantic_hash": ""
+  },
+  "lib/core/utils.ts": {
+    "mtime": 1796654445.6663263,
+    "seen": 1796656427.5597868,
+    "ast_hash": "0482d21cfeab8cfcfe44f94927e45afb",
+    "semantic_hash": ""
+  },
+  "lib/data/data-export.ts": {
+    "mtime": 1796654445.6863177,
+    "seen": 1796656427.5597875,
+    "ast_hash": "158a234a51fdc20b70d53bed93ac3ab2",
+    "semantic_hash": ""
+  },
+  "lib/domain/accounting/invoice-calculator.ts": {
+    "mtime": 1796654445.724323,
+    "seen": 1796656427.5597882,
+    "ast_hash": "9234d5afd93891f9dad213f8c7464649",
+    "semantic_hash": ""
+  },
+  "lib/domain/inventory/pagination-helper.ts": {
+    "mtime": 1796654445.8882015,
+    "seen": 1796656427.559789,
+    "ast_hash": "16069e464a71d9e02c647da68f6f0837",
+    "semantic_hash": ""
+  },
+  "lib/domain/scheduling/availability.ts": {
+    "mtime": 1796654446.0529323,
+    "seen": 1796656427.55979,
+    "ast_hash": "2f868a2f2c4983f7579ae5b74d42afc9",
+    "semantic_hash": ""
+  },
+  "lib/integrations/kavenegar/kavenegar-account.ts": {
+    "mtime": 1796654446.1650965,
+    "seen": 1796656427.5597916,
+    "ast_hash": "e3230e0c7aecb204433f858aec2c2a49",
+    "semantic_hash": ""
+  },
+  "lib/integrations/kavenegar/kavenegar-status.ts": {
+    "mtime": 1796654446.207995,
+    "seen": 1796656427.5597928,
+    "ast_hash": "de9b1f81bea8660fcf7ed7b0bc75fb4d",
+    "semantic_hash": ""
+  },
+  "lib/integrations/kavenegar/kavenegar-templates.ts": {
+    "mtime": 1796654446.2446856,
+    "seen": 1796656427.5597935,
+    "ast_hash": "78d07b03fa9fc1440e5339d48039067d",
+    "semantic_hash": ""
+  },
+  "lib/integrations/kavenegar/kavenegar.ts": {
+    "mtime": 1796654446.3129435,
+    "seen": 1796656427.5597942,
+    "ast_hash": "8c4ea7ede27fdddd78e6b42f1553ded0",
+    "semantic_hash": ""
+  },
+  "lib/localization/iranian-bank.ts": {
+    "mtime": 1796654446.3459399,
+    "seen": 1796656427.5597951,
+    "ast_hash": "9582967d747366fd2f0e7e3b5f3e5b3e",
+    "semantic_hash": ""
+  },
+  "lib/localization/iranian-mobile.ts": {
+    "mtime": 1796654446.369116,
+    "seen": 1796656427.5597959,
+    "ast_hash": "bc27e47f8b2bf5df2b6369b4b382337a",
+    "semantic_hash": ""
+  },
+  "lib/localization/jalali.ts": {
+    "mtime": 1796654446.3914027,
+    "seen": 1796656427.5597968,
+    "ast_hash": "eef114e5683f2274f775992b6397cd25",
+    "semantic_hash": ""
+  },
+  "lib/localization/national-id.ts": {
+    "mtime": 1796654446.4110076,
+    "seen": 1796656427.5597975,
+    "ast_hash": "424bdb8f2993b1ce2ad75e8a3ba98cc5",
+    "semantic_hash": ""
+  },
+  "lib/localization/persian-date.ts": {
+    "mtime": 1796654446.4441037,
+    "seen": 1796656427.5597982,
+    "ast_hash": "4158b2f47b3299c5c42324fc21618131",
+    "semantic_hash": ""
+  },
+  "lib/localization/persian-holidays-data.ts": {
+    "mtime": 1796654446.482226,
+    "seen": 1796656427.5597992,
+    "ast_hash": "aa324fc1047e3870dac96ccd6d82a9fc",
+    "semantic_hash": ""
+  },
+  "lib/localization/persian-holidays.ts": {
+    "mtime": 1796654446.5077395,
+    "seen": 1796656427.5598001,
+    "ast_hash": "8f1ffbe26548ab044dc4436e5912d22e",
+    "semantic_hash": ""
+  },
+  "lib/localization/persian-provinces.ts": {
+    "mtime": 1796654446.5297427,
+    "seen": 1796656427.559801,
+    "ast_hash": "54e4bb9fc19a235a3821991911a6e1b7",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {
