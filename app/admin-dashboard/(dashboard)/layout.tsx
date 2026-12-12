@@ -4,6 +4,7 @@ import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/s
 import { AdminSidebar } from "@/components/admin-dashboard/common/admin-sidebar";
 import { ModeToggle } from "@/components/mode-toggle";
 import { getCurrentSuperAdmin } from "@/lib/auth/admin-session";
+import { DashboardScrollStyle } from "@/components/clinic-dashboard/common/dashboard-scrollbar-style";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ export default async function AdminLayout({
 
   return (
     <SidebarProvider>
+      <DashboardScrollStyle />
       <AdminSidebar />
       <SidebarInset className="flex h-dvh min-w-0 flex-col overflow-hidden">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
@@ -29,7 +31,7 @@ export default async function AdminLayout({
         </header>
 
         <div
-          className="flex min-h-0 flex-1 flex-col overflow-y-scroll overflow-x-hidden p-4 [scrollbar-gutter:stable] md:p-6"
+          className="dashboard-scroll-area flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden p-4 md:p-6"
           dir="rtl"
         >
           {children}

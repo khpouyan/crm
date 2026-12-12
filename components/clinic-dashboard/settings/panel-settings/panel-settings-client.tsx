@@ -1,25 +1,26 @@
-// components/clinic-dashboard/panel-settings/panel-settings-client.tsx
-"use client";
+"use client"
 
-import * as React from "react";
-import { Palette, Type, Hash, ClipboardCheck } from "lucide-react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ThemePresetsSection } from "./theme-presets-section";
-import { FontSettingsSection } from "./font-settings-section";
-import { NumberingSettingsSection } from "./numbering-settings-section";
-import { CompletenessStep1Section } from "./completeness-step1-section";
+import * as React from "react"
+import { ClipboardCheck, Hash, Palette } from "lucide-react"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { CompletenessStep1Section } from "./completeness-step1-section"
+import { FontSettingsSection } from "./font-settings-section"
+import { NumberingSettingsSection } from "./numbering-settings-section"
+import { ThemePresetsSection } from "./theme-presets-section"
 
 interface PanelSettingsClientProps {
+  userId?: string | null
   numbering: {
-    fileNumberAutoEnabled: boolean;
-    fileNumberStartFrom: number;
-    invoiceNumberAutoEnabled: boolean;
-    invoiceNumberStartFrom: number;
-  };
-  completenessConfig: Record<string, unknown>;
+    fileNumberAutoEnabled: boolean
+    fileNumberStartFrom: number
+    invoiceNumberAutoEnabled: boolean
+    invoiceNumberStartFrom: number
+  }
+  completenessConfig: Record<string, unknown>
 }
 
 export function PanelSettingsClient({
+  userId,
   numbering,
   completenessConfig,
 }: PanelSettingsClientProps) {
@@ -30,7 +31,7 @@ export function PanelSettingsClient({
           تنظیمات پنل
         </h1>
         <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-          سفارشی‌سازی قالب shadcn، فونت و اندازه فونت، شماره‌گذاری پرونده و فاکتور و معیارهای تکمیل پرونده
+          سفارشی‌سازی استایل کلاد و پالت‌های CRM، فونت و اندازه فونت، شماره‌گذاری پرونده و فاکتور و معیارهای تکمیل پرونده
         </p>
       </div>
 
@@ -60,8 +61,8 @@ export function PanelSettingsClient({
         </TabsList>
 
         <TabsContent value="appearance" className="space-y-5">
-          <ThemePresetsSection />
-          <FontSettingsSection />
+          <ThemePresetsSection userId={userId} />
+          <FontSettingsSection userId={userId} />
         </TabsContent>
 
         <TabsContent value="numbering">
@@ -73,5 +74,5 @@ export function PanelSettingsClient({
         </TabsContent>
       </Tabs>
     </div>
-  );
+  )
 }

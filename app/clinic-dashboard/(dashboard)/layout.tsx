@@ -11,6 +11,7 @@ import {
 import { ClinicSidebar } from "@/components/clinic-dashboard/common/clinic-sidebar";
 import { ModeToggle } from "@/components/mode-toggle";
 import { UserAppearanceSync } from "@/components/clinic-dashboard/common/user-appearance-sync";
+import { DashboardScrollStyle } from "@/components/clinic-dashboard/common/dashboard-scrollbar-style";
 
 export default async function ClinicLayout({
   children,
@@ -62,9 +63,10 @@ export default async function ClinicLayout({
   return (
     <SidebarProvider>
       <UserAppearanceSync userId={ctx.clinicUserId} />
-      {/* سایدبار سراسری کلینیک در سمت راست بدون تغییر عرض هنگام اسکرول محتوا */}
+      <DashboardScrollStyle />
+      {/* سایدبار سراسری کلینیک */}
       <ClinicSidebar clinic={sidebarClinic} user={sidebarUser} />
-      {/* ناحیه محتوای متغیر در سمت چپ با اسکرول ثابت و پایدار */}
+      {/* ناحیه محتوای متغیر صفحات */}
       <SidebarInset className="flex h-dvh min-w-0 flex-col overflow-hidden">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 md:px-4">
           <SidebarTrigger />
@@ -73,7 +75,7 @@ export default async function ClinicLayout({
           </div>
         </header>
         <div
-          className="flex min-h-0 flex-1 flex-col overflow-y-scroll overflow-x-hidden p-0 [scrollbar-gutter:stable] md:p-6"
+          className="dashboard-scroll-area flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden p-0 md:p-6"
           dir="rtl"
         >
           {children}
