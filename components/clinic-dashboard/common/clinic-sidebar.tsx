@@ -9,6 +9,7 @@ import {
   ChevronsUpDown,
   CreditCard,
   FolderArchive,
+  LifeBuoy,
   Mail,
   MessageCircleCheck,
   Package,
@@ -356,6 +357,12 @@ const SECONDARY_ITEMS: NavSingleItem[] = [
     icon: Toolbox,
     href: "/clinic-dashboard/tools",
     requiredAnyPermissions: ["tools.inventory_view"],
+  },
+  {
+    name: "پشتیبانی و تیکت",
+    icon: LifeBuoy,
+    href: "/clinic-dashboard/tickets",
+    requiredAnyPermissions: ["other.messages"],
   },
 ]
 

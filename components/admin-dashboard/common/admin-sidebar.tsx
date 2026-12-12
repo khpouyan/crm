@@ -10,6 +10,7 @@ import {
   ChevronsUpDown,
   CreditCard,
   Layers,
+  LifeBuoy,
   LogOut,
   MessageCircleCheck,
   Settings2,
@@ -63,6 +64,7 @@ export const adminSidebarData = {
   dashboard: [
     { name: "داشبورد", icon: ChartColumn, href: "/admin-dashboard" },
     { name: "پلن‌ها و ماژول‌ها", icon: Layers, href: "/admin-dashboard/plans" },
+    { name: "پشتیبانی و تیکت‌ها", icon: LifeBuoy, href: "/admin-dashboard/tickets" },
   ],
   navMain: [
     {
@@ -132,23 +134,30 @@ function NavDashboard({ dashboard = adminSidebarData.dashboard }: { dashboard?: 
 
   return (
     <SidebarMenu>
-      {dashboard.map((item) => (
-        <SidebarMenuItem className="px-3" key={item.name}>
-          <SidebarMenuButton
-            tooltip={item.name}
-            isActive={pathname === item.href}
-            render={
-              <Link
-                href={item.href || "#"}
-                onClick={() => isMobile && setOpenMobile(false)}
-              />
-            }
-          >
-            {item.icon ? <item.icon className="size-4" /> : null}
-            <span className="font-medium">{item.name}</span>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      ))}
+      {dashboard.map((item) => {
+        const isActive =
+          item.href === "/admin-dashboard"
+            ? pathname === item.href
+            : pathname === item.href || pathname.startsWith(`${item.href}/`)
+
+        return (
+          <SidebarMenuItem className="px-3" key={item.name}>
+            <SidebarMenuButton
+              tooltip={item.name}
+              isActive={isActive}
+              render={
+                <Link
+                  href={item.href || "#"}
+                  onClick={() => isMobile && setOpenMobile(false)}
+                />
+              }
+            >
+              {item.icon ? <item.icon className="size-4" /> : null}
+              <span className="font-medium">{item.name}</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        )
+      })}
     </SidebarMenu>
   )
 }
