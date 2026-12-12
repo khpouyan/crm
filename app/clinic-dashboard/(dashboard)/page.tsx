@@ -1,16 +1,20 @@
-// app/clinic-dashboard/(dashboard)/page.tsx
-import { PackagesAndModulesCard } from "@/components/clinic-dashboard/dashboard/packages-and-modules-card";
-import { ClinicStatCards } from "@/components/clinic-dashboard/dashboard/clinic-stat-cards";
-import { ClinicAlertsCard } from "@/components/clinic-dashboard/dashboard/clinic-alerts-card";
-import { ClinicTutorialsCard } from "@/components/clinic-dashboard/dashboard/clinic-tutorials-card";
-import {
-  getDashboardStatsAction,
-  getClinicPackageDataAction,
-  getClinicModulesAction,
-  getLowStockAlertsAction,
-} from "./queries";
+import Link from "next/link"
+import { CalendarPlus, FolderPlus, LayoutDashboard } from "lucide-react"
 
-export const dynamic = "force-dynamic";
+import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import { ClinicAlertsCard } from "@/components/clinic-dashboard/dashboard/clinic-alerts-card"
+import { ClinicStatCards } from "@/components/clinic-dashboard/dashboard/clinic-stat-cards"
+import { ClinicTutorialsCard } from "@/components/clinic-dashboard/dashboard/clinic-tutorials-card"
+import { PackagesAndModulesCard } from "@/components/clinic-dashboard/dashboard/packages-and-modules-card"
+import {
+  getClinicModulesAction,
+  getClinicPackageDataAction,
+  getDashboardStatsAction,
+  getLowStockAlertsAction,
+} from "./queries"
+
+export const dynamic = "force-dynamic"
 
 async function getDashboardData() {
   const [statsResult, packageResult, modulesResult, alertsResult] =
@@ -19,24 +23,29 @@ async function getDashboardData() {
       getClinicPackageDataAction(),
       getClinicModulesAction(),
       getLowStockAlertsAction(),
-    ]);
+    ])
 
   if (!statsResult.success || !packageResult.success || !modulesResult.success) {
-    throw new Error(statsResult.error || packageResult.error || modulesResult.error || "خطا در دریافت داده‌ها");
+    throw new Error(
+      statsResult.error ||
+        packageResult.error ||
+        modulesResult.error ||
+        "خطا در دریافت داده‌ها"
+    )
   }
 
-  const pkgData = packageResult.data;
-  const modules = modulesResult.modules || [];
+  const pkgData = packageResult.data
+  const modules = modulesResult.modules || []
 
-  // آمار کارت‌ها - فقط داده‌های ساده
   const stats = [
     {
       id: "records",
       title: "پرونده‌ها",
-      cardBg: "bg-blue-50/70 dark:bg-blue-950/20 border-blue-200/60 dark:border-blue-900/40",
-      iconBg: "bg-blue-500 text-white",
+      cardBg: "border-border/85 bg-card hover:border-border",
+      rowBorderClass: "border-border/80 bg-muted/20 hover:bg-muted/40",
+      iconBg: "bg-blue-600/15 text-blue-600 dark:bg-blue-500/20 dark:text-blue-400",
       dotColor: "bg-blue-500",
-      countColor: "text-blue-600 dark:text-blue-400",
+      countColor: "text-blue-700 dark:text-blue-300",
       rows: [
         {
           label: "دیروز",
@@ -51,10 +60,11 @@ async function getDashboardData() {
     {
       id: "services",
       title: "سرویس‌ها",
-      cardBg: "bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200/60 dark:border-emerald-900/40",
-      iconBg: "bg-emerald-500 text-white",
+      cardBg: "border-border/85 bg-card hover:border-border",
+      rowBorderClass: "border-border/80 bg-muted/20 hover:bg-muted/40",
+      iconBg: "bg-emerald-600/15 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400",
       dotColor: "bg-emerald-500",
-      countColor: "text-emerald-600 dark:text-emerald-400",
+      countColor: "text-emerald-700 dark:text-emerald-300",
       rows: [
         {
           label: "دیروز",
@@ -69,10 +79,11 @@ async function getDashboardData() {
     {
       id: "appointments",
       title: "نوبت‌ها",
-      cardBg: "bg-purple-50/70 dark:bg-purple-950/20 border-purple-200/60 dark:border-purple-900/40",
-      iconBg: "bg-purple-500 text-white",
-      dotColor: "bg-purple-500",
-      countColor: "text-purple-600 dark:text-purple-400",
+      cardBg: "border-border/85 bg-card hover:border-border",
+      rowBorderClass: "border-border/80 bg-muted/20 hover:bg-muted/40",
+      iconBg: "bg-violet-600/15 text-violet-600 dark:bg-violet-500/20 dark:text-violet-400",
+      dotColor: "bg-violet-500",
+      countColor: "text-violet-700 dark:text-violet-300",
       rows: [
         {
           label: "امروز",
@@ -87,10 +98,11 @@ async function getDashboardData() {
     {
       id: "messages",
       title: "پیام‌ها",
-      cardBg: "bg-amber-50/70 dark:bg-amber-950/20 border-amber-200/60 dark:border-amber-900/40",
-      iconBg: "bg-amber-500 text-white",
+      cardBg: "border-border/85 bg-card hover:border-border",
+      rowBorderClass: "border-border/80 bg-muted/20 hover:bg-muted/40",
+      iconBg: "bg-amber-600/15 text-amber-600 dark:bg-amber-500/20 dark:text-amber-400",
       dotColor: "bg-amber-500",
-      countColor: "text-amber-600 dark:text-amber-400",
+      countColor: "text-amber-700 dark:text-amber-300",
       rows: [
         {
           label: "دیروز",
@@ -102,9 +114,8 @@ async function getDashboardData() {
         },
       ],
     },
-  ];
+  ]
 
-  // پکیج‌های اصلی
   const packages = [
     {
       id: "clinic",
@@ -117,10 +128,7 @@ async function getDashboardData() {
         pkgData && pkgData.daysRemaining > 0 && pkgData.daysRemaining <= 10
           ? "رو به اتمام"
           : undefined,
-      colorClass:
-        pkgData && pkgData.daysRemaining > 0 && pkgData.daysRemaining <= 10
-          ? "border-amber-400/70 bg-amber-50/40 dark:bg-amber-950/15"
-          : "border-border/70 bg-card",
+      colorClass: "border-border/80 bg-muted/20 hover:border-border hover:bg-muted/35",
       iconType: "clinic",
       isActive: pkgData ? pkgData.daysRemaining > 0 : false,
       actionHref: "/clinic-dashboard/packages/clinic",
@@ -131,10 +139,7 @@ async function getDashboardData() {
       statusText: pkgData
         ? `${pkgData.smsBalance.toLocaleString("fa-IR")} عدد مانده`
         : "۰ عدد",
-      colorClass:
-        pkgData && pkgData.smsBalance <= 10
-          ? "border-rose-400/70 bg-rose-50/40 dark:bg-rose-950/15"
-          : "border-border/70 bg-card",
+      colorClass: "border-border/80 bg-muted/20 hover:border-border hover:bg-muted/35",
       iconType: "sms",
       isActive: true,
       actionHref: "/clinic-dashboard/packages/sms",
@@ -145,14 +150,13 @@ async function getDashboardData() {
       statusText: pkgData
         ? `${(pkgData.storageMaxMB - pkgData.storageUsedMB).toLocaleString("fa-IR")} مگابایت مانده`
         : "نامحدود",
-      colorClass: "border-border/70 bg-card",
+      colorClass: "border-border/80 bg-muted/20 hover:border-border hover:bg-muted/35",
       iconType: "storage",
       isActive: true,
       actionHref: "/clinic-dashboard/packages/storage",
     },
-  ];
+  ]
 
-  // ماژول‌ها - ساده سازی شده
   const modulesData = modules.slice(0, 3).map((mod) => ({
     id: mod.moduleKey,
     title: mod.moduleName,
@@ -161,57 +165,85 @@ async function getDashboardData() {
         ? `${mod.daysRemaining.toLocaleString("fa-IR")} روز مانده`
         : "فعال"
       : "غیرفعال",
-    colorClass: "border-border/70 bg-card",
+    colorClass: "border-border/80 bg-muted/20 hover:border-border hover:bg-muted/35",
     iconType: mod.isEnabled ? "active" : "inactive",
     isActive: mod.isEnabled,
     actionHref: `/clinic-dashboard/modules/${mod.moduleKey}`,
-  }));
+  }))
 
-  // اعلان‌های موجودی کم
   const alerts = (alertsResult.alerts || []).map((alert) => ({
     id: alert.id,
     text: `موجودی ${alert.productName} کمتر از حد مجاز است (${alert.currentQuantity.toLocaleString("fa-IR")} از ${alert.minStockLevel.toLocaleString("fa-IR")}).`,
     href: "/clinic-dashboard/inventory/low-stock",
-  }));
+  }))
 
-  return { stats, packages, modules: modulesData, alerts };
+  return { stats, packages, modules: modulesData, alerts }
 }
 
 export default async function ClinicDashboardPage() {
-  let data;
+  let data
   try {
-    data = await getDashboardData();
+    data = await getDashboardData()
   } catch (error) {
-    console.error("Dashboard error:", error);
+    console.error("Dashboard error:", error)
     return (
-      <div className="flex flex-1 flex-col gap-6" dir="rtl">
-        <div className="text-center text-red-600">
-          خطایی در بارگذاری داشبورد رخ داد.
-        </div>
+      <div className="flex flex-1 flex-col gap-6 p-4 md:p-0" dir="rtl">
+        <Card className="border-destructive/50 bg-destructive/5">
+          <CardContent className="p-6 text-center text-sm font-medium text-destructive">
+            خطایی در بارگذاری اطلاعات داشبورد رخ داد. لطفاً صفحه را مجدداً بارگذاری کنید.
+          </CardContent>
+        </Card>
       </div>
-    );
+    )
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-6" dir="rtl">
-      {/* عنوان و توضیح صفحه */}
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">
-          داشبورد
-        </h1>
-        <p className="text-xs sm:text-sm text-muted-foreground">
-          خلاصه‌ای از وضعیت کلینیک شما
-        </p>
-      </div>
+    <div className="flex min-w-0 flex-1 flex-col gap-6 p-4 md:p-0" dir="rtl">
+      {/* هدر صفحه و دسترسی‌های سریع */}
+      <Card className="border-border/85 bg-card shadow-2xs">
+        <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-foreground md:text-2xl">
+              <LayoutDashboard className="size-6 shrink-0 text-primary" />
+              <span>داشبورد</span>
+            </h1>
+            <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
+              خلاصه‌ای از وضعیت اشتراک، آمار روزانه، هشدارهای انبار و آموزش‌های کلینیک
+            </p>
+          </div>
 
-      {/* ردیف اول: باکس پکیج‌ها و ماژول‌ها */}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              nativeButton={false}
+              render={<Link href="/clinic-dashboard/clients" />}
+              className="h-9 flex-1 gap-1.5 rounded-lg border-border/80 bg-muted/25 sm:flex-initial"
+            >
+              <FolderPlus className="size-4 text-primary" />
+              <span>پرونده و مراجعین</span>
+            </Button>
+            <Button
+              size="sm"
+              nativeButton={false}
+              render={<Link href="/clinic-dashboard/calendar" />}
+              className="h-9 flex-1 gap-1.5 rounded-lg sm:flex-initial"
+            >
+              <CalendarPlus className="size-4" />
+              <span>تقویم نوبت‌دهی</span>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* ردیف اول: پکیج‌ها و ماژول‌ها */}
       <PackagesAndModulesCard packages={data.packages} modules={data.modules} />
 
-      {/* ردیف دوم: ۴ کارت آماری (پرونده‌ها، سرویس‌ها، نوبت‌ها، پیام‌ها) */}
+      {/* ردیف دوم: ۴ کارت آماری */}
       <ClinicStatCards stats={data.stats} />
 
-      {/* ردیف سوم: اعلان‌ها (۷ ستون) و آموزش‌ها (۵ ستون) در کنار هم */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+      {/* ردیف سوم: اعلان‌ها و آموزش‌ها */}
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
         <div className="lg:col-span-7">
           <ClinicAlertsCard
             alerts={data.alerts.length > 0 ? data.alerts : undefined}
@@ -223,5 +255,5 @@ export default async function ClinicDashboardPage() {
         </div>
       </div>
     </div>
-  );
+  )
 }
