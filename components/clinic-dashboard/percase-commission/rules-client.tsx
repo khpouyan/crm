@@ -1,3 +1,4 @@
+// components/clinic-dashboard/percase-commission/rules-client.tsx
 "use client";
 
 import { useState, useMemo, useTransition } from "react";
@@ -63,7 +64,6 @@ import {
   deleteCommissionRuleAction,
   type CommissionRole,
   type CalcType,
-  type BaseType,
 } from "@/app/clinic-dashboard/(dashboard)/percase-commission/actions";
 
 interface StaffOption {
@@ -118,14 +118,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 const CALC_TYPE_LABELS: Record<string, string> = {
   PERCENT: "درصدی",
-  FIXED_AMOUNT: "مبلغ ثابت",
-};
-
-const BASE_TYPE_LABELS: Record<string, string> = {
-  GROSS: "مبلغ کل خدمت",
-  AFTER_PURCHASE: "پس از کسر قیمت خرید کالا",
-  AFTER_SELL: "پس از کسر قیمت فروش کالا",
-  PROFIT: "سود خالص",
+  FIXED_AMOUNT: "مبلغ ثابت (پرکیس)",
 };
 
 export function RulesClient({
@@ -136,7 +129,6 @@ export function RulesClient({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  // باکس تنظیمات و ساخت گزارش سریع (الهام‌گرفته از طراحی مرجع)
   const [reportFromDate, setReportFromDate] = useState<Date | null>(() =>
     getTodayDate()
   );
@@ -149,23 +141,19 @@ export function RulesClient({
   const [defaultRemoveProduct, setDefaultRemoveProduct] = useState(false);
   const [defaultProfitShare, setDefaultProfitShare] = useState(false);
 
-  // جستجو و فیلتر لیست پرسنل و قوانین
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPersonFilter, setSelectedPersonFilter] = useState<string>("ALL");
 
-  // وضعیت مودال ایجاد / ویرایش
   const [openDialog, setOpenDialog] = useState(false);
   const [dialogMode, setDialogMode] = useState<"create" | "edit">("create");
   const [editingId, setEditingId] = useState<string | null>(null);
 
-  // فیلدهای فرم
   const [staffId, setStaffId] = useState<string>("NONE");
   const [role, setRole] = useState<CommissionRole>("THERAPIST");
   const [serviceId, setServiceId] = useState<string>("ALL");
   const [subServiceId, setSubServiceId] = useState<string>("ALL");
   const [calcType, setCalcType] = useState<CalcType>("PERCENT");
   const [value, setValue] = useState("");
-  const [baseType, setBaseType] = useState<BaseType>("GROSS");
   const [deductPurchaseCost, setDeductPurchaseCost] = useState(false);
   const [removeProductCost, setRemoveProductCost] = useState(false);
   const [profitShare, setProfitShare] = useState(false);
@@ -190,7 +178,6 @@ export function RulesClient({
     [selectedService]
   );
 
-  // گروه‌بندی قوانین به ازای هر پرسنل
   const rulesByStaff = useMemo(() => {
     const map = new Map<string, RuleRow[]>();
     for (const r of rules) {
@@ -254,7 +241,6 @@ export function RulesClient({
     setSubServiceId("ALL");
     setCalcType("PERCENT");
     setValue("");
-    setBaseType(defaultDeductPurchase ? "AFTER_PURCHASE" : "GROSS");
     setDeductPurchaseCost(defaultDeductPurchase);
     setRemoveProductCost(defaultRemoveProduct);
     setProfitShare(defaultProfitShare);
@@ -275,10 +261,13 @@ export function RulesClient({
     setSubServiceId(rule.subServiceId || "ALL");
     setCalcType(rule.calcType as CalcType);
     setValue(String(rule.value));
-    setBaseType(rule.baseType as BaseType);
-    setDeductPurchaseCost(rule.deductPurchaseCost);
-    setRemoveProductCost(rule.removeProductCost);
-    setProfitShare(rule.profitShare);
+    setDeductPurchaseCost(
+      rule.deductPurchaseCost || rule.baseType === "AFTER_PURCHASE"
+    );
+    setRemoveProductCost(
+      rule.removeProductCost || rule.baseType === "AFTER_SELL"
+    );
+    setProfitShare(rule.profitShare || rule.baseType === "PROFIT");
     setDeductDiscount(rule.deductDiscount);
     setAddExtraCharge(rule.addExtraCharge);
     setEffectiveFrom(rule.effectiveFrom ? new Date(rule.effectiveFrom) : null);
@@ -351,7 +340,7 @@ export function RulesClient({
           serviceId !== "ALL" && subServiceId !== "ALL" ? subServiceId : null,
         calcType,
         value: numValue,
-        baseType,
+        baseType: "GROSS",
         deductPurchaseCost,
         removeProductCost,
         profitShare,
@@ -390,7 +379,7 @@ export function RulesClient({
     });
   }
 
-  const parsedFormNum = useMemo(() => {
+  const parsedPercentForClinicPreview = useMemo(() => {
     const clean = normalizePersianDigits(value).replace(/[^\d.]/g, "");
     const num = parseFloat(clean);
     return Number.isFinite(num) ? Math.max(0, Math.min(100, num)) : 0;
@@ -422,12 +411,14 @@ export function RulesClient({
 
   return (
     <div className="space-y-6" dir="rtl">
-      {/* هدر صفحه */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-bold">کمیسیون و پرکیس — تنظیم قوانین سهم</h1>
+          <h1 className="text-xl font-bold">
+            کمیسیون و پرکیس — تنظیم قوانین سهم
+          </h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            مدیریت قوانین سهم درمانگر، دستیار درمان و معرف روی خدمات و زیرخدمات کلینیک
+            مدیریت قوانین سهم درمانگر، دستیار درمان و معرف روی خدمات و زیرخدمات
+            کلینیک
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -435,7 +426,9 @@ export function RulesClient({
             type="button"
             variant="outline"
             nativeButton={false}
-            render={<Link href="/clinic-dashboard/percase-commission/transactions" />}
+            render={
+              <Link href="/clinic-dashboard/percase-commission/transactions" />
+            }
           >
             <FileBarChart2 className="ml-1.5 size-4" />
             گزارش تراکنش‌ها
@@ -447,45 +440,26 @@ export function RulesClient({
         </div>
       </div>
 
-      {/* باکس تنظیمات کلی و ساخت گزارش (مطابق اسکرین‌شات مرجع) */}
       <div className="space-y-4 rounded-xl border bg-card p-4 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1.5 text-sm font-bold">
               <SlidersHorizontal className="size-4 text-primary" />
-              <span>تنظیمات پیش‌فرض قوانین:</span>
+              <span>تنظیمات پیش‌فرض قانون جدید:</span>
             </div>
             <Badge variant="secondary" className="gap-1 text-xs">
-              بر اساس خدمات
+              بر اساس قیمت نهایی خدمات
             </Badge>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-2.5 py-1.5">
-              <Checkbox
-                checked={defaultAddExtra}
-                onCheckedChange={(v) => setDefaultAddExtra(Boolean(v))}
-              />
-              <span className="text-emerald-700 dark:text-emerald-300">
-                + اضافه پرداخت
-              </span>
-            </label>
-            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/5 px-2.5 py-1.5">
-              <Checkbox
-                checked={defaultDeductDiscount}
-                onCheckedChange={(v) => setDefaultDeductDiscount(Boolean(v))}
-              />
-              <span className="text-rose-700 dark:text-rose-300">
-                ٪ تخفیف
-              </span>
-            </label>
             <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/5 px-2.5 py-1.5">
               <Checkbox
                 checked={defaultDeductPurchase}
                 onCheckedChange={(v) => setDefaultDeductPurchase(Boolean(v))}
               />
               <span className="text-sky-700 dark:text-sky-300">
-                کسر خرید قیمت کالا
+                کسر قیمت خرید کالا
               </span>
             </label>
             <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-purple-500/30 bg-purple-500/5 px-2.5 py-1.5">
@@ -494,7 +468,25 @@ export function RulesClient({
                 onCheckedChange={(v) => setDefaultRemoveProduct(Boolean(v))}
               />
               <span className="text-purple-700 dark:text-purple-300">
-                حذف قیمت کالا
+                کسر قیمت فروش کالا
+              </span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/5 px-2.5 py-1.5">
+              <Checkbox
+                checked={defaultDeductDiscount}
+                onCheckedChange={(v) => setDefaultDeductDiscount(Boolean(v))}
+              />
+              <span className="text-rose-700 dark:text-rose-300">
+                کسر تخفیف
+              </span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-2.5 py-1.5">
+              <Checkbox
+                checked={defaultAddExtra}
+                onCheckedChange={(v) => setDefaultAddExtra(Boolean(v))}
+              />
+              <span className="text-emerald-700 dark:text-emerald-300">
+                کسر اضافه پرداخت
               </span>
             </label>
             <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5">
@@ -503,7 +495,7 @@ export function RulesClient({
                 onCheckedChange={(v) => setDefaultProfitShare(Boolean(v))}
               />
               <span className="text-amber-700 dark:text-amber-300">
-                مشارکت در سود کالا
+                مشارکت در سود فروش کالا
               </span>
             </label>
           </div>
@@ -539,13 +531,13 @@ export function RulesClient({
         </div>
       </div>
 
-      {/* جستجو و لیست اشخاص کلینیک */}
       <div className="space-y-3">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-base font-bold">لیست اشخاص کلینیک</h2>
             <p className="text-xs text-muted-foreground">
-              برای فیلتر قوانین یک شخص یا افزودن سهم جدید روی ردیف موردنظر کلیک کنید
+              برای فیلتر قوانین یک شخص یا افزودن سهم جدید روی ردیف موردنظر کلیک
+              کنید
             </p>
           </div>
           <div className="relative w-full sm:w-72">
@@ -669,7 +661,6 @@ export function RulesClient({
         </div>
       </div>
 
-      {/* لیست قوانین ذخیره‌شده */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -707,7 +698,7 @@ export function RulesClient({
                 <TableHead className="text-right">زیرسرویس</TableHead>
                 <TableHead className="text-right">نوع محاسبه</TableHead>
                 <TableHead className="text-right">مقدار</TableHead>
-                <TableHead className="text-right">مبنا و کسورات</TableHead>
+                <TableHead className="text-right">کسورات و سود کالا</TableHead>
                 <TableHead className="text-right">بازه زمانی</TableHead>
                 <TableHead className="text-right">وضعیت</TableHead>
                 <TableHead className="text-right">عملیات</TableHead>
@@ -724,119 +715,128 @@ export function RulesClient({
                   </TableCell>
                 </TableRow>
               ) : (
-                displayedRules.map((r) => (
-                  <TableRow
-                    key={r.id}
-                    className="whitespace-nowrap text-xs hover:bg-muted/30"
-                  >
-                    <TableCell className="font-semibold text-primary">
-                      {r.clinicUserName}
-                    </TableCell>
-                    <TableCell>{ROLE_LABELS[r.role] || r.role}</TableCell>
-                    <TableCell>{r.serviceTitle}</TableCell>
-                    <TableCell>{r.subServiceTitle}</TableCell>
-                    <TableCell>
-                      {CALC_TYPE_LABELS[r.calcType] || r.calcType}
-                    </TableCell>
-                    <TableCell dir="ltr" className="font-bold">
-                      {r.calcType === "PERCENT"
-                        ? `${r.value.toLocaleString("fa-IR")}٪`
-                        : `${formatToman(r.value)} تومان`}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap items-center gap-1">
-                        <Badge variant="outline" className="text-[10px]">
-                          {BASE_TYPE_LABELS[r.baseType] || r.baseType}
-                        </Badge>
-                        {r.deductPurchaseCost && (
-                          <Badge variant="secondary" className="text-[10px]">
-                            کسر خرید کالا
-                          </Badge>
+                displayedRules.map((r) => {
+                  const hasAnyFlag =
+                    r.deductPurchaseCost ||
+                    r.removeProductCost ||
+                    r.profitShare ||
+                    r.deductDiscount ||
+                    r.addExtraCharge;
+                  return (
+                    <TableRow
+                      key={r.id}
+                      className="whitespace-nowrap text-xs hover:bg-muted/30"
+                    >
+                      <TableCell className="font-semibold text-primary">
+                        {r.clinicUserName}
+                      </TableCell>
+                      <TableCell>{ROLE_LABELS[r.role] || r.role}</TableCell>
+                      <TableCell>{r.serviceTitle}</TableCell>
+                      <TableCell>{r.subServiceTitle}</TableCell>
+                      <TableCell>
+                        {CALC_TYPE_LABELS[r.calcType] || r.calcType}
+                      </TableCell>
+                      <TableCell dir="ltr" className="font-bold">
+                        {r.calcType === "PERCENT"
+                          ? `${r.value.toLocaleString("fa-IR")}٪`
+                          : `${formatToman(r.value)} تومان`}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {!hasAnyFlag && (
+                            <Badge variant="outline" className="text-[10px]">
+                              مبلغ نهایی خدمت
+                            </Badge>
+                          )}
+                          {r.deductPurchaseCost && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              کسر خرید کالا
+                            </Badge>
+                          )}
+                          {r.removeProductCost && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              کسر فروش کالا
+                            </Badge>
+                          )}
+                          {r.profitShare && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              سود فروش کالا
+                            </Badge>
+                          )}
+                          {r.deductDiscount && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              کسر تخفیف
+                            </Badge>
+                          )}
+                          {r.addExtraCharge && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              کسر اضافه پرداخت
+                            </Badge>
+                          )}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        {r.effectiveFrom || r.effectiveTo ? (
+                          <span>
+                            {r.effectiveFrom
+                              ? formatJalaliShort(r.effectiveFrom)
+                              : "ابتدا"}{" "}
+                            تا{" "}
+                            {r.effectiveTo
+                              ? formatJalaliShort(r.effectiveTo)
+                              : "انتها"}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">همیشگی</span>
                         )}
-                        {r.removeProductCost && (
-                          <Badge variant="secondary" className="text-[10px]">
-                            حذف قیمت کالا
-                          </Badge>
+                      </TableCell>
+                      <TableCell>
+                        {r.isActive ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600">
+                            <CheckCircle2 className="size-3.5" />
+                            فعال
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-600">
+                            <XCircle className="size-3.5" />
+                            غیرفعال
+                          </span>
                         )}
-                        {r.profitShare && (
-                          <Badge variant="secondary" className="text-[10px]">
-                            سود کالا
-                          </Badge>
-                        )}
-                        {r.deductDiscount && (
-                          <Badge variant="secondary" className="text-[10px]">
-                            کسر تخفیف
-                          </Badge>
-                        )}
-                        {r.addExtraCharge && (
-                          <Badge variant="secondary" className="text-[10px]">
-                            + اضافه پرداخت
-                          </Badge>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      {r.effectiveFrom || r.effectiveTo ? (
-                        <span>
-                          {r.effectiveFrom
-                            ? formatJalaliShort(r.effectiveFrom)
-                            : "ابتدا"}{" "}
-                          تا{" "}
-                          {r.effectiveTo
-                            ? formatJalaliShort(r.effectiveTo)
-                            : "انتها"}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">همیشگی</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {r.isActive ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600">
-                          <CheckCircle2 className="size-3.5" />
-                          فعال
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-600">
-                          <XCircle className="size-3.5" />
-                          غیرفعال
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="size-7"
-                          onClick={() => openEdit(r)}
-                          aria-label="ویرایش"
-                        >
-                          <Edit3 className="size-3.5" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="size-7 text-destructive"
-                          disabled={isPending}
-                          onClick={() => handleDelete(r.id)}
-                          aria-label="حذف"
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-7"
+                            onClick={() => openEdit(r)}
+                            aria-label="ویرایش"
+                          >
+                            <Edit3 className="size-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="size-7 text-destructive"
+                            disabled={isPending}
+                            onClick={() => handleDelete(r.id)}
+                            aria-label="حذف"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
               )}
             </TableBody>
           </Table>
         </div>
       </div>
 
-      {/* مودال افزودن / ویرایش تعریف سهم با ResponsiveDialog */}
       <ResponsiveDialog
         open={openDialog}
         onOpenChange={setOpenDialog}
@@ -850,14 +850,14 @@ export function RulesClient({
                 : "ویرایش تعریف سهم"}
             </ResponsiveDialogTitle>
             <ResponsiveDialogDescription>
-              نقش، سرویس، درصد یا مبلغ ثابت و قوانین محاسبه سهم را مشخص کنید.
+              نقش، سرویس، درصد یا مبلغ ثابت پرکیس و ترکیب کسورات/سود کالا را مشخص
+              کنید.
             </ResponsiveDialogDescription>
           </ResponsiveDialogHeader>
 
           <ResponsiveDialogPanel className="no-scrollbar max-h-[70vh] overflow-y-auto pt-2">
             <form id="ruleForm" onSubmit={handleSubmit} className="space-y-4">
               <FieldGroup>
-                {/* انتخاب پرسنل */}
                 <Field>
                   <FieldLabel className="text-xs">پرسنل *</FieldLabel>
                   <Select
@@ -879,7 +879,6 @@ export function RulesClient({
                   </Select>
                 </Field>
 
-                {/* نوع نقش */}
                 <Field>
                   <FieldLabel className="text-xs">نوع نقش *</FieldLabel>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -931,7 +930,6 @@ export function RulesClient({
                   </div>
                 </Field>
 
-                {/* سرویس و زیرسرویس */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Field>
                     <FieldLabel className="text-xs">خدمات</FieldLabel>
@@ -980,12 +978,11 @@ export function RulesClient({
                   </Field>
                 </div>
 
-                {/* سهم از خدمات: درصدی / مبلغ ثابت */}
                 <div className="space-y-3 rounded-xl border bg-muted/20 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-xs font-bold">
                       <Percent className="size-4 text-primary" />
-                      <span>سهم از خدمات</span>
+                      <span>نوع سهم و مبلغ/درصد</span>
                     </div>
                     <RadioGroup
                       value={calcType}
@@ -1009,7 +1006,7 @@ export function RulesClient({
                           htmlFor="calc-fixed"
                           className="cursor-pointer text-xs"
                         >
-                          مبلغ ثابت
+                          مبلغ ثابت (پرکیس)
                         </Label>
                       </div>
                     </RadioGroup>
@@ -1020,13 +1017,13 @@ export function RulesClient({
                       <FieldLabel className="text-xs">
                         {calcType === "PERCENT"
                           ? "سهم شخص (٪) *"
-                          : "سهم شخص (تومان) *"}
+                          : "مبلغ ثابت پرکیس (تومان) *"}
                       </FieldLabel>
                       <Input
                         dir="ltr"
                         type="text"
                         placeholder={
-                          calcType === "PERCENT" ? "0-100" : "مثلاً 50000"
+                          calcType === "PERCENT" ? "0-100" : "مثلاً 250000"
                         }
                         value={value}
                         onChange={(e) => setValue(e.target.value)}
@@ -1035,57 +1032,22 @@ export function RulesClient({
                     {calcType === "PERCENT" && (
                       <Field>
                         <FieldLabel className="text-xs">
-                          سهم کلینیک (٪)
+                          باقیمانده درصد مبنا (٪)
                         </FieldLabel>
                         <Input
                           dir="ltr"
                           readOnly
                           disabled
-                          value={String(Math.max(0, 100 - parsedFormNum))}
+                          value={String(
+                            Math.max(0, 100 - parsedPercentForClinicPreview)
+                          )}
                           className="bg-muted"
                         />
                       </Field>
                     )}
                   </div>
-
-                  <Field>
-                    <FieldLabel className="text-xs">مبنای محاسبه</FieldLabel>
-                    <Select
-                      value={baseType}
-                      items={[
-                        { value: "GROSS", label: "مبلغ کل خدمت" },
-                        {
-                          value: "AFTER_PURCHASE",
-                          label: "پس از کسر قیمت خرید کالا",
-                        },
-                        {
-                          value: "AFTER_SELL",
-                          label: "پس از کسر قیمت فروش کالا",
-                        },
-                        { value: "PROFIT", label: "سود خالص" },
-                      ]}
-                      onValueChange={(v) =>
-                        setBaseType((v as BaseType) || "GROSS")
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="GROSS">مبلغ کل خدمت</SelectItem>
-                        <SelectItem value="AFTER_PURCHASE">
-                          پس از کسر قیمت خرید کالا
-                        </SelectItem>
-                        <SelectItem value="AFTER_SELL">
-                          پس از کسر قیمت فروش کالا
-                        </SelectItem>
-                        <SelectItem value="PROFIT">سود خالص</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </Field>
                 </div>
 
-                {/* تنظیمات کسورات و اضافات */}
                 <div className="grid grid-cols-1 gap-2.5 rounded-xl border bg-muted/15 p-3.5 text-xs sm:grid-cols-2">
                   <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2">
                     <span>کسر قیمت خرید کالا</span>
@@ -1095,7 +1057,7 @@ export function RulesClient({
                     />
                   </label>
                   <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2">
-                    <span>حذف قیمت کالا از مبنا</span>
+                    <span>کسر قیمت فروش کالا</span>
                     <Switch
                       checked={removeProductCost}
                       onCheckedChange={setRemoveProductCost}
@@ -1116,7 +1078,7 @@ export function RulesClient({
                     />
                   </label>
                   <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2 sm:col-span-2">
-                    <span>افزودن اضافه پرداخت</span>
+                    <span>کسر اضافه پرداخت</span>
                     <Switch
                       checked={addExtraCharge}
                       onCheckedChange={setAddExtraCharge}
@@ -1124,7 +1086,6 @@ export function RulesClient({
                   </label>
                 </div>
 
-                {/* بازه‌های زمانی سهم */}
                 <div className="space-y-3 rounded-xl border bg-muted/15 p-3.5">
                   <div className="text-xs font-bold">بازه‌های زمانی سهم</div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

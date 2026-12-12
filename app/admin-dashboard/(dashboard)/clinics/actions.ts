@@ -5,7 +5,19 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/core/prisma";
 import { cookies } from "next/headers";
 import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile";
-import type { ClinicModulesState } from "@/components/admin-dashboard/clinics/clinic-profile/types";
+import { ensureDefaultPlatformModules } from "@/lib/clinic-permissions";
+import type {
+  ClinicModuleKey,
+  ClinicModulesState,
+} from "@/components/admin-dashboard/clinics/clinic-profile/types";
+
+const UI_TO_PLATFORM_MODULE_KEY: Partial<Record<ClinicModuleKey, string>> = {
+  sms: "sms_panel",
+  dataExport: "data_export",
+  commission: "commission",
+  socialAssistant: "ai_assistant",
+  voiceAssistant: "voice_entry",
+};
 
 async function requireSuperAdmin() {
   const cookieStore = await cookies();
@@ -381,6 +393,7 @@ export async function saveClinicModulesAction(input: {
 }) {
   try {
     await requireSuperAdmin();
+    await ensureDefaultPlatformModules();
 
     const clinic = await prisma.clinic.findUnique({
       where: { id: input.clinicId },
@@ -395,15 +408,59 @@ export async function saveClinicModulesAction(input: {
       activeModules: input.modules,
     };
 
-    await prisma.clinic.update({
-      where: { id: clinic.id },
-      data: {
-        fileCompletenessConfig: nextConfig as never,
-      },
+    const platformKeys = Object.values(UI_TO_PLATFORM_MODULE_KEY).filter(
+      (k): k is string => Boolean(k)
+    );
+    const platformModules = await prisma.platformModule.findMany({
+      where: { key: { in: platformKeys } },
+      select: { id: true, key: true },
+    });
+    const moduleIdByKey = new Map(platformModules.map((m) => [m.key, m.id]));
+
+    await prisma.$transaction(async (tx) => {
+      await tx.clinic.update({
+        where: { id: clinic.id },
+        data: {
+          fileCompletenessConfig: nextConfig as never,
+        },
+      });
+
+      for (const [uiKey, platformKey] of Object.entries(
+        UI_TO_PLATFORM_MODULE_KEY
+      )) {
+        if (!platformKey) continue;
+        const moduleId = moduleIdByKey.get(platformKey);
+        if (!moduleId) continue;
+
+        const isEnabled = Boolean(input.modules[uiKey as ClinicModuleKey]);
+
+        await tx.clinicModuleAccess.upsert({
+          where: {
+            clinicId_moduleId: {
+              clinicId: clinic.id,
+              moduleId,
+            },
+          },
+          update: {
+            isEnabled,
+            source: "MANUAL",
+            expiresAt: null,
+          },
+          create: {
+            clinicId: clinic.id,
+            moduleId,
+            isEnabled,
+            source: "MANUAL",
+            expiresAt: null,
+          },
+        });
+      }
     });
 
     revalidatePath("/admin-dashboard/clinics");
     revalidatePath(`/admin-dashboard/clinics/${clinic.id}`);
+    revalidatePath("/clinic-dashboard/percase-commission");
+    revalidatePath("/clinic-dashboard/percase-commission/transactions");
     return { success: true };
   } catch (err: unknown) {
     return {

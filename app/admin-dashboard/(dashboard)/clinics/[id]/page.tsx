@@ -3,9 +3,21 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/core/prisma";
 import { ensureDefaultPlatformModules } from "@/lib/clinic-permissions";
 import { ClinicProfile } from "@/components/admin-dashboard/clinics/clinic-profile";
-import type { ClinicModulesState } from "@/components/admin-dashboard/clinics/clinic-profile/types";
+import {
+  DEFAULT_CLINIC_MODULES,
+  type ClinicModuleKey,
+  type ClinicModulesState,
+} from "@/components/admin-dashboard/clinics/clinic-profile/types";
 
 export const dynamic = "force-dynamic";
+
+const PLATFORM_TO_UI_MODULE_KEY: Record<string, ClinicModuleKey> = {
+  sms_panel: "sms",
+  data_export: "dataExport",
+  commission: "commission",
+  ai_assistant: "socialAssistant",
+  voice_entry: "voiceAssistant",
+};
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -23,6 +35,11 @@ export default async function SingleClinicPage({ params }: PageProps) {
       include: {
         activePlan: {
           select: { id: true, name: true, maxStaff: true, durationDays: true },
+        },
+        moduleAccesses: {
+          include: {
+            module: { select: { key: true, isActive: true } },
+          },
         },
         _count: {
           select: {
@@ -103,7 +120,23 @@ export default async function SingleClinicPage({ params }: PageProps) {
   const savedModules =
     cfg.activeModules && typeof cfg.activeModules === "object"
       ? (cfg.activeModules as Partial<ClinicModulesState>)
-      : undefined;
+      : {};
+
+  const effectiveModules: ClinicModulesState = {
+    ...DEFAULT_CLINIC_MODULES,
+    ...savedModules,
+    commission: false,
+  };
+
+  for (const access of clinic.moduleAccesses) {
+    const uiKey = PLATFORM_TO_UI_MODULE_KEY[access.module.key];
+    if (!uiKey) continue;
+    const notExpired =
+      !access.expiresAt || new Date(access.expiresAt).getTime() > nowMs;
+    effectiveModules[uiKey] = Boolean(
+      access.isEnabled && access.module.isActive && notExpired
+    );
+  }
 
   const effectiveMaxStaff =
     typeof clinic.maxStaffOverride === "number"
@@ -150,7 +183,7 @@ export default async function SingleClinicPage({ params }: PageProps) {
             moduleKeys: p.modules.map((m) => m.module.key),
             moduleTitles: p.modules.map((m) => m.module.title),
           })),
-          modules: savedModules,
+          modules: effectiveModules,
           socials: {
             instagram: {
               handle:

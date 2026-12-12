@@ -5,19 +5,29 @@ import { revalidatePath, unstable_noStore as noStore } from "next/cache";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
+import { hasClinicModuleAccess } from "@/lib/clinic-permissions";
 
-function canManageCommission(
+async function authorizeCommissionAccess(
   ctx: NonNullable<Awaited<ReturnType<typeof getCurrentClinicContext>>>
-) {
-  return (
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const moduleEnabled = await hasClinicModuleAccess(ctx.clinicId, "commission");
+  if (!moduleEnabled) {
+    return {
+      ok: false,
+      error: "ماژول کمیسیون و پرکیس برای این کلینیک فعال نیست.",
+    };
+  }
+  const hasPerm =
     ctx.clinicUser.isOwner ||
-    hasPermission(ctx.clinicUser, "finance.commission")
-  );
+    hasPermission(ctx.clinicUser, "finance.commission");
+  if (!hasPerm) {
+    return {
+      ok: false,
+      error: "شما مجوز دسترسی به کمیسیون و پرکیس را ندارید.",
+    };
+  }
+  return { ok: true };
 }
-
-// ==========================================
-// Types
-// ==========================================
 
 export type CommissionRole = "THERAPIST" | "ASSISTANT" | "REFERRER";
 export type CalcType = "PERCENT" | "FIXED_AMOUNT";
@@ -42,19 +52,24 @@ export interface CommissionRuleInput {
   isActive?: boolean;
 }
 
-// ==========================================
-// 1. قوانین کمیسیون و پرکیس
-// ==========================================
+export interface AppliedRuleInfo {
+  id: string;
+  role: string;
+  calcType: string;
+  value: number;
+  baseType: string;
+  deductPurchaseCost: boolean;
+  removeProductCost: boolean;
+  profitShare: boolean;
+  deductDiscount: boolean;
+  addExtraCharge: boolean;
+}
 
 export async function upsertCommissionRuleAction(input: CommissionRuleInput) {
   const ctx = await getCurrentClinicContext();
   if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
-  if (!canManageCommission(ctx)) {
-    return {
-      success: false,
-      error: "شما مجوز مدیریت کمیسیون و پرکیس را ندارید.",
-    };
-  }
+  const auth = await authorizeCommissionAccess(ctx);
+  if (!auth.ok) return { success: false, error: auth.error };
 
   const clinicUserId = input.clinicUserId?.trim();
   if (!clinicUserId || clinicUserId === "NONE") {
@@ -173,7 +188,6 @@ export async function upsertCommissionRuleAction(input: CommissionRuleInput) {
     }
 
     revalidatePath("/clinic-dashboard/percase-commission");
-    revalidatePath("/clinic-dashboard/percase-commission/rules");
     revalidatePath("/clinic-dashboard/percase-commission/transactions");
     return { success: true };
   } catch (err: unknown) {
@@ -187,16 +201,14 @@ export async function upsertCommissionRuleAction(input: CommissionRuleInput) {
 export async function deleteCommissionRuleAction(id: string) {
   const ctx = await getCurrentClinicContext();
   if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
-  if (!canManageCommission(ctx)) {
-    return { success: false, error: "مجوز حذف ندارید." };
-  }
+  const auth = await authorizeCommissionAccess(ctx);
+  if (!auth.ok) return { success: false, error: auth.error };
 
   await prisma.commissionRule.deleteMany({
     where: { id, clinicId: ctx.clinicId },
   });
 
   revalidatePath("/clinic-dashboard/percase-commission");
-  revalidatePath("/clinic-dashboard/percase-commission/rules");
   revalidatePath("/clinic-dashboard/percase-commission/transactions");
   return { success: true };
 }
@@ -209,12 +221,8 @@ export async function getCommissionRules(params?: {
   noStore();
   const ctx = await getCurrentClinicContext();
   if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
-  if (!canManageCommission(ctx)) {
-    return {
-      success: false,
-      error: "شما مجوز نمایش قوانین کمیسیون را ندارید.",
-    };
-  }
+  const auth = await authorizeCommissionAccess(ctx);
+  if (!auth.ok) return { success: false, error: auth.error };
 
   const rules = await prisma.commissionRule.findMany({
     where: {
@@ -223,9 +231,28 @@ export async function getCommissionRules(params?: {
       role: params?.role || undefined,
       isActive: params?.isActive ?? undefined,
     },
-    include: {
+    select: {
+      id: true,
+      clinicUserId: true,
+      role: true,
+      serviceId: true,
+      subServiceId: true,
+      calcType: true,
+      value: true,
+      baseType: true,
+      deductPurchaseCost: true,
+      removeProductCost: true,
+      profitShare: true,
+      deductDiscount: true,
+      addExtraCharge: true,
+      effectiveFrom: true,
+      effectiveTo: true,
+      isActive: true,
       clinicUser: {
-        include: { user: { select: { fullName: true } } },
+        select: {
+          jobTitle: true,
+          user: { select: { fullName: true } },
+        },
       },
       service: { select: { id: true, title: true } },
       subService: { select: { id: true, title: true } },
@@ -235,10 +262,6 @@ export async function getCommissionRules(params?: {
 
   return { success: true, data: rules };
 }
-
-// ==========================================
-// 2. تراکنش‌ها و کمیسیون محاسبه‌شده (بر اساس ProvidedService)
-// ==========================================
 
 export interface CommissionTransactionFilters {
   fromDate?: string | null;
@@ -261,16 +284,32 @@ export interface CommissionTransactionRow {
   subServiceTitle: string;
   therapistName: string | null;
   therapistShare: number;
+  therapistRule: AppliedRuleInfo | null;
   assistantNames: string;
   assistantShare: number;
+  assistantRules: Array<{
+    name: string;
+    rule: AppliedRuleInfo | null;
+    share: number;
+  }>;
   referrerName: string | null;
   referrerShare: number;
+  referrerRule: AppliedRuleInfo | null;
   clinicShare: number;
   serviceAmount: number;
+  consumablesText: string;
   purchaseCost: number;
   sellCost: number;
+  productProfit: number;
   discountShare: number;
   extraChargeShare: number;
+  posAmount: number;
+  cardToCardAmount: number;
+  cashAmount: number;
+  walletAmount: number;
+  creditAmount: number;
+  installmentsAmount: number;
+  creditCommissionAmount: number;
   netServiceAmount: number;
   commissionAmount: number;
 }
@@ -300,12 +339,8 @@ export async function getCommissionTransactions(
 
   const ctx = await getCurrentClinicContext();
   if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
-  if (!canManageCommission(ctx)) {
-    return {
-      success: false,
-      error: "شما مجوز نمایش تراکنش‌ها را ندارید.",
-    };
-  }
+  const auth = await authorizeCommissionAccess(ctx);
+  if (!auth.ok) return { success: false, error: auth.error };
 
   const page = Math.max(1, filters.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, filters.pageSize ?? 50));
@@ -359,8 +394,7 @@ export async function getCommissionTransactions(
     }
   }
 
-  // انتخاب حداقل فیلدهای موردنیاز برای کاهش فشار روی دیتابیس و بدون کش
-  const serviceSelect = {
+  const baseServiceSelect = {
     id: true,
     clientId: true,
     performedAt: true,
@@ -369,12 +403,6 @@ export async function getCommissionTransactions(
     therapistId: true,
     therapistNameSnapshot: true,
     referrerId: true,
-    client: {
-      select: {
-        fullName: true,
-        user: { select: { fullName: true, phone: true } },
-      },
-    },
     subService: {
       select: {
         id: true,
@@ -383,13 +411,25 @@ export async function getCommissionTransactions(
       },
     },
     therapist: {
-      select: { id: true, jobTitle: true, user: { select: { fullName: true } } },
+      select: {
+        id: true,
+        jobTitle: true,
+        user: { select: { fullName: true } },
+      },
     },
     referrer: {
-      select: { id: true, jobTitle: true, user: { select: { fullName: true } } },
+      select: {
+        id: true,
+        jobTitle: true,
+        user: { select: { fullName: true } },
+      },
     },
     assistants: {
-      select: { id: true, jobTitle: true, user: { select: { fullName: true } } },
+      select: {
+        id: true,
+        jobTitle: true,
+        user: { select: { fullName: true } },
+      },
     },
     usedConsumables: {
       select: { quantity: true, unitCost: true, sellingPrice: true },
@@ -399,19 +439,56 @@ export async function getCommissionTransactions(
         subTotalAmount: true,
         discountAmount: true,
         extraChargeAmount: true,
+        creditFeeAmount: true,
+        payments: {
+          select: {
+            paymentMethod: true,
+            amount: true,
+            creditPrincipal: true,
+            creditClientFee: true,
+            creditClinicCost: true,
+          },
+        },
+        installments: {
+          select: {
+            amount: true,
+          },
+        },
       },
     },
   } as const;
 
-  const [providedServices, totalCount, allRules] = await Promise.all([
+  const detailServiceSelect = {
+    ...baseServiceSelect,
+    usedConsumables: {
+      select: {
+        quantity: true,
+        unitCost: true,
+        sellingPrice: true,
+        clinicProduct: { select: { name: true, unit: true } },
+      },
+    },
+    client: {
+      select: {
+        fullName: true,
+        user: { select: { fullName: true, phone: true } },
+      },
+    },
+  } as const;
+
+  const [providedServices, allMatchingServices, allRules] = await Promise.all([
     prisma.providedService.findMany({
       where,
-      select: serviceSelect,
+      select: detailServiceSelect,
       orderBy: { performedAt: "desc" },
       skip,
       take: pageSize,
     }),
-    prisma.providedService.count({ where }),
+    prisma.providedService.findMany({
+      where,
+      select: baseServiceSelect,
+      orderBy: { performedAt: "desc" },
+    }),
     prisma.commissionRule.findMany({
       where: { clinicId: ctx.clinicId, isActive: true },
       select: {
@@ -435,10 +512,12 @@ export async function getCommissionTransactions(
     }),
   ]);
 
-  type RuleItem = (typeof allRules)[number];
-  type ServiceItem = (typeof providedServices)[number];
+  const totalCount = allMatchingServices.length;
 
-  // نمایه‌سازی قوانین بر اساس کلید (clinicUserId + role) برای جلوگیری از کوئری‌های N+1
+  type RuleItem = (typeof allRules)[number];
+  type BaseServiceItem = (typeof allMatchingServices)[number];
+  type DetailServiceItem = (typeof providedServices)[number];
+
   const rulesByPersonRole = new Map<string, RuleItem[]>();
   for (const rule of allRules) {
     const key = `${rule.clinicUserId}:${rule.role}`;
@@ -463,34 +542,50 @@ export async function getCommissionTransactions(
     );
     if (candidates.length === 0) return undefined;
 
-    // اولویت ۱: تطابق دقیق سرویس و زیرسرویس
     const exact = candidates.find(
       (r) => r.serviceId === serviceId && r.subServiceId === subServiceId
     );
     if (exact) return exact;
 
-    // اولویت ۲: تطابق در سطح سرویس (همه زیرسرویس‌ها)
     const serviceLevel = candidates.find(
       (r) => r.serviceId === serviceId && r.subServiceId === null
     );
     if (serviceLevel) return serviceLevel;
 
-    // اولویت ۳: قانون عمومی فرد برای همه خدمات
     return candidates.find((r) => r.serviceId === null && r.subServiceId === null);
   }
 
+  function toAppliedRuleInfo(rule: RuleItem): AppliedRuleInfo {
+    return {
+      id: rule.id,
+      role: rule.role,
+      calcType: rule.calcType,
+      value: rule.value,
+      baseType: rule.baseType,
+      deductPurchaseCost: rule.deductPurchaseCost,
+      removeProductCost: rule.removeProductCost,
+      profitShare: rule.profitShare,
+      deductDiscount: rule.deductDiscount,
+      addExtraCharge: rule.addExtraCharge,
+    };
+  }
+
   function computeShareForRule(
-    ps: ServiceItem,
-    rule: RuleItem,
+    servicePrice: number,
     purchaseCost: number,
     sellCost: number,
+    productProfit: number,
     discountShare: number,
-    extraChargeShare: number
+    extraChargeShare: number,
+    rule: RuleItem
   ): number {
-    const servicePrice = Number(ps.finalPrice) || 0;
+    if (rule.calcType === "FIXED_AMOUNT") {
+      return Math.max(0, Math.round(Number(rule.value) || 0));
+    }
+
+    // کارمزد سرویس اعتباری (اسنپ‌پی/دیجی‌پی) در finalPrice نیست و نباید در مبنای محاسبه کمیسیون اثر بگذارد
     let base = servicePrice;
 
-    // اعمال مبنای اصلی محاسبه
     switch (rule.baseType) {
       case "GROSS":
         base = servicePrice;
@@ -502,36 +597,32 @@ export async function getCommissionTransactions(
         base = Math.max(0, servicePrice - sellCost);
         break;
       case "PROFIT":
-        base = Math.max(0, servicePrice - purchaseCost);
+        base = Math.max(0, servicePrice - purchaseCost + productProfit);
         break;
     }
 
-    // فلگ‌های تکمیلی (بدون دوباره‌کم‌کردن اگر baseType قبلاً کم کرده باشد)
-    if (rule.deductPurchaseCost && rule.baseType === "GROSS") {
+    if (rule.deductPurchaseCost && rule.baseType !== "AFTER_PURCHASE") {
       base = Math.max(0, base - purchaseCost);
     }
     if (rule.removeProductCost && rule.baseType !== "AFTER_SELL") {
-      base = Math.max(0, servicePrice - sellCost);
+      base = Math.max(0, base - sellCost);
     }
     if (rule.deductDiscount) {
       base = Math.max(0, base - discountShare);
     }
     if (rule.addExtraCharge) {
-      base = base + extraChargeShare;
+      base = Math.max(0, base - extraChargeShare);
     }
-    if (rule.profitShare) {
-      const productProfit = Math.max(0, sellCost - purchaseCost);
+    if (rule.profitShare && rule.baseType !== "PROFIT") {
       base = base + productProfit;
     }
 
-    if (rule.calcType === "PERCENT") {
-      return Math.round((base * Number(rule.value)) / 100);
-    }
-    return Math.round(Number(rule.value));
+    return Math.round((Math.max(0, base) * Number(rule.value)) / 100);
   }
 
-  function computeServiceShares(ps: ServiceItem) {
+  function computeServiceShares(ps: BaseServiceItem) {
     const servicePrice = Number(ps.finalPrice) || 0;
+
     const purchaseCost = ps.usedConsumables.reduce(
       (sum, uc) => sum + Number(uc.quantity) * Number(uc.unitCost),
       0
@@ -541,22 +632,66 @@ export async function getCommissionTransactions(
         sum + Number(uc.quantity) * Number(uc.sellingPrice ?? uc.unitCost),
       0
     );
+    const productProfit = Math.max(0, sellCost - purchaseCost);
 
-    // محاسبه سهم تناسبی تخفیف و اضافه پرداخت در صورت وجود فاکتور
     let discountShare = 0;
     let extraChargeShare = 0;
-    if (ps.invoice && ps.invoice.subTotalAmount > 0) {
-      const ratio = Math.min(1, servicePrice / ps.invoice.subTotalAmount);
+    let posAmount = 0;
+    let cardToCardAmount = 0;
+    let cashAmount = 0;
+    let walletAmount = 0;
+    let creditAmount = 0;
+    let installmentsAmount = 0;
+    let creditCommissionAmount = 0;
+
+    if (ps.invoice) {
+      const denom =
+        ps.invoice.subTotalAmount > 0
+          ? ps.invoice.subTotalAmount
+          : Math.max(servicePrice, 1);
+      const ratio = Math.min(1, servicePrice / denom);
+
       discountShare = Math.round((ps.invoice.discountAmount || 0) * ratio);
       extraChargeShare = Math.round((ps.invoice.extraChargeAmount || 0) * ratio);
+
+      for (const p of ps.invoice.payments || []) {
+        const amt = Number(p.amount) || 0;
+        if (p.paymentMethod === "POS") posAmount += amt;
+        else if (p.paymentMethod === "CARD_TO_CARD") cardToCardAmount += amt;
+        else if (p.paymentMethod === "CASH") cashAmount += amt;
+        else if (p.paymentMethod === "WALLET") walletAmount += amt;
+        else if (p.paymentMethod === "CREDIT") {
+          creditAmount += amt;
+          const clientFee = Number(p.creditClientFee) || 0;
+          const clinicCost = Number(p.creditClinicCost) || 0;
+          creditCommissionAmount += clientFee > 0 ? clientFee : clinicCost;
+        }
+      }
+
+      if (creditCommissionAmount === 0 && (ps.invoice.creditFeeAmount || 0) > 0) {
+        creditCommissionAmount = Number(ps.invoice.creditFeeAmount) || 0;
+      }
+
+      installmentsAmount = (ps.invoice.installments || []).reduce(
+        (sum, inst) => sum + (Number(inst.amount) || 0),
+        0
+      );
     }
 
     const serviceId = ps.subService.service.id;
     const subServiceId = ps.subService.id;
 
     let therapistShare = 0;
-    const assistantBreakdown: Array<{ id: string; name: string; share: number }> = [];
+    let therapistRule: AppliedRuleInfo | null = null;
+
+    const assistantRules: Array<{
+      name: string;
+      rule: AppliedRuleInfo | null;
+      share: number;
+    }> = [];
+
     let referrerShare = 0;
+    let referrerRule: AppliedRuleInfo | null = null;
 
     if (ps.therapistId) {
       const rule = findBestRule(
@@ -567,13 +702,15 @@ export async function getCommissionTransactions(
         ps.performedAt
       );
       if (rule) {
+        therapistRule = toAppliedRuleInfo(rule);
         therapistShare = computeShareForRule(
-          ps,
-          rule,
+          servicePrice,
           purchaseCost,
           sellCost,
+          productProfit,
           discountShare,
-          extraChargeShare
+          extraChargeShare,
+          rule
         );
       }
     }
@@ -588,22 +725,23 @@ export async function getCommissionTransactions(
       );
       const share = rule
         ? computeShareForRule(
-            ps,
-            rule,
+            servicePrice,
             purchaseCost,
             sellCost,
+            productProfit,
             discountShare,
-            extraChargeShare
+            extraChargeShare,
+            rule
           )
         : 0;
-      assistantBreakdown.push({
-        id: assistant.id,
+      assistantRules.push({
         name: assistant.user?.fullName || assistant.jobTitle || "دستیار",
+        rule: rule ? toAppliedRuleInfo(rule) : null,
         share,
       });
     }
 
-    const assistantShare = assistantBreakdown.reduce((s, a) => s + a.share, 0);
+    const assistantShare = assistantRules.reduce((s, a) => s + a.share, 0);
 
     if (ps.referrerId) {
       const rule = findBestRule(
@@ -614,13 +752,15 @@ export async function getCommissionTransactions(
         ps.performedAt
       );
       if (rule) {
+        referrerRule = toAppliedRuleInfo(rule);
         referrerShare = computeShareForRule(
-          ps,
-          rule,
+          servicePrice,
           purchaseCost,
           sellCost,
+          productProfit,
           discountShare,
-          extraChargeShare
+          extraChargeShare,
+          rule
         );
       }
     }
@@ -633,59 +773,28 @@ export async function getCommissionTransactions(
       servicePrice,
       purchaseCost,
       sellCost,
+      productProfit,
       discountShare,
       extraChargeShare,
+      posAmount,
+      cardToCardAmount,
+      cashAmount,
+      walletAmount,
+      creditAmount,
+      installmentsAmount,
+      creditCommissionAmount,
       netServiceAmount,
       therapistShare,
+      therapistRule,
       assistantShare,
-      assistantBreakdown,
+      assistantRules,
       referrerShare,
+      referrerRule,
       totalStaffCommission,
       clinicShare,
     };
   }
 
-  const rows: CommissionTransactionRow[] = providedServices.map((ps) => {
-    const calc = computeServiceShares(ps);
-    const rawPhone = ps.client?.user?.phone || "";
-    const clientPhone = rawPhone.startsWith("NO_PHONE_") ? "—" : rawPhone;
-
-    let displayedCommission = calc.totalStaffCommission;
-    if (filters.role === "THERAPIST") displayedCommission = calc.therapistShare;
-    else if (filters.role === "ASSISTANT") displayedCommission = calc.assistantShare;
-    else if (filters.role === "REFERRER") displayedCommission = calc.referrerShare;
-
-    return {
-      id: ps.id,
-      clientId: ps.clientId,
-      performedAtIso: ps.performedAt.toISOString(),
-      clientName:
-        ps.client?.fullName || ps.client?.user?.fullName || "بدون نام",
-      clientPhone,
-      serviceTitle: ps.subService.service.title,
-      subServiceTitle: ps.subService.title,
-      therapistName:
-        ps.therapist?.user?.fullName || ps.therapistNameSnapshot || null,
-      therapistShare: calc.therapistShare,
-      assistantNames:
-        ps.assistants
-          .map((a) => a.user?.fullName || a.jobTitle || "دستیار")
-          .join("، ") || "",
-      assistantShare: calc.assistantShare,
-      referrerName: ps.referrer?.user?.fullName || null,
-      referrerShare: calc.referrerShare,
-      clinicShare: calc.clinicShare,
-      serviceAmount: calc.servicePrice,
-      purchaseCost: calc.purchaseCost,
-      sellCost: calc.sellCost,
-      discountShare: calc.discountShare,
-      extraChargeShare: calc.extraChargeShare,
-      netServiceAmount: calc.netServiceAmount,
-      commissionAmount: displayedCommission,
-    };
-  });
-
-  // جمع‌بندی آماری صفحه و پرسنل
   const summaryCards: CommissionSummaryTotals = {
     clinicTotal: 0,
     therapistTotal: 0,
@@ -718,7 +827,7 @@ export async function getCommissionTransactions(
     staffSummaryMap.set(clinicUserId, existing);
   }
 
-  for (const ps of providedServices) {
+  for (const ps of allMatchingServices) {
     const calc = computeServiceShares(ps);
     summaryCards.clinicTotal += calc.clinicShare;
     summaryCards.therapistTotal += calc.therapistShare;
@@ -735,8 +844,19 @@ export async function getCommissionTransactions(
         calc.therapistShare
       );
     }
-    for (const a of calc.assistantBreakdown) {
-      addStaffSummary(a.id, a.name, "ASSISTANT", a.share);
+    for (const a of ps.assistants) {
+      const matched = calc.assistantRules.find(
+        (x) => x.name === (a.user?.fullName || a.jobTitle || "دستیار")
+      );
+      const share = matched?.share ?? 0;
+      if (share > 0) {
+        addStaffSummary(
+          a.id,
+          a.user?.fullName || a.jobTitle || "دستیار",
+          "ASSISTANT",
+          share
+        );
+      }
     }
     if (ps.referrerId && calc.referrerShare > 0) {
       addStaffSummary(
@@ -747,6 +867,72 @@ export async function getCommissionTransactions(
       );
     }
   }
+
+  const rows: CommissionTransactionRow[] = providedServices.map(
+    (ps: DetailServiceItem) => {
+      const calc = computeServiceShares(ps);
+      const rawPhone = ps.client?.user?.phone || "";
+      const clientPhone = rawPhone.startsWith("NO_PHONE_") ? "—" : rawPhone;
+
+      const consumablesText =
+        ps.usedConsumables.length > 0
+          ? ps.usedConsumables
+              .map(
+                (uc) =>
+                  `${uc.clinicProduct?.name || "کالا"} (${uc.quantity} ${
+                    uc.clinicProduct?.unit || "عدد"
+                  })`
+              )
+              .join("، ")
+          : "—";
+
+      let displayedCommission = calc.totalStaffCommission;
+      if (filters.role === "THERAPIST") displayedCommission = calc.therapistShare;
+      else if (filters.role === "ASSISTANT") displayedCommission = calc.assistantShare;
+      else if (filters.role === "REFERRER") displayedCommission = calc.referrerShare;
+
+      return {
+        id: ps.id,
+        clientId: ps.clientId,
+        performedAtIso: ps.performedAt.toISOString(),
+        clientName:
+          ps.client?.fullName || ps.client?.user?.fullName || "بدون نام",
+        clientPhone,
+        serviceTitle: ps.subService.service.title,
+        subServiceTitle: ps.subService.title,
+        therapistName:
+          ps.therapist?.user?.fullName || ps.therapistNameSnapshot || null,
+        therapistShare: calc.therapistShare,
+        therapistRule: calc.therapistRule,
+        assistantNames:
+          ps.assistants
+            .map((a) => a.user?.fullName || a.jobTitle || "دستیار")
+            .join("، ") || "",
+        assistantShare: calc.assistantShare,
+        assistantRules: calc.assistantRules,
+        referrerName: ps.referrer?.user?.fullName || null,
+        referrerShare: calc.referrerShare,
+        referrerRule: calc.referrerRule,
+        clinicShare: calc.clinicShare,
+        serviceAmount: calc.servicePrice,
+        consumablesText,
+        purchaseCost: calc.purchaseCost,
+        sellCost: calc.sellCost,
+        productProfit: calc.productProfit,
+        discountShare: calc.discountShare,
+        extraChargeShare: calc.extraChargeShare,
+        posAmount: calc.posAmount,
+        cardToCardAmount: calc.cardToCardAmount,
+        cashAmount: calc.cashAmount,
+        walletAmount: calc.walletAmount,
+        creditAmount: calc.creditAmount,
+        installmentsAmount: calc.installmentsAmount,
+        creditCommissionAmount: calc.creditCommissionAmount,
+        netServiceAmount: calc.netServiceAmount,
+        commissionAmount: displayedCommission,
+      };
+    }
+  );
 
   const staffSummary = Array.from(staffSummaryMap.values()).sort(
     (a, b) => b.totalShare - a.totalShare

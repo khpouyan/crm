@@ -1,3 +1,4 @@
+// components/clinic-dashboard/percase-commission/transactions-client.tsx
 "use client";
 
 import { useState, useMemo, useEffect, useCallback } from "react";
@@ -16,6 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {
   Select,
@@ -45,6 +47,7 @@ import {
 } from "@/components/clinic-dashboard/accounting/accounting-shared";
 import {
   getCommissionTransactions,
+  type AppliedRuleInfo,
   type CommissionRole,
   type CommissionSummaryTotals,
   type CommissionTransactionRow,
@@ -80,6 +83,25 @@ const EMPTY_SUMMARY: CommissionSummaryTotals = {
   staffGrandTotal: 0,
   serviceGrandTotal: 0,
 };
+
+function formatRuleBadge(rule: AppliedRuleInfo | null): string | null {
+  if (!rule) return null;
+  const valText =
+    rule.calcType === "PERCENT"
+      ? `${rule.value.toLocaleString("fa-IR")}٪`
+      : `${formatToman(rule.value)} تومان پرکیس`;
+  const flags: string[] = [];
+  if (rule.deductPurchaseCost) flags.push("کسر خرید");
+  if (rule.removeProductCost) flags.push("کسر فروش");
+  if (rule.profitShare) flags.push("سود کالا");
+  if (rule.deductDiscount) flags.push("کسر تخفیف");
+  if (rule.addExtraCharge) flags.push("کسر اضافه‌پرداخت");
+  return flags.length > 0 ? `${valText} (${flags.join("، ")})` : valText;
+}
+
+function formatAmountOrDash(amount: number) {
+  return amount > 0 ? formatToman(amount) : "—";
+}
 
 export function TransactionsClient({
   initialFromIso,
@@ -232,14 +254,14 @@ export function TransactionsClient({
 
   return (
     <div className="space-y-5" dir="rtl">
-      {/* هدر */}
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-bold">
             کمیسیون و پرکیس — گزارش تراکنش‌ها
           </h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            محاسبه زنده بر اساس هزینه خدمات ارائه‌شده و قوانین فعال (بدون کش قدیمی)
+            محاسبه زنده بر اساس قیمت نهایی خدمات و قوانین ذخیره‌شده (بدون اثر
+            کارمزد سرویس‌های اعتباری)
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -256,7 +278,7 @@ export function TransactionsClient({
             variant="outline"
             size="sm"
             nativeButton={false}
-            render={<Link href="/clinic-dashboard/percase-commission/rules" />}
+            render={<Link href="/clinic-dashboard/percase-commission" />}
           >
             <Settings2 className="ml-1.5 size-4" />
             تنظیم قوانین
@@ -268,18 +290,21 @@ export function TransactionsClient({
             onClick={() => fetchTransactions()}
             disabled={loading}
           >
-            <RefreshCw className={`ml-1.5 size-4 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`ml-1.5 size-4 ${loading ? "animate-spin" : ""}`}
+            />
             بروزرسانی
           </Button>
         </div>
       </div>
 
-      {/* بنر اطلاع‌رسانی */}
       <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200">
-        محاسبات این صفحه مستقیماً از روی مبلغ کل خدمات ارائه‌شده و قوانین فعال انجام می‌شود و برای کاهش فشار به سرور، نتایج به صورت صفحه‌بندی‌شده بازیابی می‌شوند.
+        محاسبات این صفحه مستقیماً از روی مبلغ نهایی خدمات ارائه‌شده و قوانین
+        ثبت‌شده در دیتابیس انجام می‌شود؛ کارمزد سرویس‌های اعتباری (مانند اسنپ‌پی)
+        تأثیری در مبنای کمیسیون پرسنل ندارد و به‌صورت جداگانه در جدول گزارش نمایش
+        داده می‌شود.
       </div>
 
-      {/* پنل فیلترها */}
       <CollapsibleFilterPanel
         resetLabel="بازنشانی به امروز"
         onReset={resetFilters}
@@ -408,7 +433,6 @@ export function TransactionsClient({
         </form>
       </CollapsibleFilterPanel>
 
-      {/* ۴ کارت جمع سهم‌ها */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <AccountingStatCard
           title="جمع سهم کلینیک"
@@ -436,7 +460,6 @@ export function TransactionsClient({
         />
       </div>
 
-      {/* تب‌های خلاصه و جزئیات تراکنش‌ها */}
       <Tabs defaultValue="summary" dir="rtl" className="space-y-4">
         <TabsList className="flex w-full flex-wrap justify-start gap-1 [&_[data-slot=tabs-indicator]]:hidden">
           <TabsTrigger
@@ -455,7 +478,6 @@ export function TransactionsClient({
           </TabsTrigger>
         </TabsList>
 
-        {/* تب ۱: خلاصه سهم اشخاص */}
         <TabsContent value="summary" className="space-y-3">
           <div className="overflow-x-auto rounded-xl border bg-card shadow-2xs">
             <Table>
@@ -464,8 +486,12 @@ export function TransactionsClient({
                   <TableHead className="text-right">ردیف</TableHead>
                   <TableHead className="text-right">نام و نام خانوادگی</TableHead>
                   <TableHead className="text-right">سهم معرف (تومان)</TableHead>
-                  <TableHead className="text-right">سهم درمانگر (تومان)</TableHead>
-                  <TableHead className="text-right">سهم دستیار درمان (تومان)</TableHead>
+                  <TableHead className="text-right">
+                    سهم درمانگر (تومان)
+                  </TableHead>
+                  <TableHead className="text-right">
+                    سهم دستیار درمان (تومان)
+                  </TableHead>
                   <TableHead className="text-right">جمع کل (تومان)</TableHead>
                 </TableRow>
               </TableHeader>
@@ -483,15 +509,29 @@ export function TransactionsClient({
                   </TableRow>
                 ) : (
                   staffSummary.map((row, idx) => (
-                    <TableRow key={row.clinicUserId} className="whitespace-nowrap text-xs">
-                      <TableCell>{(idx + 1).toLocaleString("fa-IR")}</TableCell>
+                    <TableRow
+                      key={row.clinicUserId}
+                      className="whitespace-nowrap text-xs"
+                    >
+                      <TableCell className="tabular-nums">
+                        {(idx + 1).toLocaleString("fa-IR")}
+                      </TableCell>
                       <TableCell className="font-semibold text-primary">
                         {row.fullName}
                       </TableCell>
-                      <TableCell dir="ltr">{formatToman(row.referrerShare)}</TableCell>
-                      <TableCell dir="ltr">{formatToman(row.therapistShare)}</TableCell>
-                      <TableCell dir="ltr">{formatToman(row.assistantShare)}</TableCell>
-                      <TableCell dir="ltr" className="font-bold text-emerald-600">
+                      <TableCell dir="ltr" className="text-right tabular-nums">
+                        {formatToman(row.referrerShare)}
+                      </TableCell>
+                      <TableCell dir="ltr" className="text-right tabular-nums">
+                        {formatToman(row.therapistShare)}
+                      </TableCell>
+                      <TableCell dir="ltr" className="text-right tabular-nums">
+                        {formatToman(row.assistantShare)}
+                      </TableCell>
+                      <TableCell
+                        dir="ltr"
+                        className="text-right font-bold tabular-nums text-emerald-600"
+                      >
                         {formatToman(row.totalShare)}
                       </TableCell>
                     </TableRow>
@@ -502,108 +542,243 @@ export function TransactionsClient({
           </div>
         </TabsContent>
 
-        {/* تب ۲: جزئیات کامل تراکنش‌ها */}
         <TabsContent value="details" className="space-y-3">
           <div className="text-xs text-muted-foreground">
-            نمایش{" "}
-            <strong>{data.length.toLocaleString("fa-IR")}</strong> از{" "}
+            نمایش <strong>{data.length.toLocaleString("fa-IR")}</strong> از{" "}
             <strong>{totalCount.toLocaleString("fa-IR")}</strong> تراکنش
           </div>
 
           <div className="overflow-x-auto rounded-xl border bg-card shadow-2xs">
-            <Table>
+            <Table className="w-max min-w-full border-collapse">
               <TableHeader>
                 <TableRow className="whitespace-nowrap bg-muted/50 text-xs">
-                  <TableHead className="text-right">ردیف</TableHead>
-                  <TableHead className="text-right">تاریخ</TableHead>
-                  <TableHead className="text-right">ساعت</TableHead>
-                  <TableHead className="text-right">مراجعه‌کننده</TableHead>
-                  <TableHead className="text-right">خدمات</TableHead>
-                  <TableHead className="text-right">مبلغ خدمت</TableHead>
-                  <TableHead className="text-right">کالا (خرید / فروش)</TableHead>
-                  <TableHead className="text-right">خالص خدمت</TableHead>
-                  <TableHead className="text-right">معرف / سهم</TableHead>
-                  <TableHead className="text-right">درمانگر / سهم</TableHead>
-                  <TableHead className="text-right">دستیار / سهم</TableHead>
-                  <TableHead className="text-right">سهم کلینیک</TableHead>
+                  <TableHead className="px-3 text-right">ردیف</TableHead>
+                  <TableHead className="px-3 text-right">نام مراجع</TableHead>
+                  <TableHead className="px-3 text-right">
+                    تاریخ ثبت سرویس
+                  </TableHead>
+                  <TableHead className="px-3 text-right">شماره تماس</TableHead>
+                  <TableHead className="px-3 text-right">سرویس</TableHead>
+                  <TableHead className="px-3 text-right">مبلغ سرویس</TableHead>
+                  <TableHead className="px-3 text-right">مبلغ تخفیف</TableHead>
+                  <TableHead className="px-3 text-right">اضافه پرداخت</TableHead>
+                  <TableHead className="px-3 text-right">کارتخوان</TableHead>
+                  <TableHead className="px-3 text-right">کارت به کارت</TableHead>
+                  <TableHead className="px-3 text-right">نقد</TableHead>
+                  <TableHead className="px-3 text-right">کیف پول</TableHead>
+                  <TableHead className="px-3 text-right">
+                    سرویس اعتباری
+                  </TableHead>
+                  <TableHead className="px-3 text-right">اقساط</TableHead>
+                  <TableHead className="px-3 text-right">
+                    کمیسیون سرویس اعتباری
+                  </TableHead>
+                  <TableHead className="px-3 text-right">
+                    کالاهای مصرفی
+                  </TableHead>
+                  <TableHead className="px-3 text-right">
+                    هزینه خرید کالا
+                  </TableHead>
+                  <TableHead className="px-3 text-right">
+                    هزینه فروش کالا
+                  </TableHead>
+                  <TableHead className="px-3 text-right">سود کالا</TableHead>
+                  <TableHead className="px-3 text-right">کمیسیون شخص</TableHead>
+                  <TableHead className="px-3 text-right">
+                    کمیسیون کلینیک
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {data.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={12}
+                      colSpan={21}
                       className="py-10 text-center text-xs text-muted-foreground"
                     >
-                      {loading ? "در حال دریافت داده‌ها..." : "تراکنشی یافت نشد"}
+                      {loading
+                        ? "در حال دریافت داده‌ها..."
+                        : "تراکنشی یافت نشد"}
                     </TableCell>
                   </TableRow>
                 ) : (
-                  data.map((r, idx) => (
-                    <TableRow
-                      key={r.id}
-                      onClick={() =>
-                        router.push(`/clinic-dashboard/clients/${r.clientId}`)
-                      }
-                      className="cursor-pointer whitespace-nowrap text-xs hover:bg-primary/5"
-                    >
-                      <TableCell>
-                        {((page - 1) * pageSize + idx + 1).toLocaleString("fa-IR")}
-                      </TableCell>
-                      <TableCell>{formatJalaliShort(r.performedAtIso)}</TableCell>
-                      <TableCell>{formatTimeShort(r.performedAtIso)}</TableCell>
-                      <TableCell className="font-semibold text-primary">
-                        {r.clientName}
-                      </TableCell>
-                      <TableCell>
-                        {r.serviceTitle} — {r.subServiceTitle}
-                      </TableCell>
-                      <TableCell dir="ltr" className="font-medium">
-                        {formatToman(r.serviceAmount)}
-                      </TableCell>
-                      <TableCell dir="ltr" className="text-muted-foreground">
-                        {r.purchaseCost > 0 || r.sellCost > 0
-                          ? `${formatToman(r.purchaseCost)} / ${formatToman(r.sellCost)}`
-                          : "—"}
-                      </TableCell>
-                      <TableCell dir="ltr" className="font-semibold">
-                        {formatToman(r.netServiceAmount)}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-col">
-                          <span>{r.referrerName || "—"}</span>
-                          {r.referrerShare > 0 && (
-                            <span className="font-bold text-sky-600">
-                              {formatToman(r.referrerShare)} تومان
-                            </span>
+                  data.map((r, idx) => {
+                    const refBadge = formatRuleBadge(r.referrerRule);
+                    const thBadge = formatRuleBadge(r.therapistRule);
+                    return (
+                      <TableRow
+                        key={r.id}
+                        onClick={() =>
+                          router.push(`/clinic-dashboard/clients/${r.clientId}`)
+                        }
+                        className="cursor-pointer whitespace-nowrap text-xs hover:bg-primary/5"
+                      >
+                        <TableCell className="px-3 align-middle tabular-nums">
+                          {((page - 1) * pageSize + idx + 1).toLocaleString(
+                            "fa-IR"
                           )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-col">
-                          <span>{r.therapistName || "—"}</span>
-                          {r.therapistShare > 0 && (
-                            <span className="font-bold text-emerald-600">
-                              {formatToman(r.therapistShare)} تومان
-                            </span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-col">
-                          <span>{r.assistantNames || "—"}</span>
-                          {r.assistantShare > 0 && (
-                            <span className="font-bold text-rose-600">
-                              {formatToman(r.assistantShare)} تومان
-                            </span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell dir="ltr" className="font-bold text-amber-600">
-                        {formatToman(r.clinicShare)}
-                      </TableCell>
-                    </TableRow>
-                  ))
+                        </TableCell>
+                        <TableCell className="px-3 align-middle font-semibold text-primary">
+                          {r.clientName}
+                        </TableCell>
+                        <TableCell className="px-3 align-middle tabular-nums">
+                          {formatJalaliShort(r.performedAtIso)} —{" "}
+                          {formatTimeShort(r.performedAtIso)}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle font-mono tabular-nums"
+                        >
+                          {r.clientPhone}
+                        </TableCell>
+                        <TableCell className="px-3 align-middle">
+                          {r.serviceTitle} — {r.subServiceTitle}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle font-semibold tabular-nums"
+                        >
+                          {formatToman(r.serviceAmount)}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle tabular-nums text-rose-500"
+                        >
+                          {formatAmountOrDash(r.discountShare)}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle tabular-nums text-emerald-500"
+                        >
+                          {formatAmountOrDash(r.extraChargeShare)}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle tabular-nums"
+                        >
+                          {formatAmountOrDash(r.posAmount)}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle tabular-nums"
+                        >
+                          {formatAmountOrDash(r.cardToCardAmount)}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle tabular-nums"
+                        >
+                          {formatAmountOrDash(r.cashAmount)}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle tabular-nums"
+                        >
+                          {formatAmountOrDash(r.walletAmount)}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle tabular-nums text-sky-500"
+                        >
+                          {formatAmountOrDash(r.creditAmount)}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle tabular-nums"
+                        >
+                          {formatAmountOrDash(r.installmentsAmount)}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle tabular-nums text-amber-500"
+                        >
+                          {formatAmountOrDash(r.creditCommissionAmount)}
+                        </TableCell>
+                        <TableCell className="max-w-[220px] truncate px-3 align-middle text-muted-foreground">
+                          {r.consumablesText}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle tabular-nums"
+                        >
+                          {formatAmountOrDash(r.purchaseCost)}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle tabular-nums"
+                        >
+                          {formatAmountOrDash(r.sellCost)}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle tabular-nums text-emerald-500"
+                        >
+                          {formatAmountOrDash(r.productProfit)}
+                        </TableCell>
+                        <TableCell className="px-3 align-middle">
+                          <div className="flex flex-col gap-1">
+                            {r.therapistName && (
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-medium">
+                                  {r.therapistName}
+                                </span>
+                                {thBadge && (
+                                  <Badge
+                                    variant="outline"
+                                    className="px-1.5 py-0 text-[10px]"
+                                  >
+                                    {thBadge}
+                                  </Badge>
+                                )}
+                                <span className="font-bold tabular-nums text-emerald-500">
+                                  {formatToman(r.therapistShare)}
+                                </span>
+                              </div>
+                            )}
+                            {r.referrerName && r.referrerShare > 0 && (
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-medium">
+                                  {r.referrerName}
+                                </span>
+                                {refBadge && (
+                                  <Badge
+                                    variant="outline"
+                                    className="px-1.5 py-0 text-[10px]"
+                                  >
+                                    {refBadge}
+                                  </Badge>
+                                )}
+                                <span className="font-bold tabular-nums text-sky-500">
+                                  {formatToman(r.referrerShare)}
+                                </span>
+                              </div>
+                            )}
+                            {r.assistantShare > 0 && (
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-medium">
+                                  {r.assistantNames}
+                                </span>
+                                <span className="font-bold tabular-nums text-rose-500">
+                                  {formatToman(r.assistantShare)}
+                                </span>
+                              </div>
+                            )}
+                            {!r.therapistName &&
+                              r.referrerShare === 0 &&
+                              r.assistantShare === 0 && (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                          </div>
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle font-bold tabular-nums text-amber-500"
+                        >
+                          {formatToman(r.clinicShare)}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
