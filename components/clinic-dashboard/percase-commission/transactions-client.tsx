@@ -14,6 +14,7 @@ import {
   TrendingUp,
   UserPlus,
   Users,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -96,6 +97,8 @@ function formatRuleBadge(rule: AppliedRuleInfo | null): string | null {
   if (rule.profitShare) flags.push("سود کالا");
   if (rule.deductDiscount) flags.push("کسر تخفیف");
   if (rule.addExtraCharge) flags.push("کسر اضافه‌پرداخت");
+  if (rule.deductCreditFeeFromStaff) flags.push("کسر کارمزد اعتباری از پرسنل");
+  if (rule.deductCreditFeeFromClinic) flags.push("کسر کارمزد اعتباری از کلینیک");
   return flags.length > 0 ? `${valText} (${flags.join("، ")})` : valText;
 }
 
@@ -117,8 +120,10 @@ export function TransactionsClient({
   const [toDate, setToDate] = useState<Date | null>(() =>
     initialToIso ? new Date(initialToIso) : getTodayDate()
   );
-  const [serviceId, setServiceId] = useState<string>("ALL");
-  const [subServiceId, setSubServiceId] = useState<string>("ALL");
+  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
+  const [selectedSubServiceIds, setSelectedSubServiceIds] = useState<string[]>(
+    []
+  );
   const [personId, setPersonId] = useState<string>("ALL");
   const [role, setRole] = useState<"ALL" | CommissionRole>("ALL");
   const [page, setPage] = useState(1);
@@ -134,23 +139,45 @@ export function TransactionsClient({
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(false);
 
-  const selectedService = useMemo(
-    () => services.find((s) => s.id === serviceId),
-    [services, serviceId]
-  );
+  const availableSubServices = useMemo(() => {
+    const sourceServices =
+      selectedServiceIds.length > 0
+        ? services.filter((s) => selectedServiceIds.includes(s.id))
+        : services;
 
-  const filteredSubServices = useMemo(
-    () => selectedService?.subServices ?? [],
-    [selectedService]
-  );
+    return sourceServices.flatMap((s) =>
+      s.subServices.map((ss) => ({
+        id: ss.id,
+        title: ss.title,
+        serviceId: s.id,
+        serviceTitle: s.title,
+      }))
+    );
+  }, [services, selectedServiceIds]);
+
+  const serviceTitleMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of services) map.set(s.id, s.title);
+    return map;
+  }, [services]);
+
+  const subServiceInfoMap = useMemo(() => {
+    const map = new Map<string, { title: string; serviceTitle: string }>();
+    for (const s of services) {
+      for (const ss of s.subServices) {
+        map.set(ss.id, { title: ss.title, serviceTitle: s.title });
+      }
+    }
+    return map;
+  }, [services]);
 
   const fetchTransactions = useCallback(
     async (opts?: {
       nextPage?: number;
       nextFrom?: Date | null;
       nextTo?: Date | null;
-      nextServiceId?: string;
-      nextSubServiceId?: string;
+      nextServiceIds?: string[];
+      nextSubServiceIds?: string[];
       nextPersonId?: string;
       nextRole?: "ALL" | CommissionRole;
     }) => {
@@ -160,19 +187,18 @@ export function TransactionsClient({
         const targetFrom =
           opts?.nextFrom !== undefined ? opts.nextFrom : fromDate;
         const targetTo = opts?.nextTo !== undefined ? opts.nextTo : toDate;
-        const targetServiceId = opts?.nextServiceId ?? serviceId;
-        const targetSubServiceId = opts?.nextSubServiceId ?? subServiceId;
+        const targetServiceIds = opts?.nextServiceIds ?? selectedServiceIds;
+        const targetSubServiceIds =
+          opts?.nextSubServiceIds ?? selectedSubServiceIds;
         const targetPersonId = opts?.nextPersonId ?? personId;
         const targetRole = opts?.nextRole ?? role;
 
         const res = await getCommissionTransactions({
           fromDate: targetFrom?.toISOString() || null,
           toDate: targetTo?.toISOString() || null,
-          serviceId: targetServiceId !== "ALL" ? targetServiceId : null,
-          subServiceId:
-            targetServiceId !== "ALL" && targetSubServiceId !== "ALL"
-              ? targetSubServiceId
-              : null,
+          serviceIds: targetServiceIds.length > 0 ? targetServiceIds : null,
+          subServiceIds:
+            targetSubServiceIds.length > 0 ? targetSubServiceIds : null,
           personId: targetPersonId !== "ALL" ? targetPersonId : null,
           role: targetRole !== "ALL" ? targetRole : null,
           page: targetPage,
@@ -194,13 +220,42 @@ export function TransactionsClient({
         setLoading(false);
       }
     },
-    [fromDate, toDate, serviceId, subServiceId, personId, role, page]
+    [
+      fromDate,
+      toDate,
+      selectedServiceIds,
+      selectedSubServiceIds,
+      personId,
+      role,
+      page,
+    ]
   );
 
   useEffect(() => {
     fetchTransactions();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function handleAddService(val: string | null) {
+    if (!val || val === "PLACEHOLDER") return;
+    setSelectedServiceIds((prev) => (prev.includes(val) ? prev : [...prev, val]));
+  }
+
+  function handleRemoveService(id: string) {
+    const nextServices = selectedServiceIds.filter((s) => s !== id);
+    setSelectedServiceIds(nextServices);
+  }
+
+  function handleAddSubService(val: string | null) {
+    if (!val || val === "PLACEHOLDER") return;
+    setSelectedSubServiceIds((prev) =>
+      prev.includes(val) ? prev : [...prev, val]
+    );
+  }
+
+  function handleRemoveSubService(id: string) {
+    setSelectedSubServiceIds((prev) => prev.filter((ss) => ss !== id));
+  }
 
   function handleSearch(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -212,8 +267,8 @@ export function TransactionsClient({
     const today = getTodayDate();
     setFromDate(today);
     setToDate(today);
-    setServiceId("ALL");
-    setSubServiceId("ALL");
+    setSelectedServiceIds([]);
+    setSelectedSubServiceIds([]);
     setPersonId("ALL");
     setRole("ALL");
     setPage(1);
@@ -221,8 +276,8 @@ export function TransactionsClient({
       nextPage: 1,
       nextFrom: today,
       nextTo: today,
-      nextServiceId: "ALL",
-      nextSubServiceId: "ALL",
+      nextServiceIds: [],
+      nextSubServiceIds: [],
       nextPersonId: "ALL",
       nextRole: "ALL",
     });
@@ -230,7 +285,7 @@ export function TransactionsClient({
 
   const serviceItems = useMemo(
     () => [
-      { value: "ALL", label: "همه خدمات" },
+      { value: "PLACEHOLDER", label: "افزودن خدمت..." },
       ...services.map((s) => ({ value: s.id, label: s.title })),
     ],
     [services]
@@ -238,10 +293,13 @@ export function TransactionsClient({
 
   const subServiceItems = useMemo(
     () => [
-      { value: "ALL", label: "همه زیرخدمات" },
-      ...filteredSubServices.map((ss) => ({ value: ss.id, label: ss.title })),
+      { value: "PLACEHOLDER", label: "افزودن زیرخدمت..." },
+      ...availableSubServices.map((ss) => ({
+        value: ss.id,
+        label: `${ss.serviceTitle} — ${ss.title}`,
+      })),
     ],
-    [filteredSubServices]
+    [availableSubServices]
   );
 
   const staffItems = useMemo(
@@ -252,6 +310,9 @@ export function TransactionsClient({
     [staffOptions]
   );
 
+  const hasSelectedServiceFilters =
+    selectedServiceIds.length > 0 || selectedSubServiceIds.length > 0;
+
   return (
     <div className="space-y-5" dir="rtl">
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
@@ -260,8 +321,8 @@ export function TransactionsClient({
             کمیسیون و پرکیس — گزارش تراکنش‌ها
           </h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            محاسبه زنده بر اساس قیمت نهایی خدمات و قوانین ذخیره‌شده (بدون اثر
-            کارمزد سرویس‌های اعتباری)
+            محاسبه زنده بر اساس قیمت نهایی خدمات و قوانین ذخیره‌شده با تفکیک
+            کارمزد اعتباری کل، سهم مراجع و سهم تقبل‌شده
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -300,9 +361,9 @@ export function TransactionsClient({
 
       <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200">
         محاسبات این صفحه مستقیماً از روی مبلغ نهایی خدمات ارائه‌شده و قوانین
-        ثبت‌شده در دیتابیس انجام می‌شود؛ کارمزد سرویس‌های اعتباری (مانند اسنپ‌پی)
-        تأثیری در مبنای کمیسیون پرسنل ندارد و به‌صورت جداگانه در جدول گزارش نمایش
-        داده می‌شود.
+        ثبت‌شده در دیتابیس انجام می‌شود؛ از کل کارمزد سرویس اعتباری، تنها سهم
+        تقبل‌شده (مابه‌التفاوت کل کارمزد و سهم مراجع) در صورت فعال بودن سوییچ از
+        سهم پرسنل یا کلینیک کسر می‌گردد.
       </div>
 
       <CollapsibleFilterPanel
@@ -329,22 +390,23 @@ export function TransactionsClient({
                 />
               </Field>
               <Field>
-                <FieldLabel className="text-xs">خدمات</FieldLabel>
+                <FieldLabel className="text-xs">خدمات (چندتایی)</FieldLabel>
                 <Select
-                  value={serviceId}
+                  value="PLACEHOLDER"
                   items={serviceItems}
-                  onValueChange={(v) => {
-                    setServiceId(v || "ALL");
-                    setSubServiceId("ALL");
-                  }}
+                  onValueChange={handleAddService}
                 >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ALL">همه خدمات</SelectItem>
+                    <SelectItem value="PLACEHOLDER">افزودن خدمت...</SelectItem>
                     {services.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>
+                      <SelectItem
+                        key={s.id}
+                        value={s.id}
+                        disabled={selectedServiceIds.includes(s.id)}
+                      >
                         {s.title}
                       </SelectItem>
                     ))}
@@ -352,21 +414,26 @@ export function TransactionsClient({
                 </Select>
               </Field>
               <Field>
-                <FieldLabel className="text-xs">زیرخدمات</FieldLabel>
+                <FieldLabel className="text-xs">زیرخدمات (چندتایی)</FieldLabel>
                 <Select
-                  value={subServiceId}
-                  disabled={serviceId === "ALL"}
+                  value="PLACEHOLDER"
                   items={subServiceItems}
-                  onValueChange={(v) => setSubServiceId(v || "ALL")}
+                  onValueChange={handleAddSubService}
                 >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ALL">همه زیرخدمات</SelectItem>
-                    {filteredSubServices.map((ss) => (
-                      <SelectItem key={ss.id} value={ss.id}>
-                        {ss.title}
+                    <SelectItem value="PLACEHOLDER">
+                      افزودن زیرخدمت...
+                    </SelectItem>
+                    {availableSubServices.map((ss) => (
+                      <SelectItem
+                        key={ss.id}
+                        value={ss.id}
+                        disabled={selectedSubServiceIds.includes(ss.id)}
+                      >
+                        {ss.serviceTitle} — {ss.title}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -419,6 +486,54 @@ export function TransactionsClient({
               </Field>
             </div>
           </FieldGroup>
+
+          {hasSelectedServiceFilters && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed bg-muted/20 p-2.5">
+              <span className="text-xs font-medium text-muted-foreground">
+                فیلترهای انتخاب‌شده:
+              </span>
+              {selectedServiceIds.map((id) => (
+                <Badge
+                  key={`srv-${id}`}
+                  variant="secondary"
+                  className="gap-1.5 py-1 pr-2.5 pl-1.5 text-xs"
+                >
+                  <span>خدمت: {serviceTitleMap.get(id) || id}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveService(id)}
+                    className="rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
+                    aria-label="حذف خدمت"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </Badge>
+              ))}
+              {selectedSubServiceIds.map((id) => {
+                const info = subServiceInfoMap.get(id);
+                return (
+                  <Badge
+                    key={`sub-${id}`}
+                    variant="outline"
+                    className="gap-1.5 border-primary/40 bg-primary/10 py-1 pr-2.5 pl-1.5 text-xs text-primary"
+                  >
+                    <span>
+                      زیرخدمت:{" "}
+                      {info ? `${info.serviceTitle} — ${info.title}` : id}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveSubService(id)}
+                      className="rounded-full p-0.5 text-primary/80 transition-colors hover:bg-destructive/15 hover:text-destructive"
+                      aria-label="حذف زیرخدمت"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </Badge>
+                );
+              })}
+            </div>
+          )}
 
           <div className="flex flex-col gap-2 sm:flex-row">
             <Button
@@ -571,7 +686,13 @@ export function TransactionsClient({
                   </TableHead>
                   <TableHead className="px-3 text-right">اقساط</TableHead>
                   <TableHead className="px-3 text-right">
-                    کمیسیون سرویس اعتباری
+                    کل کارمزد اعتباری
+                  </TableHead>
+                  <TableHead className="px-3 text-right">
+                    کارمزد اعتباری (سهم مراجع)
+                  </TableHead>
+                  <TableHead className="px-3 text-right">
+                    کارمزد اعتباری (سهم کلینیک/پرسنل)
                   </TableHead>
                   <TableHead className="px-3 text-right">
                     کالاهای مصرفی
@@ -593,7 +714,7 @@ export function TransactionsClient({
                 {data.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={21}
+                      colSpan={23}
                       className="py-10 text-center text-xs text-muted-foreground"
                     >
                       {loading
@@ -690,9 +811,21 @@ export function TransactionsClient({
                         </TableCell>
                         <TableCell
                           dir="ltr"
+                          className="px-3 text-right align-middle font-semibold tabular-nums text-yellow-500"
+                        >
+                          {formatAmountOrDash(r.creditTotalFeeAmount)}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
                           className="px-3 text-right align-middle tabular-nums text-amber-500"
                         >
-                          {formatAmountOrDash(r.creditCommissionAmount)}
+                          {formatAmountOrDash(r.creditClientFeeAmount)}
+                        </TableCell>
+                        <TableCell
+                          dir="ltr"
+                          className="px-3 text-right align-middle tabular-nums text-orange-500"
+                        >
+                          {formatAmountOrDash(r.creditAssumedFeeAmount)}
                         </TableCell>
                         <TableCell className="max-w-[220px] truncate px-3 align-middle text-muted-foreground">
                           {r.consumablesText}

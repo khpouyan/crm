@@ -99,6 +99,8 @@ interface RuleRow {
   profitShare: boolean;
   deductDiscount: boolean;
   addExtraCharge: boolean;
+  deductCreditFeeFromStaff: boolean;
+  deductCreditFeeFromClinic: boolean;
   effectiveFrom: string | null;
   effectiveTo: string | null;
   isActive: boolean;
@@ -140,6 +142,10 @@ export function RulesClient({
   const [defaultDeductPurchase, setDefaultDeductPurchase] = useState(true);
   const [defaultRemoveProduct, setDefaultRemoveProduct] = useState(false);
   const [defaultProfitShare, setDefaultProfitShare] = useState(false);
+  const [defaultDeductCreditFromStaff, setDefaultDeductCreditFromStaff] =
+    useState(false);
+  const [defaultDeductCreditFromClinic, setDefaultDeductCreditFromClinic] =
+    useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPersonFilter, setSelectedPersonFilter] = useState<string>("ALL");
@@ -159,6 +165,10 @@ export function RulesClient({
   const [profitShare, setProfitShare] = useState(false);
   const [deductDiscount, setDeductDiscount] = useState(false);
   const [addExtraCharge, setAddExtraCharge] = useState(false);
+  const [deductCreditFeeFromStaff, setDeductCreditFeeFromStaff] =
+    useState(false);
+  const [deductCreditFeeFromClinic, setDeductCreditFeeFromClinic] =
+    useState(false);
   const [effectiveFrom, setEffectiveFrom] = useState<Date | null>(null);
   const [effectiveTo, setEffectiveTo] = useState<Date | null>(null);
   const [isActive, setIsActive] = useState(true);
@@ -246,6 +256,8 @@ export function RulesClient({
     setProfitShare(defaultProfitShare);
     setDeductDiscount(defaultDeductDiscount);
     setAddExtraCharge(defaultAddExtra);
+    setDeductCreditFeeFromStaff(defaultDeductCreditFromStaff);
+    setDeductCreditFeeFromClinic(defaultDeductCreditFromClinic);
     setEffectiveFrom(null);
     setEffectiveTo(null);
     setIsActive(true);
@@ -270,6 +282,8 @@ export function RulesClient({
     setProfitShare(rule.profitShare || rule.baseType === "PROFIT");
     setDeductDiscount(rule.deductDiscount);
     setAddExtraCharge(rule.addExtraCharge);
+    setDeductCreditFeeFromStaff(rule.deductCreditFeeFromStaff);
+    setDeductCreditFeeFromClinic(rule.deductCreditFeeFromClinic);
     setEffectiveFrom(rule.effectiveFrom ? new Date(rule.effectiveFrom) : null);
     setEffectiveTo(rule.effectiveTo ? new Date(rule.effectiveTo) : null);
     setIsActive(rule.isActive);
@@ -346,6 +360,8 @@ export function RulesClient({
         profitShare,
         deductDiscount,
         addExtraCharge,
+        deductCreditFeeFromStaff,
+        deductCreditFeeFromClinic,
         effectiveFrom: effectiveFrom?.toISOString() || null,
         effectiveTo: effectiveTo?.toISOString() || null,
         isActive,
@@ -496,6 +512,28 @@ export function RulesClient({
               />
               <span className="text-amber-700 dark:text-amber-300">
                 مشارکت در سود فروش کالا
+              </span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-orange-500/30 bg-orange-500/5 px-2.5 py-1.5">
+              <Checkbox
+                checked={defaultDeductCreditFromStaff}
+                onCheckedChange={(v) =>
+                  setDefaultDeductCreditFromStaff(Boolean(v))
+                }
+              />
+              <span className="text-orange-700 dark:text-orange-300">
+                کسر کارمزد اعتباری از سهم پرسنل
+              </span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/5 px-2.5 py-1.5">
+              <Checkbox
+                checked={defaultDeductCreditFromClinic}
+                onCheckedChange={(v) =>
+                  setDefaultDeductCreditFromClinic(Boolean(v))
+                }
+              />
+              <span className="text-indigo-700 dark:text-indigo-300">
+                کسر کارمزد اعتباری از سهم کلینیک
               </span>
             </label>
           </div>
@@ -721,7 +759,9 @@ export function RulesClient({
                     r.removeProductCost ||
                     r.profitShare ||
                     r.deductDiscount ||
-                    r.addExtraCharge;
+                    r.addExtraCharge ||
+                    r.deductCreditFeeFromStaff ||
+                    r.deductCreditFeeFromClinic;
                   return (
                     <TableRow
                       key={r.id}
@@ -771,6 +811,16 @@ export function RulesClient({
                           {r.addExtraCharge && (
                             <Badge variant="secondary" className="text-[10px]">
                               کسر اضافه پرداخت
+                            </Badge>
+                          )}
+                          {r.deductCreditFeeFromStaff && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              کسر کارمزد اعتباری از پرسنل
+                            </Badge>
+                          )}
+                          {r.deductCreditFeeFromClinic && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              کسر کارمزد اعتباری از کلینیک
                             </Badge>
                           )}
                         </div>
@@ -1077,11 +1127,25 @@ export function RulesClient({
                       onCheckedChange={setDeductDiscount}
                     />
                   </label>
-                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2 sm:col-span-2">
+                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2">
                     <span>کسر اضافه پرداخت</span>
                     <Switch
                       checked={addExtraCharge}
                       onCheckedChange={setAddExtraCharge}
+                    />
+                  </label>
+                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2">
+                    <span>کسر کارمزد اعتباری از سهم پرسنل</span>
+                    <Switch
+                      checked={deductCreditFeeFromStaff}
+                      onCheckedChange={setDeductCreditFeeFromStaff}
+                    />
+                  </label>
+                  <label className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2 sm:col-span-2">
+                    <span>کسر کارمزد اعتباری از سهم کلینیک</span>
+                    <Switch
+                      checked={deductCreditFeeFromClinic}
+                      onCheckedChange={setDeductCreditFeeFromClinic}
                     />
                   </label>
                 </div>

@@ -1006,28 +1006,30 @@ model AccountingLedgerEntry {
 }
 
 // ==========================================
-// 11.1. قوانین کمیسیون و پرکیس (جدول جدید)
+// 11.1. قوانین کمیسیون و پرکیس
 // ==========================================
 model CommissionRule {
-  id                 String    @id @default(uuid())
-  clinicId           String
-  clinicUserId       String
-  role               String // THERAPIST | ASSISTANT | REFERRER
-  serviceId          String?
-  subServiceId       String?
-  calcType           String // PERCENT | FIXED_AMOUNT
-  value              Float // درصد (۰–۱۰۰) یا مبلغ ثابت (تومان)
-  baseType           String // GROSS | AFTER_PURCHASE | AFTER_SELL | PROFIT
-  deductPurchaseCost Boolean   @default(false) // کسر قیمت خرید کالا
-  removeProductCost  Boolean   @default(false) // حذف قیمت کالا از مبنا
-  profitShare        Boolean   @default(false) // مشارکت در سود فروش کالا
-  deductDiscount     Boolean   @default(false) // کسر تخفیف
-  addExtraCharge     Boolean   @default(false) // اضافه پرداخت
-  effectiveFrom      DateTime? // شروع بازه زمانی
-  effectiveTo        DateTime? // پایان بازه زمانی
-  isActive           Boolean   @default(true)
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  id                        String    @id @default(uuid())
+  clinicId                  String
+  clinicUserId              String
+  role                      String // THERAPIST | ASSISTANT | REFERRER
+  serviceId                 String?
+  subServiceId              String?
+  calcType                  String // PERCENT | FIXED_AMOUNT
+  value                     Float // درصد (۰–۱۰۰) یا مبلغ ثابت (تومان)
+  baseType                  String // GROSS | AFTER_PURCHASE | AFTER_SELL | PROFIT
+  deductPurchaseCost        Boolean   @default(false) // کسر قیمت خرید کالا
+  removeProductCost         Boolean   @default(false) // کسر قیمت فروش کالا
+  profitShare               Boolean   @default(false) // مشارکت در سود فروش کالا
+  deductDiscount            Boolean   @default(false) // کسر تخفیف
+  addExtraCharge            Boolean   @default(false) // کسر اضافه پرداخت
+  deductCreditFeeFromStaff  Boolean   @default(false) // کسر سهم کلینیک از کارمزد اعتباری از مبنای پرسنل
+  deductCreditFeeFromClinic Boolean   @default(false) // کسر سهم کلینیک از کارمزد اعتباری از سهم کلینیک
+  effectiveFrom             DateTime? // شروع بازه زمانی
+  effectiveTo               DateTime? // پایان بازه زمانی
+  isActive                  Boolean   @default(true)
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
 
   clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
   clinicUser ClinicUser  @relation(fields: [clinicUserId], references: [id], onDelete: Cascade)

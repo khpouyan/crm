@@ -47,6 +47,8 @@ export interface CommissionRuleInput {
   profitShare?: boolean;
   deductDiscount?: boolean;
   addExtraCharge?: boolean;
+  deductCreditFeeFromStaff?: boolean;
+  deductCreditFeeFromClinic?: boolean;
   effectiveFrom?: string | null;
   effectiveTo?: string | null;
   isActive?: boolean;
@@ -63,6 +65,8 @@ export interface AppliedRuleInfo {
   profitShare: boolean;
   deductDiscount: boolean;
   addExtraCharge: boolean;
+  deductCreditFeeFromStaff: boolean;
+  deductCreditFeeFromClinic: boolean;
 }
 
 export async function upsertCommissionRuleAction(input: CommissionRuleInput) {
@@ -168,6 +172,8 @@ export async function upsertCommissionRuleAction(input: CommissionRuleInput) {
       profitShare: Boolean(input.profitShare),
       deductDiscount: Boolean(input.deductDiscount),
       addExtraCharge: Boolean(input.addExtraCharge),
+      deductCreditFeeFromStaff: Boolean(input.deductCreditFeeFromStaff),
+      deductCreditFeeFromClinic: Boolean(input.deductCreditFeeFromClinic),
       effectiveFrom,
       effectiveTo,
       isActive: input.isActive ?? true,
@@ -245,6 +251,8 @@ export async function getCommissionRules(params?: {
       profitShare: true,
       deductDiscount: true,
       addExtraCharge: true,
+      deductCreditFeeFromStaff: true,
+      deductCreditFeeFromClinic: true,
       effectiveFrom: true,
       effectiveTo: true,
       isActive: true,
@@ -266,8 +274,8 @@ export async function getCommissionRules(params?: {
 export interface CommissionTransactionFilters {
   fromDate?: string | null;
   toDate?: string | null;
-  serviceId?: string | null;
-  subServiceId?: string | null;
+  serviceIds?: string[] | null;
+  subServiceIds?: string[] | null;
   personId?: string | null;
   role?: CommissionRole | null;
   page?: number;
@@ -309,7 +317,9 @@ export interface CommissionTransactionRow {
   walletAmount: number;
   creditAmount: number;
   installmentsAmount: number;
-  creditCommissionAmount: number;
+  creditTotalFeeAmount: number;
+  creditClientFeeAmount: number;
+  creditAssumedFeeAmount: number;
   netServiceAmount: number;
   commissionAmount: number;
 }
@@ -352,47 +362,64 @@ export async function getCommissionTransactions(
   const toDate = filters.toDate ? new Date(filters.toDate) : undefined;
   if (toDate) toDate.setHours(23, 59, 59, 999);
 
-  const where: Record<string, unknown> = {
-    client: { clinicId: ctx.clinicId },
-  };
+  const andConditions: Record<string, unknown>[] = [
+    { client: { clinicId: ctx.clinicId } },
+  ];
 
   if (fromDate || toDate) {
     const range: Record<string, Date> = {};
     if (fromDate) range.gte = fromDate;
     if (toDate) range.lte = toDate;
-    where.performedAt = range;
+    andConditions.push({ performedAt: range });
   }
 
-  if (filters.serviceId && filters.serviceId !== "ALL") {
-    where.subService = { serviceId: filters.serviceId };
-  }
-  if (filters.subServiceId && filters.subServiceId !== "ALL") {
-    where.subServiceId = filters.subServiceId;
+  const cleanServiceIds = (filters.serviceIds || []).filter(
+    (id) => id && id !== "ALL"
+  );
+  const cleanSubServiceIds = (filters.subServiceIds || []).filter(
+    (id) => id && id !== "ALL"
+  );
+
+  if (cleanServiceIds.length > 0 && cleanSubServiceIds.length > 0) {
+    andConditions.push({
+      OR: [
+        { subServiceId: { in: cleanSubServiceIds } },
+        { subService: { serviceId: { in: cleanServiceIds } } },
+      ],
+    });
+  } else if (cleanSubServiceIds.length > 0) {
+    andConditions.push({ subServiceId: { in: cleanSubServiceIds } });
+  } else if (cleanServiceIds.length > 0) {
+    andConditions.push({ subService: { serviceId: { in: cleanServiceIds } } });
   }
 
   if (filters.personId && filters.personId !== "ALL") {
     if (filters.role === "THERAPIST") {
-      where.therapistId = filters.personId;
+      andConditions.push({ therapistId: filters.personId });
     } else if (filters.role === "REFERRER") {
-      where.referrerId = filters.personId;
+      andConditions.push({ referrerId: filters.personId });
     } else if (filters.role === "ASSISTANT") {
-      where.assistants = { some: { id: filters.personId } };
+      andConditions.push({ assistants: { some: { id: filters.personId } } });
     } else {
-      where.OR = [
-        { therapistId: filters.personId },
-        { referrerId: filters.personId },
-        { assistants: { some: { id: filters.personId } } },
-      ];
+      andConditions.push({
+        OR: [
+          { therapistId: filters.personId },
+          { referrerId: filters.personId },
+          { assistants: { some: { id: filters.personId } } },
+        ],
+      });
     }
   } else if (filters.role) {
     if (filters.role === "THERAPIST") {
-      where.therapistId = { not: null };
+      andConditions.push({ therapistId: { not: null } });
     } else if (filters.role === "REFERRER") {
-      where.referrerId = { not: null };
+      andConditions.push({ referrerId: { not: null } });
     } else if (filters.role === "ASSISTANT") {
-      where.assistants = { some: {} };
+      andConditions.push({ assistants: { some: {} } });
     }
   }
+
+  const where = { AND: andConditions };
 
   const baseServiceSelect = {
     id: true,
@@ -505,6 +532,8 @@ export async function getCommissionTransactions(
         profitShare: true,
         deductDiscount: true,
         addExtraCharge: true,
+        deductCreditFeeFromStaff: true,
+        deductCreditFeeFromClinic: true,
         effectiveFrom: true,
         effectiveTo: true,
       },
@@ -567,6 +596,8 @@ export async function getCommissionTransactions(
       profitShare: rule.profitShare,
       deductDiscount: rule.deductDiscount,
       addExtraCharge: rule.addExtraCharge,
+      deductCreditFeeFromStaff: rule.deductCreditFeeFromStaff,
+      deductCreditFeeFromClinic: rule.deductCreditFeeFromClinic,
     };
   }
 
@@ -577,13 +608,13 @@ export async function getCommissionTransactions(
     productProfit: number,
     discountShare: number,
     extraChargeShare: number,
+    creditAssumedFeeShare: number,
     rule: RuleItem
   ): number {
     if (rule.calcType === "FIXED_AMOUNT") {
       return Math.max(0, Math.round(Number(rule.value) || 0));
     }
 
-    // کارمزد سرویس اعتباری (اسنپ‌پی/دیجی‌پی) در finalPrice نیست و نباید در مبنای محاسبه کمیسیون اثر بگذارد
     let base = servicePrice;
 
     switch (rule.baseType) {
@@ -612,6 +643,10 @@ export async function getCommissionTransactions(
     }
     if (rule.addExtraCharge) {
       base = Math.max(0, base - extraChargeShare);
+    }
+    if (rule.deductCreditFeeFromStaff) {
+      // فقط مابه‌التفاوت تقبل‌شده (مثلاً ۲٪ = ۷٪ کل منهای ۵٪ سهم مراجع) از مبنای پرسنل کسر می‌شود
+      base = Math.max(0, base - creditAssumedFeeShare);
     }
     if (rule.profitShare && rule.baseType !== "PROFIT") {
       base = base + productProfit;
@@ -642,7 +677,10 @@ export async function getCommissionTransactions(
     let walletAmount = 0;
     let creditAmount = 0;
     let installmentsAmount = 0;
-    let creditCommissionAmount = 0;
+    let creditTotalFeeAmount = 0;
+    let creditClientFeeAmount = 0;
+    let creditAssumedFeeAmount = 0;
+    let creditAssumedFeeShare = 0;
 
     if (ps.invoice) {
       const denom =
@@ -663,14 +701,26 @@ export async function getCommissionTransactions(
         else if (p.paymentMethod === "CREDIT") {
           creditAmount += amt;
           const clientFee = Number(p.creditClientFee) || 0;
-          const clinicCost = Number(p.creditClinicCost) || 0;
-          creditCommissionAmount += clientFee > 0 ? clientFee : clinicCost;
+          const totalFee = Math.max(Number(p.creditClinicCost) || 0, clientFee);
+          creditClientFeeAmount += clientFee;
+          creditTotalFeeAmount += totalFee;
         }
       }
 
-      if (creditCommissionAmount === 0 && (ps.invoice.creditFeeAmount || 0) > 0) {
-        creditCommissionAmount = Number(ps.invoice.creditFeeAmount) || 0;
+      if (
+        creditTotalFeeAmount === 0 &&
+        (ps.invoice.creditFeeAmount || 0) > 0
+      ) {
+        creditClientFeeAmount = Number(ps.invoice.creditFeeAmount) || 0;
+        creditTotalFeeAmount = creditClientFeeAmount;
       }
+
+      // مابه‌التفاوت تقبل‌شده توسط کلینیک (کل کارمزد منهای سهم مراجع)
+      creditAssumedFeeAmount = Math.max(
+        0,
+        creditTotalFeeAmount - creditClientFeeAmount
+      );
+      creditAssumedFeeShare = Math.round(creditAssumedFeeAmount * ratio);
 
       installmentsAmount = (ps.invoice.installments || []).reduce(
         (sum, inst) => sum + (Number(inst.amount) || 0),
@@ -692,6 +742,7 @@ export async function getCommissionTransactions(
 
     let referrerShare = 0;
     let referrerRule: AppliedRuleInfo | null = null;
+    let shouldDeductCreditFeeFromClinic = false;
 
     if (ps.therapistId) {
       const rule = findBestRule(
@@ -703,6 +754,9 @@ export async function getCommissionTransactions(
       );
       if (rule) {
         therapistRule = toAppliedRuleInfo(rule);
+        if (rule.deductCreditFeeFromClinic) {
+          shouldDeductCreditFeeFromClinic = true;
+        }
         therapistShare = computeShareForRule(
           servicePrice,
           purchaseCost,
@@ -710,6 +764,7 @@ export async function getCommissionTransactions(
           productProfit,
           discountShare,
           extraChargeShare,
+          creditAssumedFeeShare,
           rule
         );
       }
@@ -723,6 +778,9 @@ export async function getCommissionTransactions(
         subServiceId,
         ps.performedAt
       );
+      if (rule?.deductCreditFeeFromClinic) {
+        shouldDeductCreditFeeFromClinic = true;
+      }
       const share = rule
         ? computeShareForRule(
             servicePrice,
@@ -731,6 +789,7 @@ export async function getCommissionTransactions(
             productProfit,
             discountShare,
             extraChargeShare,
+            creditAssumedFeeShare,
             rule
           )
         : 0;
@@ -753,6 +812,9 @@ export async function getCommissionTransactions(
       );
       if (rule) {
         referrerRule = toAppliedRuleInfo(rule);
+        if (rule.deductCreditFeeFromClinic) {
+          shouldDeductCreditFeeFromClinic = true;
+        }
         referrerShare = computeShareForRule(
           servicePrice,
           purchaseCost,
@@ -760,6 +822,7 @@ export async function getCommissionTransactions(
           productProfit,
           discountShare,
           extraChargeShare,
+          creditAssumedFeeShare,
           rule
         );
       }
@@ -767,7 +830,13 @@ export async function getCommissionTransactions(
 
     const totalStaffCommission = therapistShare + assistantShare + referrerShare;
     const netServiceAmount = Math.max(0, servicePrice - purchaseCost);
-    const clinicShare = Math.max(0, netServiceAmount - totalStaffCommission);
+    const clinicCreditDeduction = shouldDeductCreditFeeFromClinic
+      ? creditAssumedFeeShare
+      : 0;
+    const clinicShare = Math.max(
+      0,
+      netServiceAmount - totalStaffCommission - clinicCreditDeduction
+    );
 
     return {
       servicePrice,
@@ -782,7 +851,9 @@ export async function getCommissionTransactions(
       walletAmount,
       creditAmount,
       installmentsAmount,
-      creditCommissionAmount,
+      creditTotalFeeAmount,
+      creditClientFeeAmount,
+      creditAssumedFeeAmount,
       netServiceAmount,
       therapistShare,
       therapistRule,
@@ -927,7 +998,9 @@ export async function getCommissionTransactions(
         walletAmount: calc.walletAmount,
         creditAmount: calc.creditAmount,
         installmentsAmount: calc.installmentsAmount,
-        creditCommissionAmount: calc.creditCommissionAmount,
+        creditTotalFeeAmount: calc.creditTotalFeeAmount,
+        creditClientFeeAmount: calc.creditClientFeeAmount,
+        creditAssumedFeeAmount: calc.creditAssumedFeeAmount,
         netServiceAmount: calc.netServiceAmount,
         commissionAmount: displayedCommission,
       };
