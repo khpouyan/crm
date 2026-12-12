@@ -8,6 +8,7 @@ import { hasPermission } from "@/lib/permissions";
 import { hasClinicModuleAccess } from "@/lib/clinic-permissions";
 import { Button } from "@/components/ui/button";
 import { RulesClient } from "@/components/clinic-dashboard/percase-commission/rules-client";
+import type { CommissionDefaultSettings } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -61,7 +62,7 @@ export default async function RulesPage() {
     );
   }
 
-  const [staffMembers, services, rules] = await Promise.all([
+  const [staffMembers, services, rules, clinicRecord] = await Promise.all([
     prisma.clinicUser.findMany({
       where: { clinicId: ctx.clinicId, deletedAt: null },
       select: {
@@ -118,10 +119,38 @@ export default async function RulesPage() {
       },
       orderBy: { createdAt: "desc" },
     }),
+    prisma.clinic.findUnique({
+      where: { id: ctx.clinicId },
+      select: { fileCompletenessConfig: true },
+    }),
   ]);
+
+  const rawCfg =
+    clinicRecord?.fileCompletenessConfig &&
+    typeof clinicRecord.fileCompletenessConfig === "object"
+      ? (clinicRecord.fileCompletenessConfig as Record<string, unknown>)
+      : {};
+  const savedDefaults =
+    rawCfg.commissionDefaults && typeof rawCfg.commissionDefaults === "object"
+      ? (rawCfg.commissionDefaults as Partial<CommissionDefaultSettings>)
+      : {};
+
+  const initialDefaultSettings: CommissionDefaultSettings = {
+    deductPurchaseCost:
+      typeof savedDefaults.deductPurchaseCost === "boolean"
+        ? savedDefaults.deductPurchaseCost
+        : true,
+    removeProductCost: Boolean(savedDefaults.removeProductCost),
+    profitShare: Boolean(savedDefaults.profitShare),
+    deductDiscount: Boolean(savedDefaults.deductDiscount),
+    addExtraCharge: Boolean(savedDefaults.addExtraCharge),
+    deductCreditFeeFromStaff: Boolean(savedDefaults.deductCreditFeeFromStaff),
+    deductCreditFeeFromClinic: Boolean(savedDefaults.deductCreditFeeFromClinic),
+  };
 
   return (
     <RulesClient
+      initialDefaultSettings={initialDefaultSettings}
       staffOptions={staffMembers.map((m) => ({
         value: m.id,
         label: m.user.fullName || m.jobTitle || "پرسنل",

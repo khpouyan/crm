@@ -17,8 +17,9 @@ import {
   Percent,
   CheckCircle2,
   XCircle,
+  Save,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toastManager } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -62,6 +63,8 @@ import {
 import {
   upsertCommissionRuleAction,
   deleteCommissionRuleAction,
+  saveCommissionDefaultSettingsAction,
+  type CommissionDefaultSettings,
   type CommissionRole,
   type CalcType,
 } from "@/app/clinic-dashboard/(dashboard)/percase-commission/actions";
@@ -107,6 +110,7 @@ interface RuleRow {
 }
 
 interface RulesClientProps {
+  initialDefaultSettings: CommissionDefaultSettings;
   staffOptions: StaffOption[];
   services: ServiceOption[];
   rules: RuleRow[];
@@ -124,6 +128,7 @@ const CALC_TYPE_LABELS: Record<string, string> = {
 };
 
 export function RulesClient({
+  initialDefaultSettings,
   staffOptions,
   services,
   rules,
@@ -137,15 +142,25 @@ export function RulesClient({
   const [reportToDate, setReportToDate] = useState<Date | null>(() =>
     getTodayDate()
   );
-  const [defaultAddExtra, setDefaultAddExtra] = useState(false);
-  const [defaultDeductDiscount, setDefaultDeductDiscount] = useState(false);
-  const [defaultDeductPurchase, setDefaultDeductPurchase] = useState(true);
-  const [defaultRemoveProduct, setDefaultRemoveProduct] = useState(false);
-  const [defaultProfitShare, setDefaultProfitShare] = useState(false);
+  const [defaultAddExtra, setDefaultAddExtra] = useState(
+    initialDefaultSettings.addExtraCharge
+  );
+  const [defaultDeductDiscount, setDefaultDeductDiscount] = useState(
+    initialDefaultSettings.deductDiscount
+  );
+  const [defaultDeductPurchase, setDefaultDeductPurchase] = useState(
+    initialDefaultSettings.deductPurchaseCost
+  );
+  const [defaultRemoveProduct, setDefaultRemoveProduct] = useState(
+    initialDefaultSettings.removeProductCost
+  );
+  const [defaultProfitShare, setDefaultProfitShare] = useState(
+    initialDefaultSettings.profitShare
+  );
   const [defaultDeductCreditFromStaff, setDefaultDeductCreditFromStaff] =
-    useState(false);
+    useState(initialDefaultSettings.deductCreditFeeFromStaff);
   const [defaultDeductCreditFromClinic, setDefaultDeductCreditFromClinic] =
-    useState(false);
+    useState(initialDefaultSettings.deductCreditFeeFromClinic);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedPersonFilter, setSelectedPersonFilter] = useState<string>("ALL");
@@ -230,6 +245,40 @@ export function RulesClient({
     });
   }, [rules, selectedPersonFilter, searchQuery]);
 
+  function getCurrentDefaultSettings(): CommissionDefaultSettings {
+    return {
+      deductPurchaseCost: defaultDeductPurchase,
+      removeProductCost: defaultRemoveProduct,
+      profitShare: defaultProfitShare,
+      deductDiscount: defaultDeductDiscount,
+      addExtraCharge: defaultAddExtra,
+      deductCreditFeeFromStaff: defaultDeductCreditFromStaff,
+      deductCreditFeeFromClinic: defaultDeductCreditFromClinic,
+    };
+  }
+
+  function handleSaveDefaults() {
+    startTransition(async () => {
+      const res = await saveCommissionDefaultSettingsAction(
+        getCurrentDefaultSettings()
+      );
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در ذخیره تنظیمات",
+          description: res.error || "ذخیره تنظیمات پیش‌فرض انجام نشد.",
+        });
+        return;
+      }
+      toastManager.add({
+        type: "success",
+        title: "تنظیمات ذخیره شد",
+        description: "تنظیمات پیش‌فرض گزارش کلی با موفقیت ذخیره شد.",
+      });
+      router.refresh();
+    });
+  }
+
   function openCreate(presetStaffId?: string) {
     setDialogMode("create");
     setEditingId(null);
@@ -309,38 +358,68 @@ export function RulesClient({
   }
 
   function handleBuildReport() {
-    const params = new URLSearchParams();
-    if (reportFromDate) {
-      params.set("from", reportFromDate.toISOString());
-    }
-    if (reportToDate) {
-      params.set("to", reportToDate.toISOString());
-    }
-    router.push(
-      `/clinic-dashboard/percase-commission/transactions?${params.toString()}`
-    );
+    startTransition(async () => {
+      const res = await saveCommissionDefaultSettingsAction(
+        getCurrentDefaultSettings()
+      );
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در ذخیره تنظیمات",
+          description: res.error || "ذخیره تنظیمات پیش‌فرض انجام نشد.",
+        });
+        return;
+      }
+
+      const params = new URLSearchParams();
+      if (reportFromDate) {
+        params.set("from", reportFromDate.toISOString());
+      }
+      if (reportToDate) {
+        params.set("to", reportToDate.toISOString());
+      }
+      router.push(
+        `/clinic-dashboard/percase-commission/transactions?${params.toString()}`
+      );
+    });
   }
 
   function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!staffId || staffId === "NONE") {
-      toast.error("انتخاب پرسنل الزامی است.");
+      toastManager.add({
+        type: "error",
+        title: "خطا در اعتبارسنجی",
+        description: "انتخاب پرسنل الزامی است.",
+      });
       return;
     }
 
     const cleanVal = normalizePersianDigits(value).replace(/[^\d.]/g, "");
     const numValue = parseFloat(cleanVal);
     if (!Number.isFinite(numValue) || numValue < 0) {
-      toast.error("مقدار معتبر وارد کنید.");
+      toastManager.add({
+        type: "error",
+        title: "خطا در اعتبارسنجی",
+        description: "مقدار معتبر وارد کنید.",
+      });
       return;
     }
     if (calcType === "PERCENT" && numValue > 100) {
-      toast.error("درصد نمی‌تواند بیشتر از ۱۰۰ باشد.");
+      toastManager.add({
+        type: "error",
+        title: "خطا در اعتبارسنجی",
+        description: "درصد نمی‌تواند بیشتر از ۱۰۰ باشد.",
+      });
       return;
     }
 
     if (effectiveFrom && effectiveTo && effectiveFrom > effectiveTo) {
-      toast.error("تاریخ شروع نمی‌تواند بزرگ‌تر از تاریخ پایان باشد.");
+      toastManager.add({
+        type: "error",
+        title: "خطا در اعتبارسنجی",
+        description: "تاریخ شروع نمی‌تواند بزرگ‌تر از تاریخ پایان باشد.",
+      });
       return;
     }
 
@@ -368,15 +447,22 @@ export function RulesClient({
       });
 
       if (!res.success) {
-        toast.error(res.error || "خطا در ذخیره قانون.");
+        toastManager.add({
+          type: "error",
+          title: "خطا در ذخیره قانون",
+          description: res.error || "ذخیره قانون انجام نشد.",
+        });
         return;
       }
 
-      toast.success(
-        dialogMode === "create"
-          ? "قانون سهم با موفقیت ثبت شد."
-          : "قانون سهم به‌روزرسانی شد."
-      );
+      toastManager.add({
+        type: "success",
+        title: dialogMode === "create" ? "قانون ثبت شد" : "قانون به‌روزرسانی شد",
+        description:
+          dialogMode === "create"
+            ? "قانون سهم با موفقیت ثبت شد."
+            : "تغییرات قانون سهم با موفقیت ذخیره شد.",
+      });
       setOpenDialog(false);
       router.refresh();
     });
@@ -387,10 +473,18 @@ export function RulesClient({
     startTransition(async () => {
       const res = await deleteCommissionRuleAction(id);
       if (!res.success) {
-        toast.error(res.error || "خطا در حذف قانون.");
+        toastManager.add({
+          type: "error",
+          title: "خطا در حذف قانون",
+          description: res.error || "حذف قانون انجام نشد.",
+        });
         return;
       }
-      toast.success("قانون حذف شد.");
+      toastManager.add({
+        type: "success",
+        title: "قانون حذف شد",
+        description: "قانون سهم با موفقیت حذف شد.",
+      });
       router.refresh();
     });
   }
@@ -461,7 +555,7 @@ export function RulesClient({
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1.5 text-sm font-bold">
               <SlidersHorizontal className="size-4 text-primary" />
-              <span>تنظیمات پیش‌فرض قانون جدید:</span>
+              <span>تنظیمات پیش‌فرض گزارش کلی و قانون جدید:</span>
             </div>
             <Badge variant="secondary" className="gap-1 text-xs">
               بر اساس قیمت نهایی خدمات
@@ -556,9 +650,20 @@ export function RulesClient({
               onValueChange={setReportToDate}
             />
           </Field>
-          <div className="flex items-center justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <Button
               type="button"
+              variant="outline"
+              disabled={isPending}
+              onClick={handleSaveDefaults}
+              className="w-full sm:w-auto"
+            >
+              <Save className="ml-1.5 size-4" />
+              ذخیره تنظیمات
+            </Button>
+            <Button
+              type="button"
+              disabled={isPending}
               onClick={handleBuildReport}
               className="w-full sm:w-auto"
             >

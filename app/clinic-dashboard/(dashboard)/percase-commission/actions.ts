@@ -33,6 +33,106 @@ export type CommissionRole = "THERAPIST" | "ASSISTANT" | "REFERRER";
 export type CalcType = "PERCENT" | "FIXED_AMOUNT";
 export type BaseType = "GROSS" | "AFTER_PURCHASE" | "AFTER_SELL" | "PROFIT";
 
+export interface CommissionDefaultSettings {
+  deductPurchaseCost: boolean;
+  removeProductCost: boolean;
+  profitShare: boolean;
+  deductDiscount: boolean;
+  addExtraCharge: boolean;
+  deductCreditFeeFromStaff: boolean;
+  deductCreditFeeFromClinic: boolean;
+}
+
+const DEFAULT_COMMISSION_SETTINGS: CommissionDefaultSettings = {
+  deductPurchaseCost: true,
+  removeProductCost: false,
+  profitShare: false,
+  deductDiscount: false,
+  addExtraCharge: false,
+  deductCreditFeeFromStaff: false,
+  deductCreditFeeFromClinic: false,
+};
+
+function parseCommissionDefaultSettings(
+  rawConfig: unknown
+): CommissionDefaultSettings {
+  if (!rawConfig || typeof rawConfig !== "object") {
+    return { ...DEFAULT_COMMISSION_SETTINGS };
+  }
+  const cfg = rawConfig as Record<string, unknown>;
+  const saved = cfg.commissionDefaults;
+  if (!saved || typeof saved !== "object") {
+    return { ...DEFAULT_COMMISSION_SETTINGS };
+  }
+  const obj = saved as Record<string, unknown>;
+  return {
+    deductPurchaseCost:
+      typeof obj.deductPurchaseCost === "boolean"
+        ? obj.deductPurchaseCost
+        : DEFAULT_COMMISSION_SETTINGS.deductPurchaseCost,
+    removeProductCost: Boolean(obj.removeProductCost),
+    profitShare: Boolean(obj.profitShare),
+    deductDiscount: Boolean(obj.deductDiscount),
+    addExtraCharge: Boolean(obj.addExtraCharge),
+    deductCreditFeeFromStaff: Boolean(obj.deductCreditFeeFromStaff),
+    deductCreditFeeFromClinic: Boolean(obj.deductCreditFeeFromClinic),
+  };
+}
+
+export async function saveCommissionDefaultSettingsAction(
+  settings: CommissionDefaultSettings
+) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+  const auth = await authorizeCommissionAccess(ctx);
+  if (!auth.ok) return { success: false, error: auth.error };
+
+  try {
+    const clinic = await prisma.clinic.findUnique({
+      where: { id: ctx.clinicId },
+      select: { fileCompletenessConfig: true },
+    });
+
+    const prevConfig =
+      clinic?.fileCompletenessConfig &&
+      typeof clinic.fileCompletenessConfig === "object"
+        ? { ...(clinic.fileCompletenessConfig as Record<string, unknown>) }
+        : {};
+
+    const cleanSettings: CommissionDefaultSettings = {
+      deductPurchaseCost: Boolean(settings.deductPurchaseCost),
+      removeProductCost: Boolean(settings.removeProductCost),
+      profitShare: Boolean(settings.profitShare),
+      deductDiscount: Boolean(settings.deductDiscount),
+      addExtraCharge: Boolean(settings.addExtraCharge),
+      deductCreditFeeFromStaff: Boolean(settings.deductCreditFeeFromStaff),
+      deductCreditFeeFromClinic: Boolean(settings.deductCreditFeeFromClinic),
+    };
+
+    await prisma.clinic.update({
+      where: { id: ctx.clinicId },
+      data: {
+        fileCompletenessConfig: {
+          ...prevConfig,
+          commissionDefaults: cleanSettings,
+        } as never,
+      },
+    });
+
+    revalidatePath("/clinic-dashboard/percase-commission");
+    revalidatePath("/clinic-dashboard/percase-commission/transactions");
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "خطا در ذخیره تنظیمات پیش‌فرض کمیسیون.",
+    };
+  }
+}
+
 export interface CommissionRuleInput {
   id?: string;
   clinicUserId: string;
@@ -503,44 +603,52 @@ export async function getCommissionTransactions(
     },
   } as const;
 
-  const [providedServices, allMatchingServices, allRules] = await Promise.all([
-    prisma.providedService.findMany({
-      where,
-      select: detailServiceSelect,
-      orderBy: { performedAt: "desc" },
-      skip,
-      take: pageSize,
-    }),
-    prisma.providedService.findMany({
-      where,
-      select: baseServiceSelect,
-      orderBy: { performedAt: "desc" },
-    }),
-    prisma.commissionRule.findMany({
-      where: { clinicId: ctx.clinicId, isActive: true },
-      select: {
-        id: true,
-        clinicUserId: true,
-        role: true,
-        serviceId: true,
-        subServiceId: true,
-        calcType: true,
-        value: true,
-        baseType: true,
-        deductPurchaseCost: true,
-        removeProductCost: true,
-        profitShare: true,
-        deductDiscount: true,
-        addExtraCharge: true,
-        deductCreditFeeFromStaff: true,
-        deductCreditFeeFromClinic: true,
-        effectiveFrom: true,
-        effectiveTo: true,
-      },
-      orderBy: { createdAt: "desc" },
-    }),
-  ]);
+  const [providedServices, allMatchingServices, allRules, clinicRecord] =
+    await Promise.all([
+      prisma.providedService.findMany({
+        where,
+        select: detailServiceSelect,
+        orderBy: { performedAt: "desc" },
+        skip,
+        take: pageSize,
+      }),
+      prisma.providedService.findMany({
+        where,
+        select: baseServiceSelect,
+        orderBy: { performedAt: "desc" },
+      }),
+      prisma.commissionRule.findMany({
+        where: { clinicId: ctx.clinicId, isActive: true },
+        select: {
+          id: true,
+          clinicUserId: true,
+          role: true,
+          serviceId: true,
+          subServiceId: true,
+          calcType: true,
+          value: true,
+          baseType: true,
+          deductPurchaseCost: true,
+          removeProductCost: true,
+          profitShare: true,
+          deductDiscount: true,
+          addExtraCharge: true,
+          deductCreditFeeFromStaff: true,
+          deductCreditFeeFromClinic: true,
+          effectiveFrom: true,
+          effectiveTo: true,
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.clinic.findUnique({
+        where: { id: ctx.clinicId },
+        select: { fileCompletenessConfig: true },
+      }),
+    ]);
 
+  const globalDefaults = parseCommissionDefaultSettings(
+    clinicRecord?.fileCompletenessConfig
+  );
   const totalCount = allMatchingServices.length;
 
   type RuleItem = (typeof allRules)[number];
@@ -645,7 +753,6 @@ export async function getCommissionTransactions(
       base = Math.max(0, base - extraChargeShare);
     }
     if (rule.deductCreditFeeFromStaff) {
-      // فقط مابه‌التفاوت تقبل‌شده (مثلاً ۲٪ = ۷٪ کل منهای ۵٪ سهم مراجع) از مبنای پرسنل کسر می‌شود
       base = Math.max(0, base - creditAssumedFeeShare);
     }
     if (rule.profitShare && rule.baseType !== "PROFIT") {
@@ -715,7 +822,6 @@ export async function getCommissionTransactions(
         creditTotalFeeAmount = creditClientFeeAmount;
       }
 
-      // مابه‌التفاوت تقبل‌شده توسط کلینیک (کل کارمزد منهای سهم مراجع)
       creditAssumedFeeAmount = Math.max(
         0,
         creditTotalFeeAmount - creditClientFeeAmount
@@ -743,6 +849,7 @@ export async function getCommissionTransactions(
     let referrerShare = 0;
     let referrerRule: AppliedRuleInfo | null = null;
     let shouldDeductCreditFeeFromClinic = false;
+    let hasAnyMatchedRule = false;
 
     if (ps.therapistId) {
       const rule = findBestRule(
@@ -753,6 +860,7 @@ export async function getCommissionTransactions(
         ps.performedAt
       );
       if (rule) {
+        hasAnyMatchedRule = true;
         therapistRule = toAppliedRuleInfo(rule);
         if (rule.deductCreditFeeFromClinic) {
           shouldDeductCreditFeeFromClinic = true;
@@ -778,8 +886,11 @@ export async function getCommissionTransactions(
         subServiceId,
         ps.performedAt
       );
-      if (rule?.deductCreditFeeFromClinic) {
-        shouldDeductCreditFeeFromClinic = true;
+      if (rule) {
+        hasAnyMatchedRule = true;
+        if (rule.deductCreditFeeFromClinic) {
+          shouldDeductCreditFeeFromClinic = true;
+        }
       }
       const share = rule
         ? computeShareForRule(
@@ -811,6 +922,7 @@ export async function getCommissionTransactions(
         ps.performedAt
       );
       if (rule) {
+        hasAnyMatchedRule = true;
         referrerRule = toAppliedRuleInfo(rule);
         if (rule.deductCreditFeeFromClinic) {
           shouldDeductCreditFeeFromClinic = true;
@@ -829,14 +941,43 @@ export async function getCommissionTransactions(
     }
 
     const totalStaffCommission = therapistShare + assistantShare + referrerShare;
-    const netServiceAmount = Math.max(0, servicePrice - purchaseCost);
-    const clinicCreditDeduction = shouldDeductCreditFeeFromClinic
-      ? creditAssumedFeeShare
-      : 0;
-    const clinicShare = Math.max(
-      0,
-      netServiceAmount - totalStaffCommission - clinicCreditDeduction
-    );
+
+    // اگر هیچ قانونی برای این خدمت تعریف نشده باشد، گزارش کلی از تنظیمات پیش‌فرض ذخیره‌شده کلینیک استفاده می‌کند
+    let netServiceAmount: number;
+    let clinicShare: number;
+
+    if (!hasAnyMatchedRule) {
+      let base = servicePrice;
+      if (globalDefaults.deductPurchaseCost) {
+        base = Math.max(0, base - purchaseCost);
+      }
+      if (globalDefaults.removeProductCost) {
+        base = Math.max(0, base - sellCost);
+      }
+      if (globalDefaults.deductDiscount) {
+        base = Math.max(0, base - discountShare);
+      }
+      if (globalDefaults.addExtraCharge) {
+        base = Math.max(0, base - extraChargeShare);
+      }
+      if (globalDefaults.profitShare) {
+        base = base + productProfit;
+      }
+      netServiceAmount = Math.max(0, base);
+      const clinicCreditDeduction = globalDefaults.deductCreditFeeFromClinic
+        ? creditAssumedFeeShare
+        : 0;
+      clinicShare = Math.max(0, netServiceAmount - clinicCreditDeduction);
+    } else {
+      netServiceAmount = Math.max(0, servicePrice - purchaseCost);
+      const clinicCreditDeduction = shouldDeductCreditFeeFromClinic
+        ? creditAssumedFeeShare
+        : 0;
+      clinicShare = Math.max(
+        0,
+        netServiceAmount - totalStaffCommission - clinicCreditDeduction
+      );
+    }
 
     return {
       servicePrice,
