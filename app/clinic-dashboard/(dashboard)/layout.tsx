@@ -62,17 +62,20 @@ export default async function ClinicLayout({
   return (
     <SidebarProvider>
       <UserAppearanceSync userId={ctx.clinicUserId} />
-      {/* سایدبار سراسری کلینیک با اعمال سطح دسترسی و ماژول‌های پلن */}
+      {/* سایدبار سراسری کلینیک در سمت راست بدون تغییر عرض هنگام اسکرول محتوا */}
       <ClinicSidebar clinic={sidebarClinic} user={sidebarUser} />
-      {/* ناحیه محتوای متغیر صفحات (تمام‌عرض در موبایل) */}
-      <SidebarInset className="min-w-0 overflow-x-hidden">
+      {/* ناحیه محتوای متغیر در سمت چپ با اسکرول ثابت و پایدار */}
+      <SidebarInset className="flex h-dvh min-w-0 flex-col overflow-hidden">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 md:px-4">
           <SidebarTrigger />
           <div className="ms-auto flex items-center gap-2">
             <ModeToggle />
           </div>
         </header>
-        <div className="flex flex-1 flex-col p-0 md:p-6" dir="rtl">
+        <div
+          className="flex min-h-0 flex-1 flex-col overflow-y-scroll overflow-x-hidden p-0 [scrollbar-gutter:stable] md:p-6"
+          dir="rtl"
+        >
           {children}
         </div>
       </SidebarInset>

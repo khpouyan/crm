@@ -20,7 +20,7 @@ export default async function AdminLayout({
   return (
     <SidebarProvider>
       <AdminSidebar />
-      <SidebarInset>
+      <SidebarInset className="flex h-dvh min-w-0 flex-col overflow-hidden">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
           <SidebarTrigger />
           <div className="ms-auto flex items-center gap-2">
@@ -28,7 +28,10 @@ export default async function AdminLayout({
           </div>
         </header>
 
-        <div className="flex flex-1 flex-col p-4 md:p-6" dir="rtl">
+        <div
+          className="flex min-h-0 flex-1 flex-col overflow-y-scroll overflow-x-hidden p-4 [scrollbar-gutter:stable] md:p-6"
+          dir="rtl"
+        >
           {children}
         </div>
       </SidebarInset>

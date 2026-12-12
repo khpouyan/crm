@@ -1,0 +1,1205 @@
+<files>
+  <file path="components/clinic-dashboard/common/clinic-sidebar.tsx"><![CDATA["use client"
+
+import * as React from "react"
+import Link from "next/link"
+import { usePathname } from "next/navigation"
+import {
+  CalendarDays,
+  ChartColumn,
+  ChevronRight,
+  ChevronsUpDown,
+  CreditCard,
+  FolderArchive,
+  LifeBuoy,
+  Mail,
+  Package,
+  Percent,
+  Settings2,
+  Toolbox,
+  User,
+  Users,
+  Wallet,
+} from "lucide-react"
+
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Badge } from "@/components/ui/badge"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  SidebarRail,
+  useSidebar,
+} from "@/components/ui/sidebar"
+import { LogoutButton } from "@/components/clinic-dashboard/common/logout-button"
+import { PermissionKey } from "@/lib/permissions"
+import { cn } from "@/lib/core/utils"
+
+export interface SidebarUserProp {
+  name: string
+  phone: string
+  avatar?: string
+  jobTitle: string
+  isOwner: boolean
+  permissions: string[]
+}
+
+export interface SidebarClinicProp {
+  name: string
+  planName?: string
+  daysRemaining?: number
+  enabledModules?: string[]
+}
+
+interface NavSingleItem {
+  name: string
+  icon: React.ElementType
+  href: string
+  requiredAnyPermissions?: PermissionKey[]
+  requiredModule?: string
+}
+
+interface NavLeafItem {
+  title: string
+  href: string
+  requiredAnyPermissions?: PermissionKey[]
+  requiredModule?: string
+}
+
+interface NavSubItem {
+  title: string
+  href?: string
+  requiredAnyPermissions?: PermissionKey[]
+  requiredModule?: string
+  items?: NavLeafItem[]
+}
+
+interface NavGroupItem {
+  title: string
+  icon: React.ElementType
+  defaultOpen?: boolean
+  requiredAnyPermissions?: PermissionKey[]
+  requiredModule?: string
+  items: NavSubItem[]
+}
+
+const ACTIVE_ITEM_CLASS =
+  "relative bg-primary/15 text-primary font-semibold hover:bg-primary/20 before:content-[''] before:absolute before:inset-y-1.5 before:start-0 before:w-1 before:rounded-full before:bg-primary dark:bg-primary/25 dark:text-foreground dark:hover:bg-primary/30"
+
+const INACTIVE_ITEM_CLASS =
+  "relative bg-transparent text-sidebar-foreground/85 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground dark:text-sidebar-foreground/85 dark:hover:text-sidebar-foreground"
+
+function collectGroupHrefs(group: NavGroupItem): string[] {
+  const hrefs: string[] = []
+  for (const sub of group.items) {
+    if (sub.href) {
+      hrefs.push(sub.href.split("?")[0])
+    }
+    if (sub.items) {
+      for (const leaf of sub.items) {
+        hrefs.push(leaf.href.split("?")[0])
+      }
+    }
+  }
+  return hrefs
+}
+
+function isLinkActiveInGroup(
+  targetHref: string,
+  pathname: string,
+  allGroupHrefs: string[]
+): boolean {
+  const cleanTarget = targetHref.split("?")[0]
+  if (!cleanTarget || cleanTarget === "#") return false
+
+  if (pathname === cleanTarget) return true
+
+  // اگر مسیر دیگری در همین گروه دقیق‌تر با pathname شروع می‌شود، این مسیر (مثلاً ریشه گروه) نباید فعال شود
+  const hasMoreSpecificSibling = allGroupHrefs.some(
+    (other) =>
+      other !== cleanTarget &&
+      other.startsWith(`${cleanTarget}/`) &&
+      (pathname === other || pathname.startsWith(`${other}/`))
+  )
+
+  if (hasMoreSpecificSibling) {
+    return false
+  }
+
+  return pathname.startsWith(`${cleanTarget}/`)
+}
+
+const SINGLE_TOP_ITEMS: NavSingleItem[] = [
+  {
+    name: "داشبورد",
+    icon: ChartColumn,
+    href: "/clinic-dashboard",
+  },
+  {
+    name: "پرونده و مراجعین",
+    icon: FolderArchive,
+    href: "/clinic-dashboard/clients",
+    requiredAnyPermissions: [
+      "patients.view",
+      "patients.create",
+      "patients.edit",
+      "patients.visit_report",
+    ],
+  },
+  {
+    name: "تقویم نوبت دهی",
+    icon: CalendarDays,
+    href: "/clinic-dashboard/calendar",
+    requiredAnyPermissions: [
+      "appointments.view",
+      "appointments.create",
+      "appointments.edit",
+    ],
+  },
+]
+
+const COLLAPSIBLE_GROUPS: NavGroupItem[] = [
+  {
+    title: "صندوق و حسابداری",
+    icon: Wallet,
+    requiredAnyPermissions: [
+      "finance.accounting",
+      "finance.visit_report",
+      "patients.visit_report",
+    ],
+    items: [
+      {
+        title: "خدمات",
+        href: "/clinic-dashboard/accounting/services",
+        requiredAnyPermissions: ["finance.accounting", "finance.visit_report"],
+      },
+      {
+        title: "دریافتی",
+        href: "/clinic-dashboard/accounting/receivables",
+        requiredAnyPermissions: ["finance.accounting"],
+      },
+      {
+        title: "مطالبات",
+        href: "/clinic-dashboard/accounting/claims",
+        requiredAnyPermissions: ["finance.accounting"],
+      },
+      {
+        title: "کیف پول",
+        href: "/clinic-dashboard/accounting/wallet",
+        requiredAnyPermissions: ["finance.accounting"],
+      },
+      {
+        title: "پرداختی‌ها",
+        href: "/clinic-dashboard/accounting/payouts",
+        requiredAnyPermissions: ["finance.accounting"],
+      },
+      {
+        title: "بدهی‌ها",
+        href: "/clinic-dashboard/accounting/debts",
+        requiredAnyPermissions: ["finance.accounting"],
+      },
+      {
+        title: "تنظیمات حسابداری",
+        href: "/clinic-dashboard/accounting/settings",
+        requiredAnyPermissions: ["finance.accounting", "management.settings"],
+      },
+    ],
+  },
+  {
+    title: "کمیسیون و پرکیس",
+    icon: Percent,
+    requiredAnyPermissions: ["finance.commission"],
+    requiredModule: "commission",
+    items: [
+      {
+        title: "قوانین سهم",
+        href: "/clinic-dashboard/percase-commission",
+        requiredAnyPermissions: ["finance.commission"],
+      },
+      {
+        title: "تراکنش‌ها",
+        href: "/clinic-dashboard/percase-commission/transactions",
+        requiredAnyPermissions: ["finance.commission"],
+      },
+    ],
+  },
+  {
+    title: "انبار کالا",
+    icon: Package,
+    requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
+    items: [
+      {
+        title: "تعریف کالا و مصرفی",
+        href: "/clinic-dashboard/inventory/products",
+        requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
+      },
+      {
+        title: "ورود کالا به انبار",
+        href: "/clinic-dashboard/inventory/stock-in",
+        requiredAnyPermissions: ["finance.inventory"],
+      },
+      {
+        title: "خروج کالا از انبار",
+        href: "/clinic-dashboard/inventory/stock-out",
+        requiredAnyPermissions: ["finance.inventory"],
+      },
+      {
+        title: "کالاهای تمام‌شده و رو به اتمام",
+        href: "/clinic-dashboard/inventory/low-stock",
+        requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
+      },
+      {
+        title: "کالاهای وارد شده با تامین کننده ها",
+        href: "/clinic-dashboard/inventory/suppliers",
+        requiredAnyPermissions: ["finance.inventory"],
+      },
+      {
+        title: "کالاهای کسر شده با خدمات",
+        href: "/clinic-dashboard/inventory/service-usage",
+        requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
+      },
+      {
+        title: "گزارش فروش و مصرف کالاها",
+        href: "/clinic-dashboard/inventory/sales-report",
+        requiredAnyPermissions: ["finance.inventory", "finance.accounting"],
+      },
+    ],
+  },
+  {
+    title: "پیامک‌ها",
+    icon: Mail,
+    defaultOpen: false,
+    items: [
+      {
+        title: "پیام‌های سیستمی",
+        href: "/clinic-dashboard/sms/system-messages",
+      },
+      {
+        title: "پیام‌های مراقبتی",
+        href: "/clinic-dashboard/sms/care-messages",
+      },
+      {
+        title: "پیام‌های انبوه",
+        href: "/clinic-dashboard/sms/bulk-messages",
+      },
+      {
+        title: "گزارشات",
+        href: "/clinic-dashboard/sms/reports",
+      },
+    ],
+  },
+  {
+    title: "تنظیمات",
+    icon: Settings2,
+    requiredAnyPermissions: [
+      "management.settings",
+      "finance.accounting",
+      "appointments.settings",
+      "appointments.self_schedule",
+    ],
+    items: [
+      {
+        title: "تنظیمات پنل",
+        href: "/clinic-dashboard/settings/panel",
+        requiredAnyPermissions: ["management.settings"],
+      },
+      {
+        title: "مشخصات و اطلاعات مرکز",
+        href: "/clinic-dashboard/settings/clinic-profile",
+        requiredAnyPermissions: ["management.settings"],
+      },
+      {
+        title: "تنظیمات مالی و اعتباری",
+        href: "/clinic-dashboard/settings/financial",
+        requiredAnyPermissions: ["management.settings", "finance.accounting"],
+      },
+      {
+        title: "تنظیمات نوبت دهی",
+        items: [
+          {
+            title: "ساعت کاری",
+            href: "/clinic-dashboard/settings/appointments/working-hours",
+            requiredAnyPermissions: ["appointments.settings"],
+          },
+          {
+            title: "مکان‌ها",
+            href: "/clinic-dashboard/settings/appointments/spaces",
+            requiredAnyPermissions: ["appointments.settings", "management.settings"],
+          },
+          {
+            title: "زمان‌بندی پرسنل",
+            href: "/clinic-dashboard/settings/appointments/staff-schedule",
+            requiredAnyPermissions: [
+              "appointments.settings",
+              "management.settings",
+              "appointments.self_schedule",
+            ],
+          },
+        ],
+      },
+    ],
+  },
+]
+
+const SECONDARY_ITEMS: NavSingleItem[] = [
+  {
+    name: "پرسنل",
+    icon: Users,
+    href: "/clinic-dashboard/staffs",
+    requiredAnyPermissions: ["management.settings"],
+  },
+  {
+    name: "ابزارها",
+    icon: Toolbox,
+    href: "/clinic-dashboard/tools",
+    requiredAnyPermissions: ["tools.inventory_view"],
+  },
+  {
+    name: "پشتیبانی و تیکت",
+    icon: LifeBuoy,
+    href: "/clinic-dashboard/tickets",
+    requiredAnyPermissions: ["other.messages"],
+  },
+]
+
+function hasAccessToItem(
+  user: SidebarUserProp,
+  enabledModules: string[] | undefined,
+  requiredAnyPermissions?: PermissionKey[],
+  requiredModule?: string
+): boolean {
+  if (requiredModule && Array.isArray(enabledModules)) {
+    if (!enabledModules.includes(requiredModule)) {
+      return false
+    }
+  }
+
+  if (user.isOwner) {
+    return true
+  }
+
+  if (!requiredAnyPermissions || requiredAnyPermissions.length === 0) {
+    return true
+  }
+
+  return requiredAnyPermissions.some((perm) => user.permissions.includes(perm))
+}
+
+function ClinicBrandHeader({ clinic }: { clinic: SidebarClinicProp }) {
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem className="p-1">
+        <div className="flex items-center gap-2.5 rounded-xl border border-sidebar-border bg-sidebar-accent/40 p-2 transition-colors">
+          <div className="flex aspect-square size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
+            <User className="size-4" />
+          </div>
+          <div className="grid min-w-0 flex-1 text-start leading-tight">
+            <span className="truncate text-sm font-bold text-sidebar-foreground">
+              {clinic.name}
+            </span>
+            <div className="mt-0.5 flex items-center gap-1.5">
+              <span className="truncate text-[11px] text-muted-foreground">
+                {clinic.planName || "پنل کلینیک"}
+              </span>
+              {typeof clinic.daysRemaining === "number" && clinic.daysRemaining > 0 ? (
+                <Badge
+                  variant="secondary"
+                  className="h-4 px-1.5 text-[10px] font-normal tabular-nums"
+                >
+                  {clinic.daysRemaining.toLocaleString("fa-IR")} روز
+                </Badge>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  )
+}
+
+function NavSingleList({
+  items,
+  label,
+  user,
+  enabledModules,
+}: {
+  items: NavSingleItem[]
+  label?: string
+  user: SidebarUserProp
+  enabledModules?: string[]
+}) {
+  const pathname = usePathname()
+  const { isMobile, setOpenMobile } = useSidebar()
+
+  const visibleItems = items.filter((item) =>
+    hasAccessToItem(
+      user,
+      enabledModules,
+      item.requiredAnyPermissions,
+      item.requiredModule
+    )
+  )
+
+  if (visibleItems.length === 0) return null
+
+  return (
+    <SidebarGroup className="py-1">
+      {label ? (
+        <SidebarGroupLabel className="px-3 text-[11px] font-semibold text-muted-foreground">
+          {label}
+        </SidebarGroupLabel>
+      ) : null}
+      <SidebarMenu className="gap-1">
+        {visibleItems.map((item) => {
+          const isActive =
+            item.href === "/clinic-dashboard"
+              ? pathname === item.href
+              : pathname === item.href || pathname.startsWith(`${item.href}/`)
+
+          return (
+            <SidebarMenuItem className="px-2" key={item.name}>
+              <SidebarMenuButton
+                tooltip={item.name}
+                isActive={isActive}
+                className={cn(
+                  "h-9 rounded-lg px-2.5 transition-colors duration-150",
+                  isActive ? ACTIVE_ITEM_CLASS : INACTIVE_ITEM_CLASS
+                )}
+                render={
+                  <Link
+                    href={item.href}
+                    onClick={() => {
+                      if (isMobile) setOpenMobile(false)
+                    }}
+                  />
+                }
+              >
+                <item.icon className="size-4 shrink-0" />
+                <span className="truncate font-medium">{item.name}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )
+        })}
+      </SidebarMenu>
+    </SidebarGroup>
+  )
+}
+
+function NavCollapsibleGroupRow({
+  group,
+  pathname,
+  isMobile,
+  setOpenMobile,
+}: {
+  group: NavGroupItem & { items: NavSubItem[] }
+  pathname: string
+  isMobile: boolean
+  setOpenMobile: (open: boolean) => void
+}) {
+  const allGroupHrefs = React.useMemo(() => collectGroupHrefs(group), [group])
+
+  const hasActiveChild = React.useMemo(
+    () =>
+      allGroupHrefs.some(
+        (href) => pathname === href || pathname.startsWith(`${href}/`)
+      ),
+    [allGroupHrefs, pathname]
+  )
+
+  const [isOpen, setIsOpen] = React.useState<boolean>(
+    () => hasActiveChild || Boolean(group.defaultOpen)
+  )
+
+  React.useEffect(() => {
+    if (hasActiveChild) {
+      setIsOpen(true)
+    } else if (!group.defaultOpen) {
+      setIsOpen(false)
+    }
+  }, [hasActiveChild, group.defaultOpen])
+
+  return (
+    <Collapsible
+      open={isOpen}
+      onOpenChange={setIsOpen}
+      className="group/collapsible"
+    >
+      <SidebarMenuItem className="px-2">
+        <CollapsibleTrigger
+          render={
+            <SidebarMenuButton
+              tooltip={group.title}
+              isActive={false}
+              className={cn(
+                "h-9 rounded-lg px-2.5 transition-colors duration-150",
+                hasActiveChild
+                  ? "bg-transparent font-semibold text-primary dark:text-primary-foreground"
+                  : INACTIVE_ITEM_CLASS
+              )}
+            />
+          }
+        >
+          <group.icon className="size-4 shrink-0" />
+          <span className="truncate font-medium">{group.title}</span>
+          <ChevronRight className="ms-auto size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[open]/collapsible:rotate-90 rtl:-scale-x-100 rtl:group-data-[open]/collapsible:-rotate-90" />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <SidebarMenuSub className="me-3.5 ms-0 mt-1 space-y-1 border-e border-sidebar-border border-s-0 pe-2.5 ps-0">
+            {group.items.map((sub) => {
+              if (sub.items && sub.items.length > 0) {
+                return (
+                  <SidebarMenuSubItem key={sub.title}>
+                    <div className="py-1.5 text-[11px] font-semibold text-muted-foreground">
+                      {sub.title}
+                    </div>
+                    <div className="space-y-1 pe-2">
+                      {sub.items.map((leaf) => {
+                        const isLeafActive = isLinkActiveInGroup(
+                          leaf.href,
+                          pathname,
+                          allGroupHrefs
+                        )
+                        return (
+                          <SidebarMenuSubButton
+                            key={leaf.title}
+                            isActive={isLeafActive}
+                            className={cn(
+                              "h-8 rounded-md px-2.5 text-xs transition-colors duration-150",
+                              isLeafActive ? ACTIVE_ITEM_CLASS : INACTIVE_ITEM_CLASS
+                            )}
+                            render={
+                              <Link
+                                href={leaf.href}
+                                onClick={() => {
+                                  if (isMobile) setOpenMobile(false)
+                                }}
+                              >
+                                {leaf.title}
+                              </Link>
+                            }
+                          />
+                        )
+                      })}
+                    </div>
+                  </SidebarMenuSubItem>
+                )
+              }
+
+              const isSubActive = isLinkActiveInGroup(
+                sub.href || "#",
+                pathname,
+                allGroupHrefs
+              )
+
+              return (
+                <SidebarMenuSubItem key={sub.title}>
+                  <SidebarMenuSubButton
+                    isActive={isSubActive}
+                    className={cn(
+                      "h-8 rounded-md px-2.5 text-xs transition-colors duration-150",
+                      isSubActive ? ACTIVE_ITEM_CLASS : INACTIVE_ITEM_CLASS
+                    )}
+                    render={
+                      <Link
+                        href={sub.href || "#"}
+                        onClick={() => {
+                          if (isMobile) setOpenMobile(false)
+                        }}
+                      >
+                        {sub.title}
+                      </Link>
+                    }
+                  />
+                </SidebarMenuSubItem>
+              )
+            })}
+          </SidebarMenuSub>
+        </CollapsibleContent>
+      </SidebarMenuItem>
+    </Collapsible>
+  )
+}
+
+function NavCollapsibleGroups({
+  groups,
+  user,
+  enabledModules,
+}: {
+  groups: NavGroupItem[]
+  user: SidebarUserProp
+  enabledModules?: string[]
+}) {
+  const pathname = usePathname()
+  const { isMobile, setOpenMobile } = useSidebar()
+
+  const visibleGroups = groups
+    .filter((group) =>
+      hasAccessToItem(
+        user,
+        enabledModules,
+        group.requiredAnyPermissions,
+        group.requiredModule
+      )
+    )
+    .map((group) => {
+      const filteredItems = group.items
+        .filter((sub) =>
+          hasAccessToItem(
+            user,
+            enabledModules,
+            sub.requiredAnyPermissions,
+            sub.requiredModule
+          )
+        )
+        .map((sub) => {
+          if (sub.items) {
+            const filteredLeafs = sub.items.filter((leaf) =>
+              hasAccessToItem(
+                user,
+                enabledModules,
+                leaf.requiredAnyPermissions,
+                leaf.requiredModule
+              )
+            )
+            return { ...sub, items: filteredLeafs }
+          }
+          return sub
+        })
+        .filter((sub) => (sub.items ? sub.items.length > 0 : Boolean(sub.href)))
+
+      return { ...group, items: filteredItems }
+    })
+    .filter((group) => group.items.length > 0)
+
+  if (visibleGroups.length === 0) return null
+
+  return (
+    <SidebarGroup className="py-1">
+      <SidebarGroupLabel className="px-3 text-[11px] font-semibold text-muted-foreground">
+        مدیریت و عملیات
+      </SidebarGroupLabel>
+      <SidebarMenu className="gap-1">
+        {visibleGroups.map((group) => (
+          <NavCollapsibleGroupRow
+            key={group.title}
+            group={group}
+            pathname={pathname}
+            isMobile={isMobile}
+            setOpenMobile={setOpenMobile}
+          />
+        ))}
+      </SidebarMenu>
+    </SidebarGroup>
+  )
+}
+
+function NavFooterUser({ user }: { user: SidebarUserProp }) {
+  const { isMobile } = useSidebar()
+
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <SidebarMenuButton
+                size="lg"
+                className="rounded-xl border border-sidebar-border bg-sidebar-accent/40 transition-colors hover:bg-sidebar-accent/70 data-[popup-open]:bg-sidebar-accent"
+              />
+            }
+          >
+            <Avatar className="size-8 rounded-lg">
+              {user.avatar ? <AvatarImage src={user.avatar} alt={user.name} /> : null}
+              <AvatarFallback className="rounded-lg bg-primary/15 font-semibold text-primary dark:text-foreground">
+                {user.name.slice(0, 2)}
+              </AvatarFallback>
+            </Avatar>
+            <div className="grid min-w-0 flex-1 text-start text-sm leading-tight">
+              <span className="truncate font-semibold text-sidebar-foreground">{user.name}</span>
+              <span className="truncate text-[11px] text-muted-foreground">
+                {user.jobTitle}
+              </span>
+            </div>
+            <ChevronsUpDown className="ms-auto size-4 shrink-0 text-muted-foreground" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            className="min-w-56 rounded-lg"
+            side={isMobile ? "bottom" : "left"}
+            align="end"
+            sideOffset={4}
+          >
+            <DropdownMenuGroup>
+              <DropdownMenuItem render={<Link href="/clinic-dashboard/settings/panel" />}>
+                <CreditCard className="size-4" />
+                وضعیت اشتراک
+              </DropdownMenuItem>
+              <DropdownMenuItem render={<Link href="/clinic-dashboard/settings/clinic-profile" />}>
+                <Settings2 className="size-4" />
+                اطلاعات مرکز
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <LogoutButton />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  )
+}
+
+export function ClinicSidebar({
+  clinic,
+  user,
+  ...props
+}: React.ComponentProps<typeof Sidebar> & {
+  clinic: SidebarClinicProp
+  user: SidebarUserProp
+}) {
+  return (
+    <Sidebar side="right" dir="rtl" collapsible="icon" {...props}>
+      <SidebarHeader className="border-b border-sidebar-border pb-2">
+        <ClinicBrandHeader clinic={clinic} />
+      </SidebarHeader>
+      <SidebarContent className="no-scrollbar space-y-1 py-2">
+        <NavSingleList
+          items={SINGLE_TOP_ITEMS}
+          label="دسترسی سریع"
+          user={user}
+          enabledModules={clinic.enabledModules}
+        />
+        <NavCollapsibleGroups
+          groups={COLLAPSIBLE_GROUPS}
+          user={user}
+          enabledModules={clinic.enabledModules}
+        />
+        <NavSingleList
+          items={SECONDARY_ITEMS}
+          label="تیم و پشتیبانی"
+          user={user}
+          enabledModules={clinic.enabledModules}
+        />
+      </SidebarContent>
+      <SidebarFooter className="border-t border-sidebar-border pt-2">
+        <NavFooterUser user={user} />
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  )
+}
+]]></file>
+
+  <file path="components/admin-dashboard/common/admin-sidebar.tsx"><![CDATA["use client"
+
+import * as React from "react"
+import Link from "next/link"
+import { usePathname } from "next/navigation"
+import {
+  ChartColumn,
+  ChevronRight,
+  ChevronsUpDown,
+  CreditCard,
+  Layers,
+  LifeBuoy,
+  LogOut,
+  MessageCircleCheck,
+  Settings2,
+  SquareTerminal,
+  User,
+} from "lucide-react"
+
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+} from "@/components/ui/avatar"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuGroup,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  SidebarRail,
+  useSidebar,
+} from "@/components/ui/sidebar"
+import { cn } from "@/lib/core/utils"
+
+export const adminSidebarData = {
+  user: {
+    name: "پویان خیراندیش",
+    email: "kh.pouyan@gmail.com",
+    avatar: "/avatars/shadcn.jpg",
+  },
+  teams: [
+    { name: "پویان خیراندیش", logo: User, userRole: "مدیرکل" },
+  ],
+  dashboard: [
+    { name: "داشبورد", icon: ChartColumn, href: "/admin-dashboard" },
+    { name: "پلن‌ها و ماژول‌ها", icon: Layers, href: "/admin-dashboard/plans" },
+    { name: "پشتیبانی و تیکت‌ها", icon: LifeBuoy, href: "/admin-dashboard/tickets" },
+  ],
+  navMain: [
+    {
+      title: "مدیریت کاربران",
+      icon: SquareTerminal,
+      defaultOpen: false,
+      items: [
+        { title: "کلینیک ها", href: "/admin-dashboard/clinics" },
+        { title: "افزودن مرکز جدید", href: "/admin-dashboard/clinics?new=1" },
+        { title: "کلاینت ها", href: "/admin-dashboard/clinics?tab=clients" },
+        { title: "افزودن مدیر جدید", href: "/admin-dashboard/clinics?new=1&tab=owner" },
+      ],
+    },
+    {
+      title: "پنل پیامکی",
+      icon: MessageCircleCheck,
+      defaultOpen: false,
+      items: [
+        { title: "موجودی و حساب", href: "/admin-dashboard/sms" },
+        { title: "مدیریت الگوها", href: "/admin-dashboard/sms/templates" },
+        { title: "دسته‌بندی و دکمه‌ها", href: "/admin-dashboard/sms/categories" },
+      ],
+    },
+    {
+      title: "درگاه پرداخت",
+      icon: CreditCard,
+      defaultOpen: false,
+      items: [
+        { title: "تراکنش‌ها", href: "/admin-dashboard/payments/transactions" },
+        { title: "تسویه‌حساب", href: "/admin-dashboard/payments/settlements" },
+        { title: "گزارش مالی", href: "/admin-dashboard/payments/reports" },
+      ],
+    },
+    {
+      title: "تنظیمات",
+      icon: Settings2,
+      defaultOpen: false,
+      items: [
+        { title: "عمومی", href: "/admin-dashboard/settings/general" },
+        { title: "تیم و دسترسی‌ها", href: "/admin-dashboard/settings/team" },
+        { title: "صورت‌حساب", href: "/admin-dashboard/settings/billing" },
+      ],
+    },
+  ],
+}
+
+const ACTIVE_ITEM_CLASS =
+  "relative bg-primary/15 text-primary font-semibold hover:bg-primary/20 before:content-[''] before:absolute before:inset-y-1.5 before:start-0 before:w-1 before:rounded-full before:bg-primary dark:bg-primary/25 dark:text-foreground dark:hover:bg-primary/30"
+
+const INACTIVE_ITEM_CLASS =
+  "relative bg-transparent text-sidebar-foreground/85 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground dark:text-sidebar-foreground/85 dark:hover:text-sidebar-foreground"
+
+function TeamSwitcher({ teams = adminSidebarData.teams }: { teams?: typeof adminSidebarData.teams }) {
+  const [activeTeam] = React.useState(teams[0])
+
+  if (!activeTeam) return null
+
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem className="p-1">
+        <div className="flex items-center gap-2.5 rounded-xl border border-sidebar-border bg-sidebar-accent/40 p-2 transition-colors">
+          <div className="flex aspect-square size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
+            <activeTeam.logo className="size-4" />
+          </div>
+          <div className="grid min-w-0 flex-1 text-start leading-tight">
+            <span className="truncate text-sm font-bold text-sidebar-foreground">
+              {activeTeam.name}
+            </span>
+            <span className="truncate text-[11px] font-medium text-muted-foreground">
+              {activeTeam.userRole}
+            </span>
+          </div>
+        </div>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  )
+}
+
+function NavDashboard({ dashboard = adminSidebarData.dashboard }: { dashboard?: typeof adminSidebarData.dashboard }) {
+  const pathname = usePathname()
+  const { isMobile, setOpenMobile } = useSidebar()
+
+  return (
+    <SidebarGroup className="py-1">
+      <SidebarGroupLabel className="px-3 text-[11px] font-semibold text-muted-foreground">
+        دسترسی سریع
+      </SidebarGroupLabel>
+      <SidebarMenu className="gap-1">
+        {dashboard.map((item) => {
+          const isActive =
+            item.href === "/admin-dashboard"
+              ? pathname === item.href
+              : pathname === item.href || pathname.startsWith(`${item.href}/`)
+
+          return (
+            <SidebarMenuItem className="px-2" key={item.name}>
+              <SidebarMenuButton
+                tooltip={item.name}
+                isActive={isActive}
+                className={cn(
+                  "h-9 rounded-lg px-2.5 transition-colors duration-150",
+                  isActive ? ACTIVE_ITEM_CLASS : INACTIVE_ITEM_CLASS
+                )}
+                render={
+                  <Link
+                    href={item.href || "#"}
+                    onClick={() => isMobile && setOpenMobile(false)}
+                  />
+                }
+              >
+                {item.icon ? <item.icon className="size-4 shrink-0" /> : null}
+                <span className="truncate font-medium">{item.name}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )
+        })}
+      </SidebarMenu>
+    </SidebarGroup>
+  )
+}
+
+function AdminCollapsibleGroupRow({
+  item,
+  pathname,
+  isMobile,
+  setOpenMobile,
+}: {
+  item: (typeof adminSidebarData.navMain)[number]
+  pathname: string
+  isMobile: boolean
+  setOpenMobile: (open: boolean) => void
+}) {
+  const allGroupHrefs = React.useMemo(
+    () => item.items.map((sub) => sub.href.split("?")[0]),
+    [item.items]
+  )
+
+  const hasActiveChild = React.useMemo(
+    () =>
+      allGroupHrefs.some(
+        (href) => pathname === href || pathname.startsWith(`${href}/`)
+      ),
+    [allGroupHrefs, pathname]
+  )
+
+  const [isOpen, setIsOpen] = React.useState<boolean>(
+    () => hasActiveChild || Boolean(item.defaultOpen)
+  )
+
+  React.useEffect(() => {
+    if (hasActiveChild) {
+      setIsOpen(true)
+    } else if (!item.defaultOpen) {
+      setIsOpen(false)
+    }
+  }, [hasActiveChild, item.defaultOpen])
+
+  return (
+    <Collapsible
+      open={isOpen}
+      onOpenChange={setIsOpen}
+      className="group/collapsible"
+    >
+      <SidebarMenuItem className="px-2">
+        <CollapsibleTrigger
+          render={
+            <SidebarMenuButton
+              tooltip={item.title}
+              isActive={false}
+              className={cn(
+                "h-9 rounded-lg px-2.5 transition-colors duration-150",
+                hasActiveChild
+                  ? "bg-transparent font-semibold text-primary dark:text-primary-foreground"
+                  : INACTIVE_ITEM_CLASS
+              )}
+            />
+          }
+        >
+          {item.icon ? <item.icon className="size-4 shrink-0" /> : null}
+          <span className="truncate font-medium">{item.title}</span>
+          <ChevronRight className="ms-auto size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[open]/collapsible:rotate-90 rtl:-scale-x-100 rtl:group-data-[open]/collapsible:-rotate-90" />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <SidebarMenuSub className="me-3.5 ms-0 mt-1 space-y-1 border-e border-sidebar-border border-s-0 pe-2.5 ps-0">
+            {item.items.map((subItem) => {
+              const cleanHref = subItem.href.split("?")[0]
+              const hasMoreSpecificSibling = allGroupHrefs.some(
+                (other) =>
+                  other !== cleanHref &&
+                  other.startsWith(`${cleanHref}/`) &&
+                  (pathname === other || pathname.startsWith(`${other}/`))
+              )
+              const isSubActive =
+                pathname === cleanHref ||
+                (!hasMoreSpecificSibling && pathname.startsWith(`${cleanHref}/`))
+
+              return (
+                <SidebarMenuSubItem key={subItem.title}>
+                  <SidebarMenuSubButton
+                    isActive={isSubActive}
+                    className={cn(
+                      "h-8 rounded-md px-2.5 text-xs transition-colors duration-150",
+                      isSubActive ? ACTIVE_ITEM_CLASS : INACTIVE_ITEM_CLASS
+                    )}
+                    render={
+                      <Link
+                        href={subItem.href}
+                        onClick={() => isMobile && setOpenMobile(false)}
+                      >
+                        {subItem.title}
+                      </Link>
+                    }
+                  />
+                </SidebarMenuSubItem>
+              )
+            })}
+          </SidebarMenuSub>
+        </CollapsibleContent>
+      </SidebarMenuItem>
+    </Collapsible>
+  )
+}
+
+function NavMain({ items = adminSidebarData.navMain }: { items?: typeof adminSidebarData.navMain }) {
+  const pathname = usePathname()
+  const { isMobile, setOpenMobile } = useSidebar()
+
+  return (
+    <SidebarGroup className="py-1">
+      <SidebarGroupLabel className="px-3 text-[11px] font-semibold text-muted-foreground">
+        مدیریت و عملیات
+      </SidebarGroupLabel>
+      <SidebarMenu className="gap-1">
+        {items.map((item) => (
+          <AdminCollapsibleGroupRow
+            key={item.title}
+            item={item}
+            pathname={pathname}
+            isMobile={isMobile}
+            setOpenMobile={setOpenMobile}
+          />
+        ))}
+      </SidebarMenu>
+    </SidebarGroup>
+  )
+}
+
+function NavUser({ user = adminSidebarData.user }: { user?: typeof adminSidebarData.user }) {
+  const { isMobile } = useSidebar()
+
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <SidebarMenuButton
+                size="lg"
+                className="rounded-xl border border-sidebar-border bg-sidebar-accent/40 transition-colors hover:bg-sidebar-accent/70 data-[popup-open]:bg-sidebar-accent"
+              />
+            }
+          >
+            <Avatar className="size-8 rounded-lg">
+              {user.avatar ? <AvatarImage src={user.avatar} alt={user.name} /> : null}
+              <AvatarFallback className="rounded-lg bg-primary/15 font-semibold text-primary dark:text-foreground">
+                PL
+              </AvatarFallback>
+            </Avatar>
+            <div className="grid min-w-0 flex-1 text-start text-sm leading-tight">
+              <span className="truncate font-semibold text-sidebar-foreground">{user.name}</span>
+              <span className="truncate text-[11px] text-muted-foreground">{user.email}</span>
+            </div>
+            <ChevronsUpDown className="ms-auto size-4 shrink-0 text-muted-foreground" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            className="min-w-56 rounded-lg"
+            side={isMobile ? "bottom" : "left"}
+            align="end"
+            sideOffset={4}
+          >
+            <DropdownMenuGroup>
+              <DropdownMenuItem>
+                <CreditCard className="size-4" />
+                صورت‌حساب
+              </DropdownMenuItem>
+              <DropdownMenuItem>
+                <Settings2 className="size-4" />
+                تنظیمات
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive">
+              <LogOut className="size-4" />
+              خروج از حساب
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  )
+}
+
+export interface AdminSidebarProps extends React.ComponentProps<typeof Sidebar> {
+  sidebarData?: typeof adminSidebarData
+}
+
+export function AdminSidebar({ sidebarData = adminSidebarData, ...props }: AdminSidebarProps) {
+  return (
+    <Sidebar side="right" dir="rtl" collapsible="icon" {...props}>
+      <SidebarHeader className="border-b border-sidebar-border pb-2">
+        <TeamSwitcher teams={sidebarData.teams} />
+      </SidebarHeader>
+      <SidebarContent className="no-scrollbar space-y-1 py-2">
+        <NavDashboard dashboard={sidebarData.dashboard} />
+        <NavMain items={sidebarData.navMain} />
+      </SidebarContent>
+      <SidebarFooter className="border-t border-sidebar-border pt-2">
+        <NavUser user={sidebarData.user} />
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  )
+}
+]]></file>
+</files>
