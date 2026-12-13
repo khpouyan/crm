@@ -17,6 +17,9 @@ import {
   DollarSign,
   Clock,
   Receipt,
+  Tag,
+  Coins,
+  X,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -62,6 +65,7 @@ interface Step2PaymentsProps {
   clientWalletBalance: number
   canApplyDiscount: boolean
   isSubmitting: boolean
+  isCheckingCode?: boolean
   isEditMode: boolean
 
   paymentDate: Date | null
@@ -73,6 +77,19 @@ interface Step2PaymentsProps {
   onDiscountAmountChange: (v: number) => void
   discountReason: string
   onDiscountReasonChange: (v: string) => void
+  appliedDiscountCode?: {
+    id: string
+    code: string
+    title: string
+    allowWithCashback: boolean
+  } | null
+  onApplyDiscountCode?: (code: string) => void
+  onRemoveDiscountCode?: () => void
+  cashbackPreview?: {
+    totalCashback: number
+    matchedRuleId: string | null
+    matchedRuleTitle: string | null
+  }
 
   extraChargeAmount: number
   onExtraChargeAmountChange: (v: number) => void
@@ -119,6 +136,7 @@ export function Step2Payments({
   clientWalletBalance,
   canApplyDiscount,
   isSubmitting,
+  isCheckingCode = false,
   isEditMode,
   paymentDate,
   onPaymentDateChange,
@@ -128,6 +146,10 @@ export function Step2Payments({
   onDiscountAmountChange,
   discountReason,
   onDiscountReasonChange,
+  appliedDiscountCode,
+  onApplyDiscountCode,
+  onRemoveDiscountCode,
+  cashbackPreview,
   extraChargeAmount,
   onExtraChargeAmountChange,
   extraChargeReason,
@@ -153,6 +175,8 @@ export function Step2Payments({
   onBackStep,
   onSubmitInvoice,
 }: Step2PaymentsProps) {
+  const [discountCodeInput, setDiscountCodeInput] = useState("")
+
   const allSubServiceOptions: SelectOption[] = useMemo(() => {
     const opts: SelectOption[] = [
       { value: "NONE", label: "بدون بیعانه / انتخاب سرویس..." },
@@ -382,7 +406,32 @@ export function Step2Payments({
         </div>
       </div>
 
-      {/* تخفیف، اضافه پرداخت، مالیات اختیاری و تاریخ/ساعت ثبت تراکنش پرداخت */}
+      {/* بنر پیش‌نمایش کش‌بک */}
+      {cashbackPreview && cashbackPreview.totalCashback > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs">
+          <div className="flex items-center gap-2.5">
+            <Coins className="size-5 shrink-0 text-emerald-600" />
+            <div>
+              <div className="font-bold text-emerald-800 dark:text-emerald-300">
+                پاداش کش‌بک: {cashbackPreview.totalCashback.toLocaleString("fa-IR")} تومان
+                {cashbackPreview.matchedRuleTitle
+                  ? ` (${cashbackPreview.matchedRuleTitle})`
+                  : ""}
+              </div>
+              <div className="text-emerald-700/80 dark:text-emerald-400/80">
+                {calculation.status === "PAID"
+                  ? "بلافاصله پس از ثبت این فاکتور (تسویه کامل)، در کیف پول مراجع (بخش کش‌بک) ذخیره می‌شود."
+                  : "این مبلغ پس از تسویه کامل فاکتور به کیف پول مراجع واریز خواهد شد."}
+              </div>
+            </div>
+          </div>
+          <Badge className="bg-emerald-600 text-white">
+            {calculation.status === "PAID" ? "واریز آنی" : "در انتظار تسویه کامل"}
+          </Badge>
+        </div>
+      )}
+
+      {/* تخفیف، کد تخفیف، اضافه پرداخت، مالیات اختیاری و تاریخ/ساعت ثبت تراکنش پرداخت */}
       <div className="rounded-2xl border bg-card p-5 shadow-2xs">
         <FieldGroup>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -449,6 +498,62 @@ export function Step2Payments({
               </ResponsiveTimePicker>
             </Field>
           </div>
+
+          {/* اعمال کد تخفیف */}
+          {canApplyDiscount && onApplyDiscountCode && (
+            <div className="rounded-xl border bg-muted/25 p-3.5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-bold">
+                  <Tag className="size-3.5 text-primary" />
+                  اعمال کد تخفیف
+                </span>
+                {appliedDiscountCode && onRemoveDiscountCode && (
+                  <Badge variant="secondary" className="gap-1.5 text-xs">
+                    {appliedDiscountCode.code}
+                    {appliedDiscountCode.title
+                      ? ` — ${appliedDiscountCode.title}`
+                      : ""}
+                    <button
+                      type="button"
+                      onClick={onRemoveDiscountCode}
+                      className="rounded-full p-0.5 hover:bg-destructive/15 hover:text-destructive"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </Badge>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  dir="ltr"
+                  className="bg-background font-mono uppercase"
+                  placeholder="کد تخفیف را وارد کنید (مثلاً CLN-OFF20)"
+                  value={discountCodeInput}
+                  onChange={(e) =>
+                    setDiscountCodeInput(e.target.value.toUpperCase())
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault()
+                      if (discountCodeInput.trim()) {
+                        onApplyDiscountCode(discountCodeInput)
+                      }
+                    }
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={isCheckingCode || !discountCodeInput.trim()}
+                  onClick={() => onApplyDiscountCode(discountCodeInput)}
+                  className="w-full sm:w-auto"
+                >
+                  {isCheckingCode ? "در حال بررسی..." : "اعمال کد"}
+                </Button>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field>

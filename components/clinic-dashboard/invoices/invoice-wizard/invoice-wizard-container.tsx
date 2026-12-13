@@ -6,7 +6,11 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { calculateInvoiceFinancials } from "@/lib/domain/accounting/invoice-calculator";
-import { saveMultiServiceInvoiceAction } from "@/app/clinic-dashboard/(dashboard)/clients/actions";
+import { calculateInvoiceCashback } from "@/lib/domain/discounts/discount-engine";
+import {
+  saveMultiServiceInvoiceAction,
+  validateInvoiceDiscountCodeAction,
+} from "@/app/clinic-dashboard/(dashboard)/clients/actions";
 import { CircularStepper } from "./circular-stepper";
 import { Step1Services, createEmptyServiceBlock } from "./step1-services";
 import { Step2Payments } from "./step2-payments";
@@ -22,6 +26,20 @@ import type {
   WizardTherapistOption,
 } from "./types";
 
+export interface WizardCashbackRule {
+  id: string;
+  title: string;
+  type: "PERCENT" | "FIXED_AMOUNT";
+  value: number;
+  maxCashbackAmount: number | null;
+  validFrom: string;
+  validTo: string;
+  allowWithDiscountCode: boolean;
+  isActive: boolean;
+  serviceIds: string[];
+  subServiceIds: string[];
+}
+
 export interface InitialInvoiceEditData {
   invoiceId: string;
   invoiceNumber: number | null;
@@ -33,6 +51,10 @@ export interface InitialInvoiceEditData {
   referrerId: string;
   discountAmount: number;
   discountReason: string;
+  discountCodeId?: string | null;
+  discountCode?: string;
+  discountCodeTitle?: string;
+  discountCodeAllowsCashback?: boolean;
   extraChargeAmount: number;
   extraChargeReason: string;
   applyTax?: boolean;
@@ -48,6 +70,8 @@ interface InvoiceWizardContainerProps {
   clinicName: string;
   operatorName: string;
   vatPercent?: number;
+  clinicAllowCombineCashback?: boolean;
+  cashbackRules?: WizardCashbackRule[];
   client: {
     id: string;
     fullName: string;
@@ -88,6 +112,8 @@ export function InvoiceWizardContainer({
   clinicName,
   operatorName,
   vatPercent = 0,
+  clinicAllowCombineCashback = false,
+  cashbackRules = [],
   client,
   catalogServices,
   products,
@@ -103,6 +129,7 @@ export function InvoiceWizardContainer({
 }: InvoiceWizardContainerProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [isCheckingCode, startCodeTransition] = useTransition();
 
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(initialStep);
 
@@ -153,6 +180,22 @@ export function InvoiceWizardContainer({
   const [discountReason, setDiscountReason] = useState<string>(
     initialEditData?.discountReason || ""
   );
+  const [appliedDiscountCode, setAppliedDiscountCode] = useState<{
+    id: string;
+    code: string;
+    title: string;
+    allowWithCashback: boolean;
+  } | null>(() =>
+    initialEditData?.discountCodeId && initialEditData?.discountCode
+      ? {
+          id: initialEditData.discountCodeId,
+          code: initialEditData.discountCode,
+          title: initialEditData.discountCodeTitle || "",
+          allowWithCashback: Boolean(initialEditData.discountCodeAllowsCashback),
+        }
+      : null
+  );
+
   const [extraChargeAmount, setExtraChargeAmount] = useState<number>(
     initialEditData?.extraChargeAmount || 0
   );
@@ -250,6 +293,118 @@ export function InvoiceWizardContainer({
     terminals.length,
   ]);
 
+  const cashbackPreview = useMemo(() => {
+    if (cashbackRules.length === 0) {
+      return { totalCashback: 0, matchedRuleId: null, matchedRuleTitle: null };
+    }
+    const lines = serviceBlocks.flatMap((block) =>
+      block.selectedSubServices.map((sub) => ({
+        serviceId: block.serviceId,
+        subServiceId: sub.subServiceId,
+        finalPrice: sub.finalPrice,
+        therapistId: therapistId === "NONE" ? null : therapistId,
+      }))
+    );
+
+    return calculateInvoiceCashback({
+      rules: cashbackRules.map((r) => ({
+        ...r,
+        validFrom: new Date(r.validFrom),
+        validTo: new Date(r.validTo),
+      })),
+      lines,
+      hasAppliedDiscountCode: Boolean(appliedDiscountCode),
+      clinicAllowCombine:
+        clinicAllowCombineCashback ||
+        Boolean(appliedDiscountCode?.allowWithCashback),
+    });
+  }, [
+    cashbackRules,
+    serviceBlocks,
+    therapistId,
+    appliedDiscountCode,
+    clinicAllowCombineCashback,
+  ]);
+
+  function handleApplyDiscountCode(rawCode: string) {
+    const perfDt = performedDate ? new Date(performedDate) : new Date();
+    const lines = serviceBlocks.flatMap((block) =>
+      block.selectedSubServices.map((sub) => ({
+        serviceId: block.serviceId,
+        subServiceId: sub.subServiceId,
+        finalPrice: Number(sub.finalPrice) || 0,
+        therapistId: therapistId === "NONE" ? null : therapistId,
+        performedAt: perfDt.toISOString(),
+      }))
+    );
+
+    startCodeTransition(async () => {
+      const res = await validateInvoiceDiscountCodeAction({
+        code: rawCode,
+        clientId: client.id,
+        invoiceSubTotal: calculation.subTotal,
+        excludeInvoiceId: initialEditData?.invoiceId,
+        lines,
+      });
+
+      if (!res.success || !res.discountCodeId) {
+        toast.error(res.error || "کد تخفیف معتبر نیست.");
+        return;
+      }
+
+      const prevDiscount = discountAmount;
+      const nextDiscount = res.discountAmount ?? 0;
+      const diff = nextDiscount - prevDiscount;
+
+      setAppliedDiscountCode({
+        id: res.discountCodeId,
+        code: res.code || rawCode.toUpperCase(),
+        title: res.title || "",
+        allowWithCashback: Boolean(res.allowWithCashback),
+      });
+      setDiscountAmount(nextDiscount);
+      setDiscountReason(`کد تخفیف ${res.code} (${res.title})`);
+
+      if (diff !== 0) {
+        setPayments((prev) => {
+          if (prev.length === 1 && prev[0].paymentMethod !== "CREDIT") {
+            return [
+              {
+                ...prev[0],
+                amount: Math.max(0, (Number(prev[0].amount) || 0) - diff),
+              },
+            ];
+          }
+          return prev;
+        });
+      }
+
+      toast.success(
+        `کد تخفیف «${res.code}» به مبلغ ${nextDiscount.toLocaleString("fa-IR")} تومان اعمال شد.`
+      );
+    });
+  }
+
+  function handleRemoveDiscountCode() {
+    const prevDiscount = discountAmount;
+    setAppliedDiscountCode(null);
+    setDiscountAmount(0);
+    setDiscountReason("");
+    if (prevDiscount > 0) {
+      setPayments((prev) => {
+        if (prev.length === 1 && prev[0].paymentMethod !== "CREDIT") {
+          return [
+            {
+              ...prev[0],
+              amount: (Number(prev[0].amount) || 0) + prevDiscount,
+            },
+          ];
+        }
+        return prev;
+      });
+    }
+  }
+
   function handleMoveToStep2() {
     if (!initialEditData) {
       setPayments((prev) => {
@@ -326,6 +481,7 @@ export function InvoiceWizardContainer({
         services: serviceItems,
         discountAmount: Number(discountAmount) || 0,
         discountReason,
+        discountCodeId: appliedDiscountCode?.id || null,
         extraChargeAmount: Number(extraChargeAmount) || 0,
         extraChargeReason,
         applyTax,
@@ -375,6 +531,8 @@ export function InvoiceWizardContainer({
       toast.success(
         initialEditData
           ? "فاکتور و سرویس‌ها با موفقیت به‌روزرسانی شدند."
+          : res.cashbackCredited && (res.cashbackAmount ?? 0) > 0
+          ? `فاکتور صادر شد و ${(res.cashbackAmount ?? 0).toLocaleString("fa-IR")} تومان کش‌بک به کیف پول واریز شد.`
           : "سرویس ثبت و فاکتور با موفقیت صادر شد."
       );
       setSavedInvoiceNumber(res.invoiceNumber ?? null);
@@ -429,15 +587,23 @@ export function InvoiceWizardContainer({
           clientWalletBalance={client.walletBalance}
           canApplyDiscount={canApplyDiscount}
           isSubmitting={isPending}
+          isCheckingCode={isCheckingCode}
           isEditMode={Boolean(initialEditData)}
           paymentDate={paymentDate}
           onPaymentDateChange={setPaymentDate}
           paymentTime={paymentTime}
           onPaymentTimeChange={setPaymentTime}
           discountAmount={discountAmount}
-          onDiscountAmountChange={setDiscountAmount}
+          onDiscountAmountChange={(v) => {
+            if (appliedDiscountCode) setAppliedDiscountCode(null);
+            setDiscountAmount(v);
+          }}
           discountReason={discountReason}
           onDiscountReasonChange={setDiscountReason}
+          appliedDiscountCode={appliedDiscountCode}
+          onApplyDiscountCode={handleApplyDiscountCode}
+          onRemoveDiscountCode={handleRemoveDiscountCode}
+          cashbackPreview={cashbackPreview}
           extraChargeAmount={extraChargeAmount}
           onExtraChargeAmountChange={setExtraChargeAmount}
           extraChargeReason={extraChargeReason}

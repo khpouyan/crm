@@ -1,0 +1,4616 @@
+<files>
+<file path="app/clinic-dashboard/(dashboard)/clients/actions.ts"><![CDATA[
+// app/clinic-dashboard/(dashboard)/clients/actions.ts
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClinicContext } from "@/lib/auth/session";
+import {
+  hasPermission,
+  canAccessServiceCategory,
+} from "@/lib/permissions";
+import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import { calculateInvoiceFinancials } from "@/lib/domain/accounting/invoice-calculator";
+import {
+  evaluateDiscountCode,
+  calculateInvoiceCashback,
+} from "@/lib/domain/discounts/discount-engine";
+
+export interface CreateClientInput {
+  fullName: string;
+  nickname?: string | null;
+  fileNumber?: number | null;
+  gender: "FEMALE" | "MALE";
+  phone?: string;
+  noPhone?: boolean;
+  birthDate?: string | null;
+  nationalId?: string;
+  noNationalId?: boolean;
+  referralSource?: string;
+  referrerType?: "CLIENT" | "STAFF" | "NONE";
+  referrerId?: string | null;
+  notes?: string;
+}
+
+export async function createClientAction(input: CreateClientInput) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  if (!hasPermission(ctx.clinicUser, "patients.create")) {
+    return { success: false, error: "شما مجوز ثبت پرونده جدید ندارید." };
+  }
+
+  const fullName = input.fullName?.trim();
+  if (!fullName) {
+    return { success: false, error: "نام و نام خانوادگی مراجعه‌کننده الزامی است." };
+  }
+
+  const cleanNickname = input.nickname?.trim() || null;
+
+  let normalizedPhone = "";
+  if (input.noPhone) {
+    normalizedPhone = `NO_PHONE_${ctx.clinicId.slice(0, 6)}_${Date.now()}`;
+  } else {
+    const rawPhone = normalizePersianDigits(input.phone || "").trim();
+    if (!rawPhone || !isValidIranPhone(rawPhone)) {
+      return { success: false, error: "شماره موبایل واردشده معتبر نیست." };
+    }
+    normalizedPhone = normalizeIranPhone(rawPhone);
+  }
+
+  const cleanNationalId = input.noNationalId
+    ? null
+    : normalizePersianDigits(input.nationalId || "").trim() || null;
+
+  if (!input.noNationalId && (!cleanNationalId || cleanNationalId.length !== 10)) {
+    return {
+      success: false,
+      error: "کد ملی باید ۱۰ رقم باشد یا گزینه فاقد کد ملی را انتخاب کنید.",
+    };
+  }
+
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const clinicSettings = await tx.clinic.findUnique({
+        where: { id: ctx.clinicId },
+        select: {
+          fileNumberAutoEnabled: true,
+          fileNumberStartFrom: true,
+        },
+      });
+
+      if (!input.noPhone && normalizedPhone) {
+        const duplicatePhoneClient = await tx.client.findFirst({
+          where: {
+            clinicId: ctx.clinicId,
+            user: { phone: normalizedPhone },
+          },
+          select: {
+            id: true,
+            fullName: true,
+            fileNumber: true,
+            user: { select: { fullName: true } },
+          },
+        });
+        if (duplicatePhoneClient) {
+          const displayDupName =
+            duplicatePhoneClient.fullName ||
+            duplicatePhoneClient.user.fullName ||
+            "بدون نام";
+          throw new Error(
+            `این شماره تماس قبلاً در پرونده «${displayDupName}»${
+              duplicatePhoneClient.fileNumber
+                ? ` (شماره پرونده ${duplicatePhoneClient.fileNumber})`
+                : ""
+            } در همین کلینیک ثبت شده است.`
+          );
+        }
+      }
+
+      if (!input.noNationalId && cleanNationalId) {
+        const duplicateNationalIdClient = await tx.client.findFirst({
+          where: {
+            clinicId: ctx.clinicId,
+            user: { nationalId: cleanNationalId },
+          },
+          select: {
+            id: true,
+            fullName: true,
+            fileNumber: true,
+            user: { select: { fullName: true } },
+          },
+        });
+        if (duplicateNationalIdClient) {
+          const displayDupName =
+            duplicateNationalIdClient.fullName ||
+            duplicateNationalIdClient.user.fullName ||
+            "بدون نام";
+          throw new Error(
+            `این کد ملی قبلاً در پرونده «${displayDupName}»${
+              duplicateNationalIdClient.fileNumber
+                ? ` (شماره پرونده ${duplicateNationalIdClient.fileNumber})`
+                : ""
+            } در همین کلینیک ثبت شده است.`
+          );
+        }
+      }
+
+      let targetFileNumber: number | null = input.fileNumber ?? null;
+      const autoFileEnabled = clinicSettings?.fileNumberAutoEnabled ?? true;
+      const startFrom = clinicSettings?.fileNumberStartFrom ?? 1001;
+
+      if (!targetFileNumber && autoFileEnabled) {
+        const lastClient = await tx.client.findFirst({
+          where: { clinicId: ctx.clinicId, fileNumber: { not: null } },
+          orderBy: { fileNumber: "desc" },
+          select: { fileNumber: true },
+        });
+        targetFileNumber = lastClient?.fileNumber
+          ? Math.max(lastClient.fileNumber + 1, startFrom)
+          : startFrom;
+      }
+
+      if (targetFileNumber) {
+        const existingFile = await tx.client.findFirst({
+          where: { clinicId: ctx.clinicId, fileNumber: targetFileNumber },
+        });
+        if (existingFile) {
+          throw new Error(`شماره پرونده ${targetFileNumber} قبلاً ثبت شده است.`);
+        }
+      }
+
+      let user = await tx.user.findUnique({
+        where: { phone: normalizedPhone },
+      });
+
+      if (!user && cleanNationalId) {
+        user = await tx.user.findUnique({
+          where: { nationalId: cleanNationalId },
+        });
+      }
+
+      if (!user) {
+        user = await tx.user.create({
+          data: {
+            phone: normalizedPhone,
+            fullName,
+            nationalId: cleanNationalId,
+          },
+        });
+      } else {
+        user = await tx.user.update({
+          where: { id: user.id },
+          data: {
+            fullName: user.fullName || fullName,
+            nationalId: user.nationalId || cleanNationalId,
+          },
+        });
+      }
+
+      const existingClient = await tx.client.findUnique({
+        where: {
+          userId_clinicId: {
+            userId: user.id,
+            clinicId: ctx.clinicId,
+          },
+        },
+      });
+
+      if (existingClient) {
+        throw new Error("پرونده این مراجعه‌کننده قبلاً در کلینیک ثبت شده است.");
+      }
+
+      return tx.client.create({
+        data: {
+          userId: user.id,
+          clinicId: ctx.clinicId,
+          fullName,
+          fileNumber: targetFileNumber,
+          nickname: cleanNickname,
+          gender: input.gender,
+          birthDate: input.birthDate ? new Date(input.birthDate) : null,
+          referralSource: input.referralSource || null,
+          referrerClientId:
+            input.referrerType === "CLIENT" && input.referrerId
+              ? input.referrerId
+              : null,
+          referrerStaffId:
+            input.referrerType === "STAFF" && input.referrerId
+              ? input.referrerId
+              : null,
+          notes: input.notes?.trim() || null,
+        },
+      });
+    });
+
+    revalidatePath("/clinic-dashboard/clients");
+    return { success: true, clientId: result.id };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "خطا در ثبت پرونده مراجعه‌کننده.";
+    return { success: false, error: message };
+  }
+}
+
+export async function updateClientMetaAction(
+  clientId: string,
+  data: { tag?: string | null; notes?: string | null }
+) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست نامعتبر است." };
+  if (!hasPermission(ctx.clinicUser, "patients.edit")) {
+    return { success: false, error: "مجوز ویرایش پرونده ندارید." };
+  }
+
+  await prisma.client.updateMany({
+    where: { id: clientId, clinicId: ctx.clinicId },
+    data: {
+      ...(data.tag !== undefined ? { tag: data.tag } : {}),
+      ...(data.notes !== undefined ? { notes: data.notes } : {}),
+    },
+  });
+
+  revalidatePath("/clinic-dashboard/clients");
+  revalidatePath(`/clinic-dashboard/clients/${clientId}`);
+  return { success: true };
+}
+
+async function restoreConsumablesToInventory(
+  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+  consumables: {
+    clinicProductId: string;
+    productBatchId: string | null;
+    quantity: number;
+  }[]
+) {
+  for (const cons of consumables) {
+    if (cons.quantity <= 0) continue;
+
+    if (cons.productBatchId) {
+      const batchExists = await tx.productBatch.findUnique({
+        where: { id: cons.productBatchId },
+        select: { id: true },
+      });
+
+      if (batchExists) {
+        await tx.productBatch.update({
+          where: { id: cons.productBatchId },
+          data: { quantity: { increment: cons.quantity } },
+        });
+        continue;
+      }
+    }
+
+    const fallbackBatch = await tx.productBatch.findFirst({
+      where: { clinicProductId: cons.clinicProductId },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (fallbackBatch) {
+      await tx.productBatch.update({
+        where: { id: fallbackBatch.id },
+        data: { quantity: { increment: cons.quantity } },
+      });
+    }
+  }
+}
+
+export async function validateInvoiceDiscountCodeAction(input: {
+  code: string;
+  clientId: string;
+  invoiceSubTotal: number;
+  excludeInvoiceId?: string;
+  lines: {
+    serviceId: string;
+    subServiceId: string;
+    finalPrice: number;
+    therapistId?: string | null;
+    performedAt?: string;
+  }[];
+}) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  const normalizedCode = normalizePersianDigits(input.code || "")
+    .trim()
+    .toUpperCase();
+  if (!normalizedCode) {
+    return { success: false, error: "لطفاً کد تخفیف را وارد کنید." };
+  }
+
+  const discountCode = await prisma.discountCode.findFirst({
+    where: {
+      clinicId: ctx.clinicId,
+      code: normalizedCode,
+    },
+    include: {
+      services: { select: { id: true } },
+      subServices: { select: { id: true } },
+      clients: { select: { id: true } },
+      staffs: { select: { id: true } },
+    },
+  });
+
+  if (!discountCode) {
+    return { success: false, error: "کد تخفیف واردشده معتبر نیست." };
+  }
+
+  const clientUsageCount = await prisma.discountRedemption.count({
+    where: {
+      clinicId: ctx.clinicId,
+      discountCodeId: discountCode.id,
+      clientId: input.clientId,
+      ...(input.excludeInvoiceId
+        ? { invoiceId: { not: input.excludeInvoiceId } }
+        : {}),
+    },
+  });
+
+  const effectiveUsedCount = input.excludeInvoiceId
+    ? Math.max(
+        0,
+        discountCode.usedCount -
+          (await prisma.discountRedemption.count({
+            where: {
+              discountCodeId: discountCode.id,
+              invoiceId: input.excludeInvoiceId,
+            },
+          }))
+      )
+    : discountCode.usedCount;
+
+  const evalResult = evaluateDiscountCode({
+    rule: {
+      id: discountCode.id,
+      code: discountCode.code,
+      title: discountCode.title,
+      type: discountCode.type,
+      value: discountCode.value,
+      minDiscountAmount: discountCode.minDiscountAmount,
+      maxDiscountAmount: discountCode.maxDiscountAmount,
+      validFrom: discountCode.validFrom,
+      validTo: discountCode.validTo,
+      serviceDateFrom: discountCode.serviceDateFrom,
+      serviceDateTo: discountCode.serviceDateTo,
+      minInvoiceAmount: discountCode.minInvoiceAmount,
+      maxUsageCount: discountCode.maxUsageCount,
+      maxUsagePerClient: discountCode.maxUsagePerClient,
+      usedCount: effectiveUsedCount,
+      minServicePrice: discountCode.minServicePrice,
+      maxServicePrice: discountCode.maxServicePrice,
+      minServiceCount: discountCode.minServiceCount,
+      maxServiceCount: discountCode.maxServiceCount,
+      allowWithCashback: discountCode.allowWithCashback,
+      isActive: discountCode.isActive,
+      serviceIds: discountCode.services.map((s) => s.id),
+      subServiceIds: discountCode.subServices.map((s) => s.id),
+      clientIds: discountCode.clients.map((c) => c.id),
+      staffIds: discountCode.staffs.map((s) => s.id),
+    },
+    clientId: input.clientId,
+    clientUsageCount,
+    invoiceSubTotal: input.invoiceSubTotal,
+    lines: input.lines.map((l) => ({
+      serviceId: l.serviceId,
+      subServiceId: l.subServiceId,
+      finalPrice: l.finalPrice,
+      therapistId: l.therapistId,
+      performedAt: l.performedAt ? new Date(l.performedAt) : undefined,
+    })),
+  });
+
+  if (!evalResult.valid) {
+    return { success: false, error: evalResult.error || "کد تخفیف قابل اعمال نیست." };
+  }
+
+  return {
+    success: true,
+    discountCodeId: discountCode.id,
+    code: discountCode.code,
+    title: discountCode.title,
+    discountAmount: evalResult.discountAmount,
+    allowWithCashback: discountCode.allowWithCashback,
+  };
+}
+
+export interface ServiceConsumableItemInput {
+  clinicProductId: string;
+  preferredBatchId?: string | null;
+  quantity: number;
+  sellingPrice: number;
+}
+
+export interface InvoicePaymentItemInput {
+  paymentMethod: "POS" | "CASH" | "CARD_TO_CARD" | "WALLET" | "CREDIT";
+  amount: number;
+  terminalId?: string | null;
+  creditProviderId?: string | null;
+  creditProvider?: string | null;
+  trackingCode?: string | null;
+}
+
+export interface InvoiceInstallmentItemInput {
+  amount: number;
+  dueDate: string;
+  isCheck: boolean;
+  checkNumber?: string | null;
+}
+
+export interface SaveWizardInvoiceInput {
+  invoiceId?: string;
+  clientId: string;
+  services: {
+    serviceId: string;
+    subServiceId: string;
+    performedAt: string;
+    finalPrice: number;
+    attributes: { key: string; value: string }[];
+    therapistId?: string | null;
+    assistantIds: string[];
+    referrerType: "NONE" | "STAFF" | "CLIENT";
+    referrerId?: string | null;
+    description?: string;
+    consumables: ServiceConsumableItemInput[];
+  }[];
+  discountAmount: number;
+  discountReason?: string;
+  discountCodeId?: string | null;
+  extraChargeAmount: number;
+  extraChargeReason?: string;
+  applyTax?: boolean;
+  taxAmount?: number;
+  depositAmount: number;
+  depositServiceTitle?: string;
+  paidAt: string;
+  payments: InvoicePaymentItemInput[];
+  remainingMode: "PAID" | "DEBT" | "INSTALLMENT";
+  installments: InvoiceInstallmentItemInput[];
+}
+
+export async function saveMultiServiceInvoiceAction(
+  input: SaveWizardInvoiceInput
+) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  const requiredPerm = input.invoiceId ? "services.edit" : "services.create";
+  if (!hasPermission(ctx.clinicUser, requiredPerm)) {
+    return { success: false, error: "مجوز انجام این عملیات را ندارید." };
+  }
+
+  for (const srv of input.services) {
+    if (!canAccessServiceCategory(ctx.clinicUser, requiredPerm, srv.serviceId)) {
+      return {
+        success: false,
+        error: "شما مجوز ثبت/ویرایش یکی از دسته‌بندی‌های انتخاب‌شده را ندارید.",
+      };
+    }
+  }
+
+  if (
+    input.discountAmount > 0 &&
+    !hasPermission(ctx.clinicUser, "other.discounts") &&
+    !ctx.clinicUser.isOwner
+  ) {
+    return { success: false, error: "شما مجوز اعمال تخفیف ندارید." };
+  }
+
+  try {
+    const saved = await prisma.$transaction(async (tx) => {
+      const [client, clinic] = await Promise.all([
+        tx.client.findFirst({
+          where: { id: input.clientId, clinicId: ctx.clinicId },
+        }),
+        tx.clinic.findUnique({
+          where: { id: ctx.clinicId },
+          select: {
+            vatPercent: true,
+            invoiceNumberAutoEnabled: true,
+            invoiceNumberStartFrom: true,
+            fileCompletenessConfig: true,
+          },
+        }),
+      ]);
+      if (!client) throw new Error("پرونده مراجع یافت نشد.");
+
+      const catalogServices = await tx.service.findMany({
+        where: {
+          clinicId: ctx.clinicId,
+          id: { in: Array.from(new Set(input.services.map((s) => s.serviceId))) },
+        },
+        select: { id: true, taxEnabled: true },
+      });
+      const taxEnabledMap = new Map(catalogServices.map((s) => [s.id, s.taxEnabled]));
+
+      let effectiveWalletBalance = client.walletBalance;
+      let existingInvoiceNumber: number | null = null;
+      let existingPaidAt: Date | null = null;
+
+      if (input.invoiceId) {
+        const oldInvoice = await tx.invoice.findFirst({
+          where: {
+            id: input.invoiceId,
+            clientId: client.id,
+            clinicId: ctx.clinicId,
+          },
+          include: {
+            providedServices: { include: { usedConsumables: true } },
+            payments: { orderBy: { createdAt: "asc" } },
+            discountRedemptions: true,
+          },
+        });
+        if (!oldInvoice) throw new Error("فاکتور مورد نظر جهت ویرایش یافت نشد.");
+
+        existingInvoiceNumber = oldInvoice.invoiceNumber;
+        existingPaidAt =
+          oldInvoice.payments[0]?.paidAt ??
+          oldInvoice.payments[0]?.createdAt ??
+          oldInvoice.createdAt;
+
+        for (const oldSrv of oldInvoice.providedServices) {
+          await restoreConsumablesToInventory(tx, oldSrv.usedConsumables);
+        }
+
+        // برگشت استفاده قبلی کد تخفیف
+        if (oldInvoice.discountRedemptions.length > 0) {
+          for (const red of oldInvoice.discountRedemptions) {
+            await tx.discountCode.updateMany({
+              where: { id: red.discountCodeId, usedCount: { gt: 0 } },
+              data: { usedCount: { decrement: 1 } },
+            });
+          }
+          await tx.discountRedemption.deleteMany({
+            where: { invoiceId: oldInvoice.id },
+          });
+        }
+
+        const oldWalletSpent = oldInvoice.payments
+          .filter((p) => p.paymentMethod === "WALLET")
+          .reduce((sum, p) => sum + p.amount, 0);
+
+        const oldDepositCredited = oldInvoice.depositAmount || 0;
+        const oldCashbackCredited =
+          oldInvoice.cashbackCredited && oldInvoice.cashbackAmount > 0
+            ? oldInvoice.cashbackAmount
+            : 0;
+
+        if (oldCashbackCredited > 0) {
+          await tx.walletTransaction.create({
+            data: {
+              clientId: client.id,
+              type: "CASHBACK_REVERSAL",
+              source: "CASHBACK_REVERSAL",
+              amount: oldCashbackCredited,
+              invoiceId: oldInvoice.id,
+              paymentMethod: "CASHBACK",
+              description: `برگشت کش‌بک بابت ویرایش فاکتور #${oldInvoice.invoiceNumber ?? ""}`,
+              createdById: ctx.clinicUserId,
+            },
+          });
+        }
+
+        const walletDelta = oldWalletSpent - oldDepositCredited - oldCashbackCredited;
+
+        if (walletDelta !== 0) {
+          effectiveWalletBalance += walletDelta;
+          await tx.client.update({
+            where: { id: client.id },
+            data: { walletBalance: { increment: walletDelta } },
+          });
+        }
+
+        await tx.providedService.deleteMany({
+          where: { invoiceId: oldInvoice.id },
+        });
+        await tx.payment.deleteMany({
+          where: { invoiceId: oldInvoice.id },
+        });
+        await tx.invoiceInstallment.deleteMany({
+          where: { invoiceId: oldInvoice.id },
+        });
+      }
+
+      // بررسی کد تخفیف در سمت سرور در صورت انتخاب
+      let appliedDiscountCodeId: string | null = null;
+      let appliedDiscountAllowsCashback = false;
+      let effectiveDiscountAmount = input.discountAmount;
+      let effectiveDiscountReason = input.discountReason?.trim() || null;
+
+      if (input.discountCodeId) {
+        const dCode = await tx.discountCode.findFirst({
+          where: { id: input.discountCodeId, clinicId: ctx.clinicId },
+          include: {
+            services: { select: { id: true } },
+            subServices: { select: { id: true } },
+            clients: { select: { id: true } },
+            staffs: { select: { id: true } },
+          },
+        });
+        if (!dCode) {
+          throw new Error("کد تخفیف انتخاب‌شده یافت نشد.");
+        }
+
+        const clientUsageCount = await tx.discountRedemption.count({
+          where: {
+            clinicId: ctx.clinicId,
+            discountCodeId: dCode.id,
+            clientId: client.id,
+          },
+        });
+
+        const servicesSubTotal = input.services.reduce(
+          (sum, s) =>
+            sum +
+            Math.max(0, Math.round(s.finalPrice)) +
+            s.consumables.reduce(
+              (cSum, c) => cSum + Math.round((c.quantity || 0) * (c.sellingPrice || 0)),
+              0
+            ),
+          0
+        );
+
+        const evalRes = evaluateDiscountCode({
+          rule: {
+            id: dCode.id,
+            code: dCode.code,
+            title: dCode.title,
+            type: dCode.type,
+            value: dCode.value,
+            minDiscountAmount: dCode.minDiscountAmount,
+            maxDiscountAmount: dCode.maxDiscountAmount,
+            validFrom: dCode.validFrom,
+            validTo: dCode.validTo,
+            serviceDateFrom: dCode.serviceDateFrom,
+            serviceDateTo: dCode.serviceDateTo,
+            minInvoiceAmount: dCode.minInvoiceAmount,
+            maxUsageCount: dCode.maxUsageCount,
+            maxUsagePerClient: dCode.maxUsagePerClient,
+            usedCount: dCode.usedCount,
+            minServicePrice: dCode.minServicePrice,
+            maxServicePrice: dCode.maxServicePrice,
+            minServiceCount: dCode.minServiceCount,
+            maxServiceCount: dCode.maxServiceCount,
+            allowWithCashback: dCode.allowWithCashback,
+            isActive: dCode.isActive,
+            serviceIds: dCode.services.map((s) => s.id),
+            subServiceIds: dCode.subServices.map((s) => s.id),
+            clientIds: dCode.clients.map((c) => c.id),
+            staffIds: dCode.staffs.map((s) => s.id),
+          },
+          clientId: client.id,
+          clientUsageCount,
+          invoiceSubTotal: servicesSubTotal,
+          lines: input.services.map((s) => ({
+            serviceId: s.serviceId,
+            subServiceId: s.subServiceId,
+            finalPrice: s.finalPrice,
+            therapistId: s.therapistId,
+            performedAt: new Date(s.performedAt),
+          })),
+        });
+
+        if (!evalRes.valid) {
+          throw new Error(evalRes.error || "کد تخفیف معتبر نیست.");
+        }
+
+        appliedDiscountCodeId = dCode.id;
+        appliedDiscountAllowsCashback = dCode.allowWithCashback;
+        effectiveDiscountAmount = evalRes.discountAmount;
+        if (!effectiveDiscountReason) {
+          effectiveDiscountReason = `کد تخفیف ${dCode.code} (${dCode.title})`;
+        }
+      }
+
+      const creditProviders = await tx.clinicCreditProvider.findMany({
+        where: { clinicId: ctx.clinicId },
+      });
+      const activeTerminalsCount = await tx.paymentTerminal.count({
+        where: { clinicId: ctx.clinicId, isActive: true },
+      });
+
+      const calc = calculateInvoiceFinancials({
+        services: input.services.map((s) => ({
+          finalPrice: s.finalPrice,
+          taxEnabled: Boolean(taxEnabledMap.get(s.serviceId)),
+          consumables: s.consumables.map((c) => ({
+            quantity: c.quantity,
+            sellingPrice: c.sellingPrice,
+          })),
+        })),
+        discountAmount: effectiveDiscountAmount,
+        extraChargeAmount: input.extraChargeAmount,
+        depositAmount: input.depositAmount,
+        depositServiceSelected: Boolean(input.depositServiceTitle?.trim()),
+        vatPercent: clinic?.vatPercent ?? 0,
+        applyTax: Boolean(input.applyTax),
+        payments: input.payments,
+        remainingMode:
+          input.remainingMode === "PAID" ? "DEBT" : input.remainingMode,
+        installments: input.installments,
+        creditProviders,
+        clientWalletBalance: effectiveWalletBalance,
+        hasActiveTerminals: activeTerminalsCount > 0,
+      });
+
+      if (calc.validationError) {
+        throw new Error(calc.validationError);
+      }
+
+      // محاسبه کش‌بک فعال
+      const configObj =
+        clinic?.fileCompletenessConfig &&
+        typeof clinic.fileCompletenessConfig === "object" &&
+        !Array.isArray(clinic.fileCompletenessConfig)
+          ? (clinic.fileCompletenessConfig as Record<string, unknown>)
+          : {};
+      const discountSettings =
+        configObj.discountSettings && typeof configObj.discountSettings === "object"
+          ? (configObj.discountSettings as { allowCombineWithCashback?: boolean })
+          : {};
+      const clinicAllowCombine =
+        Boolean(discountSettings.allowCombineWithCashback) ||
+        appliedDiscountAllowsCashback;
+
+      const activeCashbackRules = await tx.cashbackRule.findMany({
+        where: { clinicId: ctx.clinicId, isActive: true },
+        include: {
+          services: { select: { id: true } },
+          subServices: { select: { id: true } },
+        },
+      });
+
+      const cashbackCalc = calculateInvoiceCashback({
+        rules: activeCashbackRules.map((r) => ({
+          id: r.id,
+          title: r.title,
+          type: r.type,
+          value: r.value,
+          maxCashbackAmount: r.maxCashbackAmount,
+          validFrom: r.validFrom,
+          validTo: r.validTo,
+          allowWithDiscountCode: r.allowWithDiscountCode,
+          isActive: r.isActive,
+          serviceIds: r.services.map((s) => s.id),
+          subServiceIds: r.subServices.map((s) => s.id),
+        })),
+        lines: input.services.map((s) => ({
+          serviceId: s.serviceId,
+          subServiceId: s.subServiceId,
+          finalPrice: s.finalPrice,
+          therapistId: s.therapistId,
+          performedAt: new Date(s.performedAt),
+        })),
+        hasAppliedDiscountCode: Boolean(appliedDiscountCodeId),
+        clinicAllowCombine,
+      });
+
+      const shouldCreditCashbackNow =
+        calc.status === "PAID" && cashbackCalc.totalCashback > 0;
+
+      const invoiceAutoEnabled = clinic?.invoiceNumberAutoEnabled ?? true;
+      const invoiceStartFrom = clinic?.invoiceNumberStartFrom ?? 150001;
+
+      let resolvedInvoiceNumber: number | null = existingInvoiceNumber;
+      if (!resolvedInvoiceNumber && invoiceAutoEnabled) {
+        const lastInv = await tx.invoice.findFirst({
+          where: { clinicId: ctx.clinicId, invoiceNumber: { not: null } },
+          orderBy: { invoiceNumber: "desc" },
+          select: { invoiceNumber: true },
+        });
+        resolvedInvoiceNumber = lastInv?.invoiceNumber
+          ? Math.max(lastInv.invoiceNumber + 1, invoiceStartFrom)
+          : invoiceStartFrom;
+      }
+
+      const invoice = input.invoiceId
+        ? await tx.invoice.update({
+            where: { id: input.invoiceId },
+            data: {
+              subTotalAmount: calc.subTotal,
+              discountAmount: calc.discountAmount,
+              discountReason: effectiveDiscountReason,
+              discountCodeId: appliedDiscountCodeId,
+              extraChargeAmount: calc.extraChargeAmount,
+              extraChargeReason: input.extraChargeReason?.trim() || null,
+              taxAmount: calc.taxAmount,
+              depositAmount: calc.depositAmount,
+              depositServiceTitle:
+                calc.depositAmount > 0
+                  ? input.depositServiceTitle?.trim() || null
+                  : null,
+              creditFeeAmount: calc.creditFeeTotal,
+              totalAmount: calc.finalTotal,
+              paidAmount: calc.paidSum,
+              cashbackAmount: cashbackCalc.totalCashback,
+              cashbackCredited: shouldCreditCashbackNow,
+              status: calc.status,
+            },
+          })
+        : await tx.invoice.create({
+            data: {
+              clinicId: ctx.clinicId,
+              clientId: client.id,
+              invoiceNumber: resolvedInvoiceNumber,
+              subTotalAmount: calc.subTotal,
+              discountAmount: calc.discountAmount,
+              discountReason: effectiveDiscountReason,
+              discountCodeId: appliedDiscountCodeId,
+              extraChargeAmount: calc.extraChargeAmount,
+              extraChargeReason: input.extraChargeReason?.trim() || null,
+              taxAmount: calc.taxAmount,
+              depositAmount: calc.depositAmount,
+              depositServiceTitle:
+                calc.depositAmount > 0
+                  ? input.depositServiceTitle?.trim() || null
+                  : null,
+              creditFeeAmount: calc.creditFeeTotal,
+              totalAmount: calc.finalTotal,
+              paidAmount: calc.paidSum,
+              cashbackAmount: cashbackCalc.totalCashback,
+              cashbackCredited: shouldCreditCashbackNow,
+              status: calc.status,
+            },
+          });
+
+      if (appliedDiscountCodeId) {
+        await tx.discountRedemption.create({
+          data: {
+            clinicId: ctx.clinicId,
+            discountCodeId: appliedDiscountCodeId,
+            invoiceId: invoice.id,
+            clientId: client.id,
+            discountAmount: calc.discountAmount,
+          },
+        });
+        await tx.discountCode.update({
+          where: { id: appliedDiscountCodeId },
+          data: { usedCount: { increment: 1 } },
+        });
+      }
+
+      for (const srv of input.services) {
+        let therapistNameSnapshot: string | null = null;
+        if (srv.therapistId) {
+          const therapist = await tx.clinicUser.findUnique({
+            where: { id: srv.therapistId },
+            include: { user: { select: { fullName: true } } },
+          });
+          therapistNameSnapshot = therapist?.user?.fullName || null;
+        }
+
+        let totalConsumableCost = 0;
+        const usedConsumablesData: {
+          clinicProductId: string;
+          productBatchId: string | null;
+          quantity: number;
+          sellingPrice: number | null;
+          unitCost: number;
+        }[] = [];
+
+        for (const cons of srv.consumables) {
+          if (cons.quantity <= 0) continue;
+
+          const batches = await tx.productBatch.findMany({
+            where: {
+              clinicProductId: cons.clinicProductId,
+              quantity: { gt: 0 },
+              clinicProduct: { clinicId: ctx.clinicId },
+            },
+            orderBy: [{ expirationDate: "asc" }, { createdAt: "asc" }],
+          });
+
+          const sortedBatches = [...batches].sort((a, b) => {
+            if (cons.preferredBatchId) {
+              if (a.id === cons.preferredBatchId) return -1;
+              if (b.id === cons.preferredBatchId) return 1;
+            }
+            const aExact =
+              a.exclusiveSubServiceId === srv.subServiceId &&
+              a.exclusiveTherapistId === srv.therapistId;
+            const bExact =
+              b.exclusiveSubServiceId === srv.subServiceId &&
+              b.exclusiveTherapistId === srv.therapistId;
+            if (aExact !== bExact) return aExact ? -1 : 1;
+            return 0;
+          });
+
+          let rem = cons.quantity;
+          for (const batch of sortedBatches) {
+            if (rem <= 0) break;
+            const take = Math.min(batch.quantity, rem);
+            await tx.productBatch.update({
+              where: { id: batch.id },
+              data: { quantity: { decrement: take } },
+            });
+            totalConsumableCost += Math.round(take * batch.purchasePrice);
+            usedConsumablesData.push({
+              clinicProductId: cons.clinicProductId,
+              productBatchId: batch.id,
+              quantity: take,
+              sellingPrice:
+                cons.sellingPrice > 0 ? Math.round(cons.sellingPrice) : null,
+              unitCost: batch.purchasePrice,
+            });
+            rem -= take;
+          }
+
+          if (rem > 0) {
+            const latestBatchForCost = await tx.productBatch.findFirst({
+              where: {
+                clinicProductId: cons.clinicProductId,
+                clinicProduct: { clinicId: ctx.clinicId },
+              },
+              orderBy: { createdAt: "desc" },
+              select: { purchasePrice: true },
+            });
+
+            const estimatedUnitCost = latestBatchForCost?.purchasePrice ?? 0;
+            totalConsumableCost += Math.round(rem * estimatedUnitCost);
+
+            usedConsumablesData.push({
+              clinicProductId: cons.clinicProductId,
+              productBatchId: null,
+              quantity: rem,
+              sellingPrice:
+                cons.sellingPrice > 0 ? Math.round(cons.sellingPrice) : null,
+              unitCost: estimatedUnitCost,
+            });
+          }
+        }
+
+        const rev = Math.max(0, Math.round(srv.finalPrice));
+        await tx.providedService.create({
+          data: {
+            invoiceId: invoice.id,
+            clientId: client.id,
+            subServiceId: srv.subServiceId,
+            therapistId: srv.therapistId || null,
+            therapistNameSnapshot,
+            referrerId:
+              srv.referrerType === "STAFF" && srv.referrerId
+                ? srv.referrerId
+                : null,
+            referrerClientId:
+              srv.referrerType === "CLIENT" && srv.referrerId
+                ? srv.referrerId
+                : null,
+            createdById: ctx.clinicUserId,
+            performedAt: new Date(srv.performedAt),
+            finalPrice: rev,
+            attributes: srv.attributes,
+            description: srv.description?.trim() || null,
+            clinicNetProfit: Math.max(0, rev - totalConsumableCost),
+            assistants:
+              srv.assistantIds.length > 0
+                ? { connect: srv.assistantIds.map((id) => ({ id })) }
+                : undefined,
+            usedConsumables:
+              usedConsumablesData.length > 0
+                ? { create: usedConsumablesData }
+                : undefined,
+          },
+        });
+      }
+
+      const parsedInputPaidAt = input.paidAt ? new Date(input.paidAt) : null;
+      const paidAtDate =
+        parsedInputPaidAt && !Number.isNaN(parsedInputPaidAt.getTime())
+          ? parsedInputPaidAt
+          : existingPaidAt ?? new Date();
+
+      for (let i = 0; i < input.payments.length; i++) {
+        const pay = input.payments[i];
+        if ((Number(pay.amount) || 0) <= 0) continue;
+
+        const creditInfo = calc.creditBreakdown[i];
+        await tx.payment.create({
+          data: {
+            invoiceId: invoice.id,
+            amount: creditInfo ? creditInfo.totalCharge : Math.round(pay.amount),
+            paymentMethod: pay.paymentMethod,
+            terminalId:
+              pay.paymentMethod === "POS" ? pay.terminalId || null : null,
+            creditProviderId:
+              pay.paymentMethod === "CREDIT"
+                ? pay.creditProviderId || null
+                : null,
+            creditProvider:
+              pay.paymentMethod === "CREDIT"
+                ? creditInfo?.providerTitle || pay.creditProvider || null
+                : null,
+            creditPrincipal: creditInfo?.principal ?? 0,
+            creditClientFee: creditInfo?.clientFee ?? 0,
+            creditClinicCost: creditInfo?.clinicCost ?? 0,
+            trackingCode: pay.trackingCode?.trim() || null,
+            status: "COMPLETED",
+            paidAt: paidAtDate,
+          },
+        });
+      }
+
+      const invoiceLabel = resolvedInvoiceNumber ? `#${resolvedInvoiceNumber}` : "";
+
+      if (calc.walletUsedTotal > 0) {
+        await tx.client.update({
+          where: { id: client.id },
+          data: { walletBalance: { decrement: calc.walletUsedTotal } },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            clientId: client.id,
+            type: "WITHDRAW",
+            source: "INVOICE_PAYMENT",
+            invoiceId: invoice.id,
+            amount: calc.walletUsedTotal,
+            paymentMethod: "INVOICE_PAYMENT",
+            description: `${input.invoiceId ? "ویرایش پرداخت" : "پرداخت"} فاکتور ${invoiceLabel}`.trim(),
+            createdById: ctx.clinicUserId,
+          },
+        });
+      }
+
+      if (calc.depositAmount > 0) {
+        await tx.client.update({
+          where: { id: client.id },
+          data: { walletBalance: { increment: calc.depositAmount } },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            clientId: client.id,
+            type: "DEPOSIT",
+            source: "DEPOSIT",
+            invoiceId: invoice.id,
+            amount: calc.depositAmount,
+            paymentMethod: "DEPOSIT",
+            description: `بیعانه بابت سرویس «${input.depositServiceTitle}» — فاکتور ${invoiceLabel}`.trim(),
+            createdById: ctx.clinicUserId,
+          },
+        });
+      }
+
+      // واریز کش‌بک فقط در صورت تسویه کامل فاکتور
+      if (shouldCreditCashbackNow) {
+        await tx.client.update({
+          where: { id: client.id },
+          data: { walletBalance: { increment: cashbackCalc.totalCashback } },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            clientId: client.id,
+            type: "CASHBACK",
+            source: "CASHBACK",
+            amount: cashbackCalc.totalCashback,
+            invoiceId: invoice.id,
+            cashbackRuleId: cashbackCalc.matchedRuleId,
+            paymentMethod: "CASHBACK",
+            description: `پاداش کش‌بک${cashbackCalc.matchedRuleTitle ? ` (${cashbackCalc.matchedRuleTitle})` : ""} بابت تسویه کامل فاکتور ${invoiceLabel}`.trim(),
+            createdById: ctx.clinicUserId,
+          },
+        });
+      }
+
+      if (calc.remaining > 0 && input.remainingMode === "INSTALLMENT") {
+        await tx.invoiceInstallment.createMany({
+          data: input.installments.map((ins, idx) => ({
+            invoiceId: invoice.id,
+            installmentNumber: idx + 1,
+            amount: Math.round(ins.amount),
+            dueDate: new Date(ins.dueDate),
+            isCheck: ins.isCheck,
+            checkNumber: ins.checkNumber?.trim() || null,
+            status: "PENDING",
+          })),
+        });
+      }
+
+      return invoice;
+    });
+
+    revalidatePath("/clinic-dashboard/clients");
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/wallet`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/financial-records`);
+    revalidatePath("/clinic-dashboard/inventory/products");
+    revalidatePath("/clinic-dashboard/discounts");
+
+    return {
+      success: true,
+      invoiceId: saved.id,
+      invoiceNumber: saved.invoiceNumber,
+      cashbackCredited: saved.cashbackCredited,
+      cashbackAmount: saved.cashbackAmount,
+    };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "خطا در ثبت فاکتور.",
+    };
+  }
+}
+
+export async function deleteFullInvoiceAction(
+  clientId: string,
+  invoiceId: string
+) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  if (!hasPermission(ctx.clinicUser, "services.delete")) {
+    return { success: false, error: "شما مجوز حذف سرویس و فاکتور را ندارید." };
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const invoice = await tx.invoice.findFirst({
+        where: {
+          id: invoiceId,
+          clientId,
+          clinicId: ctx.clinicId,
+        },
+        include: {
+          providedServices: { include: { usedConsumables: true } },
+          payments: true,
+          discountRedemptions: true,
+        },
+      });
+
+      if (!invoice) throw new Error("فاکتور مورد نظر یافت نشد.");
+
+      for (const srv of invoice.providedServices) {
+        await restoreConsumablesToInventory(tx, srv.usedConsumables);
+      }
+
+      // برگشت شمارنده کد تخفیف
+      if (invoice.discountRedemptions.length > 0) {
+        for (const red of invoice.discountRedemptions) {
+          await tx.discountCode.updateMany({
+            where: { id: red.discountCodeId, usedCount: { gt: 0 } },
+            data: { usedCount: { decrement: 1 } },
+          });
+        }
+      }
+
+      const walletPaid = invoice.payments
+        .filter((p) => p.paymentMethod === "WALLET")
+        .reduce((sum, p) => sum + p.amount, 0);
+
+      if (walletPaid > 0) {
+        await tx.client.update({
+          where: { id: clientId },
+          data: { walletBalance: { increment: walletPaid } },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            clientId,
+            type: "REFUND",
+            source: "INVOICE_PAYMENT",
+            amount: walletPaid,
+            paymentMethod: "WALLET_REFUND",
+            description: `بازگشت وجه پرداختی بابت حذف فاکتور #${invoice.invoiceNumber ?? ""}`,
+            createdById: ctx.clinicUserId,
+          },
+        });
+      }
+
+      const depositToRevert = invoice.depositAmount || 0;
+      if (depositToRevert > 0) {
+        await tx.client.update({
+          where: { id: clientId },
+          data: { walletBalance: { decrement: depositToRevert } },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            clientId,
+            type: "WITHDRAW",
+            source: "DEPOSIT",
+            amount: depositToRevert,
+            paymentMethod: "INVOICE_CANCEL",
+            description: `کسر بیعانه بابت حذف فاکتور #${invoice.invoiceNumber ?? ""}`,
+            createdById: ctx.clinicUserId,
+          },
+        });
+      }
+
+      // برگشت کش‌بک واریزشده
+      if (invoice.cashbackCredited && invoice.cashbackAmount > 0) {
+        await tx.client.update({
+          where: { id: clientId },
+          data: { walletBalance: { decrement: invoice.cashbackAmount } },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            clientId,
+            type: "CASHBACK_REVERSAL",
+            source: "CASHBACK_REVERSAL",
+            amount: invoice.cashbackAmount,
+            paymentMethod: "CASHBACK",
+            description: `کسر کش‌بک بابت حذف فاکتور #${invoice.invoiceNumber ?? ""}`,
+            createdById: ctx.clinicUserId,
+          },
+        });
+      }
+
+      await tx.invoice.delete({
+        where: { id: invoice.id },
+      });
+    });
+
+    revalidatePath("/clinic-dashboard/clients");
+    revalidatePath(`/clinic-dashboard/clients/${clientId}`);
+    revalidatePath(`/clinic-dashboard/clients/${clientId}/wallet`);
+    revalidatePath(`/clinic-dashboard/clients/${clientId}/financial-records`);
+    revalidatePath("/clinic-dashboard/inventory/products");
+    revalidatePath("/clinic-dashboard/discounts");
+
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "خطا در حذف فاکتور.",
+    };
+  }
+}
+
+export async function createWalletTransactionAction(input: {
+  clientId: string;
+  type: "DEPOSIT" | "REFUND";
+  amount: number;
+  paymentMethod: string;
+  terminalId?: string | null;
+  description: string;
+}) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  if (!hasPermission(ctx.clinicUser, "finance.accounting")) {
+    return { success: false, error: "شما مجوز ثبت تراکنش مالی ندارید." };
+  }
+
+  const amount = Math.round(input.amount);
+  if (amount <= 0) {
+    return { success: false, error: "مبلغ تراکنش باید بزرگتر از صفر باشد." };
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const client = await tx.client.findFirst({
+        where: { id: input.clientId, clinicId: ctx.clinicId },
+      });
+      if (!client) throw new Error("پرونده مراجع یافت نشد.");
+
+      if (input.type === "REFUND" && client.walletBalance < amount) {
+        throw new Error("موجودی کیف پول برای استرداد کافی نیست.");
+      }
+
+      await tx.client.update({
+        where: { id: client.id },
+        data: {
+          walletBalance:
+            input.type === "DEPOSIT"
+              ? { increment: amount }
+              : { decrement: amount },
+        },
+      });
+
+      await tx.walletTransaction.create({
+        data: {
+          clientId: client.id,
+          type: input.type,
+          source: "MANUAL",
+          amount,
+          paymentMethod: input.paymentMethod,
+          terminalId: input.terminalId || null,
+          description: input.description.trim(),
+          createdById: ctx.clinicUserId,
+        },
+      });
+    });
+
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/wallet`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}`);
+    return { success: true };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "خطا در ثبت تراکنش کیف پول.";
+    return { success: false, error: message };
+  }
+}
+
+export async function settleInvoiceOrInstallmentAction(input: {
+  clientId: string;
+  invoiceId: string;
+  installmentId?: string | null;
+  amount: number;
+  paymentMethod: "POS" | "CASH" | "CARD_TO_CARD" | "WALLET" | "CREDIT";
+  terminalId?: string | null;
+  creditProvider?: string | null;
+  trackingCode?: string | null;
+}) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  if (!hasPermission(ctx.clinicUser, "finance.accounting")) {
+    return { success: false, error: "شما مجوز ثبت پرداختی مالی ندارید." };
+  }
+
+  const amount = Math.round(input.amount);
+  if (amount <= 0) {
+    return { success: false, error: "مبلغ پرداختی باید بزرگتر از صفر باشد." };
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const invoice = await tx.invoice.findFirst({
+        where: {
+          id: input.invoiceId,
+          clientId: input.clientId,
+          clinicId: ctx.clinicId,
+        },
+        include: { client: true },
+      });
+
+      if (!invoice) throw new Error("فاکتور مورد نظر یافت نشد.");
+
+      const currentRemaining = Math.max(0, invoice.totalAmount - invoice.paidAmount);
+      if (amount > currentRemaining) {
+        throw new Error("مبلغ پرداختی از مانده بدهی فاکتور بیشتر است.");
+      }
+
+      if (input.paymentMethod === "WALLET") {
+        if (invoice.client.walletBalance < amount) {
+          throw new Error("موجودی کیف پول مراجع کافی نیست.");
+        }
+        await tx.client.update({
+          where: { id: invoice.clientId },
+          data: { walletBalance: { decrement: amount } },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            clientId: invoice.clientId,
+            type: "WITHDRAW",
+            source: "INVOICE_PAYMENT",
+            invoiceId: invoice.id,
+            amount,
+            paymentMethod: "INVOICE_PAYMENT",
+            description: `تسویه بدهی/قسط فاکتور #${invoice.invoiceNumber}`,
+            createdById: ctx.clinicUserId,
+          },
+        });
+      }
+
+      await tx.payment.create({
+        data: {
+          invoiceId: invoice.id,
+          amount,
+          paymentMethod: input.paymentMethod,
+          terminalId: input.paymentMethod === "POS" ? input.terminalId || null : null,
+          creditProvider:
+            input.paymentMethod === "CREDIT"
+              ? input.creditProvider?.trim() || null
+              : null,
+          trackingCode: input.trackingCode?.trim() || null,
+          status: "COMPLETED",
+        },
+      });
+
+      if (input.installmentId) {
+        await tx.invoiceInstallment.update({
+          where: { id: input.installmentId },
+          data: {
+            status: "PAID",
+            paidAt: new Date(),
+          },
+        });
+      }
+
+      const newPaidAmount = invoice.paidAmount + amount;
+      const newStatus =
+        newPaidAmount >= invoice.totalAmount
+          ? "PAID"
+          : invoice.status === "INSTALLMENT"
+          ? "INSTALLMENT"
+          : "PARTIAL";
+
+      const shouldCreditCashbackNow =
+        newStatus === "PAID" &&
+        !invoice.cashbackCredited &&
+        invoice.cashbackAmount > 0;
+
+      await tx.invoice.update({
+        where: { id: invoice.id },
+        data: {
+          paidAmount: newPaidAmount,
+          status: newStatus,
+          ...(shouldCreditCashbackNow ? { cashbackCredited: true } : {}),
+        },
+      });
+
+      if (shouldCreditCashbackNow) {
+        await tx.client.update({
+          where: { id: invoice.clientId },
+          data: { walletBalance: { increment: invoice.cashbackAmount } },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            clientId: invoice.clientId,
+            type: "CASHBACK",
+            source: "CASHBACK",
+            invoiceId: invoice.id,
+            amount: invoice.cashbackAmount,
+            paymentMethod: "CASHBACK",
+            description: `پاداش کش‌بک بابت تسویه کامل فاکتور #${invoice.invoiceNumber ?? ""}`,
+            createdById: ctx.clinicUserId,
+          },
+        });
+      }
+    });
+
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/financial-records`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/wallet`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}`);
+    return { success: true };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "خطا در ثبت پرداخت.";
+    return { success: false, error: message };
+  }
+}
+
+export interface UpdateClientAdditionalInfoInput {
+  clientId: string;
+  fullName: string;
+  phone?: string;
+  nationalId?: string;
+  gender?: string;
+  birthDate?: string | null;
+  tag?: string | null;
+  additionalInfo: {
+    fatherName?: string;
+    secondaryPhone?: string;
+    maritalStatus?: string;
+    marriageDate?: string | null;
+    educationLevel?: string;
+    fieldOfStudy?: string;
+    insurance?: string;
+    occupation?: string;
+    postalCode?: string;
+    address?: string;
+  };
+}
+
+export async function updateClientAdditionalInfoAction(
+  input: UpdateClientAdditionalInfoInput
+) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  if (!hasPermission(ctx.clinicUser, "patients.edit")) {
+    return { success: false, error: "شما مجوز ویرایش پرونده ندارید." };
+  }
+
+  const fullName = input.fullName?.trim();
+  if (!fullName) {
+    return { success: false, error: "نام و نام خانوادگی الزامی است." };
+  }
+
+  try {
+    const client = await prisma.client.findFirst({
+      where: { id: input.clientId, clinicId: ctx.clinicId },
+      include: { user: true },
+    });
+
+    if (!client) {
+      return { success: false, error: "پرونده مراجع یافت نشد." };
+    }
+
+    const rawPhone = normalizePersianDigits(input.phone || "").trim();
+    const rawNationalId = normalizePersianDigits(input.nationalId || "").trim();
+
+    let updatedPhone = client.user.phone;
+    if (rawPhone) {
+      if (!isValidIranPhone(rawPhone)) {
+        return { success: false, error: "شماره موبایل واردشده معتبر نیست." };
+      }
+      updatedPhone = normalizeIranPhone(rawPhone);
+    }
+
+    if (rawNationalId && rawNationalId.length !== 10) {
+      return { success: false, error: "کد ملی باید ۱۰ رقم باشد." };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: client.userId },
+        data: {
+          fullName: client.user.fullName || fullName,
+          phone: updatedPhone,
+          nationalId: rawNationalId || null,
+        },
+      });
+
+      await tx.client.update({
+        where: { id: client.id },
+        data: {
+          fullName,
+          gender: input.gender || null,
+          birthDate: input.birthDate ? new Date(input.birthDate) : null,
+          tag: input.tag === "NONE" ? null : input.tag || null,
+          additionalInfo: input.additionalInfo,
+        },
+      });
+    });
+
+    revalidatePath("/clinic-dashboard/clients");
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/additional-info`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/detail`);
+    return { success: true };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "خطا در ذخیره اطلاعات تکمیلی.";
+    return { success: false, error: message };
+  }
+}
+
+export interface UpdateClientMedicalRecordInput {
+  clientId: string;
+  medicalRecord: {
+    conditions: string[];
+    surgeryCount?: string;
+    allergies?: string;
+    cosmeticHistory?: string;
+    specialDisease?: string;
+    medications?: string;
+    heightCm?: string;
+    weightKg?: string;
+    weightGainLastYear?: string;
+    weightLossLastYear?: string;
+    notes?: string;
+  };
+}
+
+export async function updateClientMedicalRecordAction(
+  input: UpdateClientMedicalRecordInput
+) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  if (!hasPermission(ctx.clinicUser, "patients.edit")) {
+    return { success: false, error: "شما مجوز ویرایش پرونده پزشکی ندارید." };
+  }
+
+  const updated = await prisma.client.updateMany({
+    where: { id: input.clientId, clinicId: ctx.clinicId },
+    data: {
+      medicalRecord: input.medicalRecord,
+    },
+  });
+
+  if (updated.count === 0) {
+    return { success: false, error: "پرونده مراجع یافت نشد." };
+  }
+
+  revalidatePath(`/clinic-dashboard/clients/${input.clientId}/medical-file`);
+  revalidatePath(`/clinic-dashboard/clients/${input.clientId}/detail`);
+  return { success: true };
+}
+
+export async function addClientAttachmentAction(input: {
+  clientId: string;
+  title: string;
+  fileUrl: string;
+  fileType?: string;
+}) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  if (!hasPermission(ctx.clinicUser, "patients.edit")) {
+    return { success: false, error: "شما مجوز افزودن ضمیمه ندارید." };
+  }
+
+  if (!input.title.trim() || !input.fileUrl.trim()) {
+    return { success: false, error: "عنوان و فایل ضمیمه الزامی است." };
+  }
+
+  const client = await prisma.client.findFirst({
+    where: { id: input.clientId, clinicId: ctx.clinicId },
+  });
+  if (!client) return { success: false, error: "پرونده مراجع یافت نشد." };
+
+  await prisma.clientAttachment.create({
+    data: {
+      clientId: client.id,
+      title: input.title.trim(),
+      fileUrl: input.fileUrl.trim(),
+      fileType: input.fileType || "OTHER",
+      uploadedById: ctx.clinicUserId,
+    },
+  });
+
+  revalidatePath(`/clinic-dashboard/clients/${input.clientId}/attachments`);
+  return { success: true };
+}
+
+export async function deleteClientAttachmentAction(
+  clientId: string,
+  attachmentId: string
+) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  if (!hasPermission(ctx.clinicUser, "patients.edit")) {
+    return { success: false, error: "شما مجوز حذف ضمیمه ندارید." };
+  }
+
+  await prisma.clientAttachment.deleteMany({
+    where: {
+      id: attachmentId,
+      client: { id: clientId, clinicId: ctx.clinicId },
+    },
+  });
+
+  revalidatePath(`/clinic-dashboard/clients/${clientId}/attachments`);
+  return { success: true };
+}
+
+export async function sendClientQuickSmsAction(input: {
+  clientId: string;
+  title?: string;
+  messageBody: string;
+}) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  if (!hasPermission(ctx.clinicUser, "other.messages")) {
+    return { success: false, error: "شما مجوز ارسال پیامک ندارید." };
+  }
+
+  const body = input.messageBody?.trim();
+  if (!body) {
+    return { success: false, error: "متن پیامک نمی‌تواند خالی باشد." };
+  }
+
+  const client = await prisma.client.findFirst({
+    where: { id: input.clientId, clinicId: ctx.clinicId },
+    include: {
+      user: { select: { phone: true } },
+      clinic: { select: { smsBalance: true } },
+    },
+  });
+
+  if (!client) return { success: false, error: "پرونده مراجع یافت نشد." };
+  if (client.user.phone.startsWith("NO_PHONE_")) {
+    return { success: false, error: "برای این مراجع شماره موبایل ثبت نشده است." };
+  }
+
+  const partsCount = Math.max(1, Math.ceil(body.length / 70));
+  if (client.clinic.smsBalance < partsCount) {
+    return { success: false, error: "شارژ پنل پیامک کلینیک کافی نیست." };
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.clinic.update({
+      where: { id: ctx.clinicId },
+      data: { smsBalance: { decrement: partsCount } },
+    });
+
+    await tx.smsLog.create({
+      data: {
+        clinicId: ctx.clinicId,
+        clientId: client.id,
+        mobileNumber: client.user.phone,
+        title: input.title?.trim() || "پیامک فوری",
+        messageBody: body,
+        partsCount,
+        type: "MANUAL",
+        status: "SENT",
+      },
+    });
+  });
+
+  revalidatePath(`/clinic-dashboard/clients/${input.clientId}/messages`);
+  return { success: true };
+}
+
+export interface QuickUpdateClientInput {
+  clientId: string;
+  fullName: string;
+  nickname?: string | null;
+  fileNumber?: number | null;
+  phone?: string;
+  noPhone?: boolean;
+  nationalId?: string;
+  gender?: "FEMALE" | "MALE";
+}
+
+export async function quickUpdateClientAction(input: QuickUpdateClientInput) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  if (!hasPermission(ctx.clinicUser, "patients.edit")) {
+    return { success: false, error: "شما مجوز ویرایش پرونده ندارید." };
+  }
+
+  const fullName = input.fullName?.trim();
+  if (!fullName) {
+    return { success: false, error: "نام و نام خانوادگی الزامی است." };
+  }
+
+  const cleanNickname = input.nickname?.trim() || null;
+
+  try {
+    const client = await prisma.client.findFirst({
+      where: { id: input.clientId, clinicId: ctx.clinicId },
+      include: { user: true },
+    });
+
+    if (!client) {
+      return { success: false, error: "پرونده مورد نظر یافت نشد." };
+    }
+
+    if (input.fileNumber && input.fileNumber !== client.fileNumber) {
+      const duplicateFile = await prisma.client.findFirst({
+        where: {
+          clinicId: ctx.clinicId,
+          fileNumber: input.fileNumber,
+          id: { not: client.id },
+        },
+      });
+      if (duplicateFile) {
+        return {
+          success: false,
+          error: `شماره پرونده ${input.fileNumber} قبلاً برای مراجع دیگری ثبت شده است.`,
+        };
+      }
+    }
+
+    let updatedPhone = client.user.phone;
+    if (input.noPhone) {
+      if (!client.user.phone.startsWith("NO_PHONE_")) {
+        updatedPhone = `NO_PHONE_${ctx.clinicId.slice(0, 6)}_${Date.now()}`;
+      }
+    } else if (input.phone?.trim()) {
+      const rawPhone = normalizePersianDigits(input.phone).trim();
+      if (!isValidIranPhone(rawPhone)) {
+        return { success: false, error: "شماره موبایل واردشده معتبر نیست." };
+      }
+      const normalized = normalizeIranPhone(rawPhone);
+      if (normalized !== client.user.phone) {
+        const phoneInUse = await prisma.user.findUnique({
+          where: { phone: normalized },
+        });
+        if (phoneInUse && phoneInUse.id !== client.userId) {
+          return {
+            success: false,
+            error: "این شماره موبایل قبلاً در سیستم ثبت شده است.",
+          };
+        }
+        updatedPhone = normalized;
+      }
+    }
+
+    const cleanNationalId =
+      normalizePersianDigits(input.nationalId || "").trim() || null;
+
+    if (cleanNationalId && cleanNationalId.length !== 10) {
+      return { success: false, error: "کد ملی باید ۱۰ رقم باشد." };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: client.userId },
+        data: {
+          fullName: client.user.fullName || fullName,
+          phone: updatedPhone,
+          nationalId: cleanNationalId,
+        },
+      });
+
+      await tx.client.update({
+        where: { id: client.id },
+        data: {
+          fullName,
+          fileNumber: input.fileNumber ?? client.fileNumber,
+          nickname: cleanNickname,
+          gender: input.gender || client.gender,
+        },
+      });
+    });
+
+    revalidatePath("/clinic-dashboard/clients");
+    revalidatePath(`/clinic-dashboard/clients/${client.id}`);
+    return { success: true };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "خطا در ویرایش پرونده.";
+    return { success: false, error: message };
+  }
+}
+
+export async function deleteClientAction(clientId: string) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  if (!hasPermission(ctx.clinicUser, "patients.delete")) {
+    return { success: false, error: "شما مجوز حذف پرونده را ندارید." };
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const client = await tx.client.findFirst({
+        where: { id: clientId, clinicId: ctx.clinicId },
+        include: {
+          providedServices: {
+            include: { usedConsumables: true },
+          },
+        },
+      });
+
+      if (!client) {
+        throw new Error("پرونده مورد نظر یافت نشد.");
+      }
+
+      for (const srv of client.providedServices) {
+        await restoreConsumablesToInventory(tx, srv.usedConsumables);
+      }
+
+      await tx.invoice.deleteMany({
+        where: { clientId: client.id, clinicId: ctx.clinicId },
+      });
+
+      await tx.providedService.deleteMany({
+        where: { clientId: client.id },
+      });
+
+      await tx.client.delete({
+        where: { id: client.id },
+      });
+    });
+
+    revalidatePath("/clinic-dashboard/clients");
+    revalidatePath("/clinic-dashboard/inventory/products");
+    return { success: true };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : "خطا در حذف پرونده مراجع.";
+    return { success: false, error: message };
+  }
+}
+]]></file>
+
+<file path="app/clinic-dashboard/(dashboard)/clients/[id]/invoices/new/page.tsx"><![CDATA[
+// app/clinic-dashboard/(dashboard)/clients/[id]/invoices/new/page.tsx
+import { notFound, redirect } from "next/navigation";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClinicContext } from "@/lib/auth/session";
+import { hasPermission, buildServiceScopeFilter } from "@/lib/permissions";
+import { InvoiceWizardContainer } from "@/components/clinic-dashboard/invoices/invoice-wizard/invoice-wizard-container";
+import type { AttributeEntry } from "@/components/clinic-dashboard/invoices/invoice-wizard/types";
+
+export const metadata = {
+  title: "ثبت سرویس و صدور فاکتور جدید | پنل کلینیک",
+};
+
+function parseAttributes(raw: unknown): AttributeEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (item): item is { key?: unknown; value?: unknown } =>
+        typeof item === "object" && item !== null
+    )
+    .map((item) => ({
+      key: String(item.key ?? ""),
+      value: String(item.value ?? ""),
+    }))
+    .filter((item) => item.key !== "");
+}
+
+export default async function NewClientInvoicePage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) redirect("/clinic-dashboard/login");
+
+  if (!hasPermission(ctx.clinicUser, "services.create")) {
+    redirect("/clinic-dashboard");
+  }
+
+  const { id } = await params;
+
+  const [client, clinic, operator] = await Promise.all([
+    prisma.client.findFirst({
+      where: { id, clinicId: ctx.clinicId },
+      include: {
+        user: {
+          select: { fullName: true, phone: true, nationalId: true },
+        },
+      },
+    }),
+    prisma.clinic.findUnique({
+      where: { id: ctx.clinicId },
+      select: { name: true, vatPercent: true, fileCompletenessConfig: true },
+    }),
+    prisma.clinicUser.findUnique({
+      where: { id: ctx.clinicUserId },
+      include: { user: { select: { fullName: true } } },
+    }),
+  ]);
+
+  if (!client || !clinic) notFound();
+
+  const serviceScopeFilter = buildServiceScopeFilter(ctx.clinicUser);
+
+  const [
+    catalogServices,
+    products,
+    staffMembers,
+    clientReferrers,
+    terminals,
+    creditProviders,
+    cashbackRules,
+  ] = await Promise.all([
+    prisma.service.findMany({
+      where: {
+        clinicId: ctx.clinicId,
+        ...serviceScopeFilter,
+      },
+      include: {
+        defaultServiceProducts: {
+          include: {
+            clinicProduct: {
+              select: { id: true, name: true, unit: true },
+            },
+          },
+        },
+        subServices: {
+          include: {
+            defaultProducts: {
+              include: {
+                clinicProduct: {
+                  select: { id: true, name: true, unit: true },
+                },
+              },
+            },
+          },
+          orderBy: { title: "asc" },
+        },
+      },
+      orderBy: { title: "asc" },
+    }),
+
+    prisma.clinicProduct.findMany({
+      where: { clinicId: ctx.clinicId },
+      include: {
+        batches: {
+          where: { quantity: { gt: 0 } },
+          orderBy: [{ expirationDate: "asc" }, { createdAt: "asc" }],
+        },
+      },
+      orderBy: { name: "asc" },
+    }),
+
+    prisma.clinicUser.findMany({
+      where: {
+        clinicId: ctx.clinicId,
+        deletedAt: null,
+        isActive: true,
+      },
+      include: {
+        user: { select: { fullName: true } },
+        assignedServices: { select: { id: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+
+    prisma.client.findMany({
+      where: {
+        clinicId: ctx.clinicId,
+        id: { not: client.id },
+      },
+      include: {
+        user: { select: { fullName: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    }),
+
+    prisma.paymentTerminal.findMany({
+      where: { clinicId: ctx.clinicId, isActive: true },
+      include: {
+        bankAccount: { select: { bankName: true } },
+      },
+    }),
+
+    prisma.clinicCreditProvider.findMany({
+      where: { clinicId: ctx.clinicId, isActive: true },
+      orderBy: { createdAt: "asc" },
+    }),
+
+    prisma.cashbackRule.findMany({
+      where: { clinicId: ctx.clinicId, isActive: true },
+      include: {
+        services: { select: { id: true } },
+        subServices: { select: { id: true } },
+      },
+    }),
+  ]);
+
+  const configObj =
+    clinic.fileCompletenessConfig &&
+    typeof clinic.fileCompletenessConfig === "object" &&
+    !Array.isArray(clinic.fileCompletenessConfig)
+      ? (clinic.fileCompletenessConfig as Record<string, unknown>)
+      : {};
+  const discountSettings =
+    configObj.discountSettings && typeof configObj.discountSettings === "object"
+      ? (configObj.discountSettings as { allowCombineWithCashback?: boolean })
+      : {};
+
+  const isNoPhone = client.user.phone.startsWith("NO_PHONE_");
+
+  return (
+    <InvoiceWizardContainer
+      clinicName={clinic.name}
+      operatorName={operator?.user?.fullName || operator?.jobTitle || "اپراتور"}
+      vatPercent={clinic.vatPercent ?? 0}
+      clinicAllowCombineCashback={Boolean(discountSettings.allowCombineWithCashback)}
+      cashbackRules={cashbackRules.map((r) => ({
+        id: r.id,
+        title: r.title,
+        type: r.type,
+        value: r.value,
+        maxCashbackAmount: r.maxCashbackAmount,
+        validFrom: r.validFrom.toISOString(),
+        validTo: r.validTo.toISOString(),
+        allowWithDiscountCode: r.allowWithDiscountCode,
+        isActive: r.isActive,
+        serviceIds: r.services.map((s) => s.id),
+        subServiceIds: r.subServices.map((s) => s.id),
+      }))}
+      client={{
+        id: client.id,
+        fullName: client.fullName || client.user.fullName || "مراجعه‌کننده",
+        phone: isNoPhone ? null : client.user.phone,
+        nationalId: client.user.nationalId,
+        gender: client.gender,
+        walletBalance: client.walletBalance,
+      }}
+      catalogServices={catalogServices.map((s) => ({
+        id: s.id,
+        title: s.title,
+        taxEnabled: s.taxEnabled,
+        defaultServiceProducts: s.defaultServiceProducts.map((dp) => ({
+          clinicProductId: dp.clinicProductId,
+          productName: dp.clinicProduct.name,
+          unit: dp.clinicProduct.unit,
+          quantity: dp.quantity,
+        })),
+        subServices: s.subServices.map((sub) => ({
+          id: sub.id,
+          title: sub.title,
+          price: sub.price,
+          attributes: parseAttributes(sub.attributes),
+          defaultProducts: sub.defaultProducts.map((dp) => ({
+            clinicProductId: dp.clinicProductId,
+            productName: dp.clinicProduct.name,
+            unit: dp.clinicProduct.unit,
+            quantity: dp.quantity,
+          })),
+        })),
+      }))}
+      products={products.map((p) => ({
+        id: p.id,
+        name: p.name,
+        unit: p.unit,
+        totalStock: p.batches.reduce((sum, b) => sum + b.quantity, 0),
+        batches: p.batches.map((b) => ({
+          id: b.id,
+          quantity: b.quantity,
+          purchasePrice: b.purchasePrice,
+          sellingPrice: b.sellingPrice,
+          expirationDate: b.expirationDate
+            ? b.expirationDate.toISOString()
+            : null,
+          exclusiveSubServiceId: b.exclusiveSubServiceId,
+          exclusiveTherapistId: b.exclusiveTherapistId,
+        })),
+      }))}
+      therapists={staffMembers
+        .filter((s) => s.canBeTherapist)
+        .map((s) => ({
+          id: s.id,
+          label: s.user.fullName || s.jobTitle,
+          hasAllServicesAccess: s.isOwner || s.hasAllServicesAccess,
+          assignedServiceIds: s.assignedServices.map((as) => as.id),
+        }))}
+      assistants={staffMembers
+        .filter((s) => s.canBeAssistant)
+        .map((s) => ({
+          value: s.id,
+          label: s.user.fullName || s.jobTitle,
+        }))}
+      staffReferrers={staffMembers
+        .filter((s) => s.canBeReferrer)
+        .map((s) => ({
+          value: s.id,
+          label: s.user.fullName || s.jobTitle,
+        }))}
+      clientReferrers={clientReferrers.map((c) => ({
+        value: c.id,
+        label: `${c.fullName || c.user.fullName || "بدون نام"}${
+          c.fileNumber ? ` (پرونده ${c.fileNumber})` : ""
+        }`,
+      }))}
+      terminals={terminals.map((t) => ({
+        value: t.id,
+        label: `${t.name} (${t.bankAccount.bankName})`,
+      }))}
+      creditProviders={creditProviders.map((cp) => ({
+        id: cp.id,
+        title: cp.title,
+        commissionPercent: cp.commissionPercent,
+        clientFeePercent: cp.clientFeePercent,
+      }))}
+      canApplyDiscount={
+        ctx.clinicUser.isOwner ||
+        hasPermission(ctx.clinicUser, "other.discounts")
+      }
+    />
+  );
+}
+]]></file>
+
+<file path="app/clinic-dashboard/(dashboard)/clients/[id]/invoices/[invoiceId]/edit/page.tsx"><![CDATA[
+// app/clinic-dashboard/(dashboard)/clients/[id]/invoices/[invoiceId]/edit/page.tsx
+import { notFound, redirect } from "next/navigation";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClinicContext } from "@/lib/auth/session";
+import { hasPermission, buildServiceScopeFilter } from "@/lib/permissions";
+import {
+  InvoiceWizardContainer,
+  type InitialInvoiceEditData,
+} from "@/components/clinic-dashboard/invoices/invoice-wizard/invoice-wizard-container";
+import type {
+  AttributeEntry,
+  DraftServiceAccordionBlock,
+} from "@/components/clinic-dashboard/invoices/invoice-wizard/types";
+
+export const metadata = {
+  title: "ویرایش فاکتور و جزئیات سرویس | پنل کلینیک",
+};
+
+function parseAttributes(raw: unknown): AttributeEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (item): item is { key?: unknown; value?: unknown } =>
+        typeof item === "object" && item !== null
+    )
+    .map((item) => ({
+      key: String(item.key ?? ""),
+      value: String(item.value ?? ""),
+    }))
+    .filter((item) => item.key !== "");
+}
+
+export default async function EditClientInvoicePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string; invoiceId: string }>;
+  searchParams: Promise<{ step?: string }>;
+}) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) redirect("/clinic-dashboard/login");
+
+  const { id, invoiceId } = await params;
+  const { step } = await searchParams;
+  const requestedStep = step === "3" ? 3 : 1;
+
+  if (requestedStep !== 3 && !hasPermission(ctx.clinicUser, "services.edit")) {
+    redirect(`/clinic-dashboard/clients/${id}`);
+  }
+
+  const [client, clinic, operator, invoice] = await Promise.all([
+    prisma.client.findFirst({
+      where: { id, clinicId: ctx.clinicId },
+      include: {
+        user: {
+          select: { fullName: true, phone: true, nationalId: true },
+        },
+      },
+    }),
+    prisma.clinic.findUnique({
+      where: { id: ctx.clinicId },
+      select: { name: true, vatPercent: true, fileCompletenessConfig: true },
+    }),
+    prisma.clinicUser.findUnique({
+      where: { id: ctx.clinicUserId },
+      include: { user: { select: { fullName: true } } },
+    }),
+    prisma.invoice.findFirst({
+      where: {
+        id: invoiceId,
+        clientId: id,
+        clinicId: ctx.clinicId,
+      },
+      include: {
+        discountCode: {
+          select: { id: true, code: true, title: true, allowWithCashback: true },
+        },
+        providedServices: {
+          include: {
+            subService: {
+              include: { service: { select: { id: true, title: true } } },
+            },
+            assistants: { select: { id: true } },
+            usedConsumables: {
+              include: {
+                clinicProduct: { select: { name: true, unit: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: "asc" },
+        },
+        payments: {
+          orderBy: { createdAt: "asc" },
+        },
+        installments: {
+          orderBy: { installmentNumber: "asc" },
+        },
+      },
+    }),
+  ]);
+
+  if (!client || !clinic || !invoice) notFound();
+
+  const serviceScopeFilter = buildServiceScopeFilter(ctx.clinicUser);
+
+  const [
+    catalogServices,
+    products,
+    staffMembers,
+    clientReferrers,
+    terminals,
+    creditProviders,
+    cashbackRules,
+  ] = await Promise.all([
+    prisma.service.findMany({
+      where: {
+        clinicId: ctx.clinicId,
+        ...serviceScopeFilter,
+      },
+      include: {
+        defaultServiceProducts: {
+          include: {
+            clinicProduct: {
+              select: { id: true, name: true, unit: true },
+            },
+          },
+        },
+        subServices: {
+          include: {
+            defaultProducts: {
+              include: {
+                clinicProduct: {
+                  select: { id: true, name: true, unit: true },
+                },
+              },
+            },
+          },
+          orderBy: { title: "asc" },
+        },
+      },
+      orderBy: { title: "asc" },
+    }),
+
+    prisma.clinicProduct.findMany({
+      where: { clinicId: ctx.clinicId },
+      include: {
+        batches: {
+          where: { quantity: { gt: 0 } },
+          orderBy: [{ expirationDate: "asc" }, { createdAt: "asc" }],
+        },
+      },
+      orderBy: { name: "asc" },
+    }),
+
+    prisma.clinicUser.findMany({
+      where: {
+        clinicId: ctx.clinicId,
+        deletedAt: null,
+        isActive: true,
+      },
+      include: {
+        user: { select: { fullName: true } },
+        assignedServices: { select: { id: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+
+    prisma.client.findMany({
+      where: {
+        clinicId: ctx.clinicId,
+        id: { not: client.id },
+      },
+      include: {
+        user: { select: { fullName: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    }),
+
+    prisma.paymentTerminal.findMany({
+      where: { clinicId: ctx.clinicId, isActive: true },
+      include: {
+        bankAccount: { select: { bankName: true } },
+      },
+    }),
+
+    prisma.clinicCreditProvider.findMany({
+      where: { clinicId: ctx.clinicId, isActive: true },
+      orderBy: { createdAt: "asc" },
+    }),
+
+    prisma.cashbackRule.findMany({
+      where: { clinicId: ctx.clinicId, isActive: true },
+      include: {
+        services: { select: { id: true } },
+        subServices: { select: { id: true } },
+      },
+    }),
+  ]);
+
+  const blocksByServiceId = new Map<string, DraftServiceAccordionBlock>();
+  for (const ps of invoice.providedServices) {
+    const sId = ps.subService.service.id;
+    const existingBlock = blocksByServiceId.get(sId);
+
+    const subSelection = {
+      subServiceId: ps.subServiceId,
+      subServiceTitle: ps.subService.title,
+      finalPrice: ps.finalPrice,
+      attributes: parseAttributes(ps.attributes),
+    };
+
+    const mappedConsumables = ps.usedConsumables.map((uc) => ({
+      uid: uc.id,
+      clinicProductId: uc.clinicProductId,
+      productName: uc.clinicProduct.name,
+      unit: uc.clinicProduct.unit,
+      preferredBatchId: uc.productBatchId || "AUTO",
+      quantity: uc.quantity,
+      sellingPrice: uc.sellingPrice || 0,
+      isDefault: false,
+    }));
+
+    if (existingBlock) {
+      existingBlock.allowMultiSubServices = true;
+      existingBlock.selectedSubServices.push(subSelection);
+      existingBlock.consumables.push(...mappedConsumables);
+    } else {
+      blocksByServiceId.set(sId, {
+        uid: ps.id,
+        serviceId: sId,
+        allowMultiSubServices: true,
+        selectedSubServices: [subSelection],
+        expandedSubServiceId: ps.subServiceId,
+        consumables: mappedConsumables,
+        selectedNewProductId: "NONE",
+        selectedBatchForNewProduct: "AUTO",
+        description: ps.description || "",
+      });
+    }
+  }
+
+  let resolvedDepositSubId = "NONE";
+  if (invoice.depositAmount > 0 && invoice.depositServiceTitle) {
+    for (const srv of catalogServices) {
+      for (const sub of srv.subServices) {
+        if (invoice.depositServiceTitle.includes(sub.title)) {
+          resolvedDepositSubId = sub.id;
+          break;
+        }
+      }
+    }
+  }
+
+  const firstPs = invoice.providedServices[0];
+  let refType: "NONE" | "STAFF" | "CLIENT" = "NONE";
+  let refId = "NONE";
+  if (firstPs?.referrerId) {
+    refType = "STAFF";
+    refId = firstPs.referrerId;
+  } else if (firstPs?.referrerClientId) {
+    refType = "CLIENT";
+    refId = firstPs.referrerClientId;
+  }
+
+  const firstPayment = invoice.payments[0];
+  const storedPaidAt =
+    firstPayment?.paidAt ?? firstPayment?.createdAt ?? invoice.createdAt;
+
+  const initialEditData: InitialInvoiceEditData = {
+    invoiceId: invoice.id,
+    invoiceNumber: invoice.invoiceNumber,
+    performedAt: (firstPs?.performedAt || invoice.createdAt).toISOString(),
+    paidAt: storedPaidAt.toISOString(),
+    therapistId: firstPs?.therapistId || "NONE",
+    assistantId: firstPs?.assistants[0]?.id || "NONE",
+    referrerType: refType,
+    referrerId: refId,
+    discountAmount: invoice.discountAmount,
+    discountReason: invoice.discountReason || "",
+    discountCodeId: invoice.discountCode?.id ?? null,
+    discountCode: invoice.discountCode?.code ?? "",
+    discountCodeTitle: invoice.discountCode?.title ?? "",
+    discountCodeAllowsCashback: invoice.discountCode?.allowWithCashback ?? false,
+    extraChargeAmount: invoice.extraChargeAmount,
+    extraChargeReason: invoice.extraChargeReason || "",
+    applyTax: (invoice.taxAmount || 0) > 0,
+    depositServiceId: resolvedDepositSubId,
+    depositAmount: invoice.depositAmount,
+    remainingMode:
+      invoice.status === "INSTALLMENT" ? "INSTALLMENT" : "DEBT",
+    serviceBlocks: Array.from(blocksByServiceId.values()),
+    payments: invoice.payments.map((p) => ({
+      uid: p.id,
+      paymentMethod: p.paymentMethod as
+        | "POS"
+        | "CASH"
+        | "CARD_TO_CARD"
+        | "WALLET"
+        | "CREDIT",
+      amount:
+        p.paymentMethod === "CREDIT" && p.creditPrincipal > 0
+          ? p.creditPrincipal
+          : p.amount,
+      terminalId: p.terminalId || "NONE",
+      creditProviderId: p.creditProviderId || "CUSTOM",
+      customCreditProvider: p.creditProvider || "",
+      trackingCode: p.trackingCode || "",
+    })),
+    installments: invoice.installments.map((ins) => ({
+      uid: ins.id,
+      amount: ins.amount,
+      dueDate: ins.dueDate,
+      isCheck: ins.isCheck,
+      checkNumber: ins.checkNumber || "",
+    })),
+  };
+
+  const walletSpentBefore = invoice.payments
+    .filter((p) => p.paymentMethod === "WALLET")
+    .reduce((sum, p) => sum + p.amount, 0);
+  const cashbackCreditedBefore =
+    invoice.cashbackCredited && invoice.cashbackAmount > 0
+      ? invoice.cashbackAmount
+      : 0;
+  const editableWalletBalance = Math.max(
+    0,
+    client.walletBalance +
+      walletSpentBefore -
+      (invoice.depositAmount || 0) -
+      cashbackCreditedBefore
+  );
+
+  const configObj =
+    clinic.fileCompletenessConfig &&
+    typeof clinic.fileCompletenessConfig === "object" &&
+    !Array.isArray(clinic.fileCompletenessConfig)
+      ? (clinic.fileCompletenessConfig as Record<string, unknown>)
+      : {};
+  const discountSettings =
+    configObj.discountSettings && typeof configObj.discountSettings === "object"
+      ? (configObj.discountSettings as { allowCombineWithCashback?: boolean })
+      : {};
+
+  const isNoPhone = client.user.phone.startsWith("NO_PHONE_");
+
+  return (
+    <InvoiceWizardContainer
+      clinicName={clinic.name}
+      operatorName={operator?.user?.fullName || operator?.jobTitle || "اپراتور"}
+      vatPercent={clinic.vatPercent ?? 0}
+      clinicAllowCombineCashback={Boolean(discountSettings.allowCombineWithCashback)}
+      cashbackRules={cashbackRules.map((r) => ({
+        id: r.id,
+        title: r.title,
+        type: r.type,
+        value: r.value,
+        maxCashbackAmount: r.maxCashbackAmount,
+        validFrom: r.validFrom.toISOString(),
+        validTo: r.validTo.toISOString(),
+        allowWithDiscountCode: r.allowWithDiscountCode,
+        isActive: r.isActive,
+        serviceIds: r.services.map((s) => s.id),
+        subServiceIds: r.subServices.map((s) => s.id),
+      }))}
+      client={{
+        id: client.id,
+        fullName: client.fullName || client.user.fullName || "مراجعه‌کننده",
+        phone: isNoPhone ? null : client.user.phone,
+        nationalId: client.user.nationalId,
+        gender: client.gender,
+        walletBalance: editableWalletBalance,
+      }}
+      catalogServices={catalogServices.map((s) => ({
+        id: s.id,
+        title: s.title,
+        taxEnabled: s.taxEnabled,
+        defaultServiceProducts: s.defaultServiceProducts.map((dp) => ({
+          clinicProductId: dp.clinicProductId,
+          productName: dp.clinicProduct.name,
+          unit: dp.clinicProduct.unit,
+          quantity: dp.quantity,
+        })),
+        subServices: s.subServices.map((sub) => ({
+          id: sub.id,
+          title: sub.title,
+          price: sub.price,
+          attributes: parseAttributes(sub.attributes),
+          defaultProducts: sub.defaultProducts.map((dp) => ({
+            clinicProductId: dp.clinicProductId,
+            productName: dp.clinicProduct.name,
+            unit: dp.clinicProduct.unit,
+            quantity: dp.quantity,
+          })),
+        })),
+      }))}
+      products={products.map((p) => ({
+        id: p.id,
+        name: p.name,
+        unit: p.unit,
+        totalStock: p.batches.reduce((sum, b) => sum + b.quantity, 0),
+        batches: p.batches.map((b) => ({
+          id: b.id,
+          quantity: b.quantity,
+          purchasePrice: b.purchasePrice,
+          sellingPrice: b.sellingPrice,
+          expirationDate: b.expirationDate
+            ? b.expirationDate.toISOString()
+            : null,
+          exclusiveSubServiceId: b.exclusiveSubServiceId,
+          exclusiveTherapistId: b.exclusiveTherapistId,
+        })),
+      }))}
+      therapists={staffMembers
+        .filter((s) => s.canBeTherapist)
+        .map((s) => ({
+          id: s.id,
+          label: s.user.fullName || s.jobTitle,
+          hasAllServicesAccess: s.isOwner || s.hasAllServicesAccess,
+          assignedServiceIds: s.assignedServices.map((as) => as.id),
+        }))}
+      assistants={staffMembers
+        .filter((s) => s.canBeAssistant)
+        .map((s) => ({
+          value: s.id,
+          label: s.user.fullName || s.jobTitle,
+        }))}
+      staffReferrers={staffMembers
+        .filter((s) => s.canBeReferrer)
+        .map((s) => ({
+          value: s.id,
+          label: s.user.fullName || s.jobTitle,
+        }))}
+      clientReferrers={clientReferrers.map((c) => ({
+        value: c.id,
+        label: `${c.fullName || c.user.fullName || "بدون نام"}${
+          c.fileNumber ? ` (پرونده ${c.fileNumber})` : ""
+        }`,
+      }))}
+      terminals={terminals.map((t) => ({
+        value: t.id,
+        label: `${t.name} (${t.bankAccount.bankName})`,
+      }))}
+      creditProviders={creditProviders.map((cp) => ({
+        id: cp.id,
+        title: cp.title,
+        commissionPercent: cp.commissionPercent,
+        clientFeePercent: cp.clientFeePercent,
+      }))}
+      canApplyDiscount={
+        ctx.clinicUser.isOwner ||
+        hasPermission(ctx.clinicUser, "other.discounts")
+      }
+      initialEditData={initialEditData}
+      initialStep={requestedStep}
+    />
+  );
+}
+]]></file>
+
+<file path="components/clinic-dashboard/invoices/invoice-wizard/invoice-wizard-container.tsx"><![CDATA[
+// components/clinic-dashboard/invoice-wizard/invoice-wizard-container.tsx
+"use client";
+
+import { useState, useMemo, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+
+import { calculateInvoiceFinancials } from "@/lib/domain/accounting/invoice-calculator";
+import { calculateInvoiceCashback } from "@/lib/domain/discounts/discount-engine";
+import {
+  saveMultiServiceInvoiceAction,
+  validateInvoiceDiscountCodeAction,
+} from "@/app/clinic-dashboard/(dashboard)/clients/actions";
+import { CircularStepper } from "./circular-stepper";
+import { Step1Services, createEmptyServiceBlock } from "./step1-services";
+import { Step2Payments } from "./step2-payments";
+import { Step3PrintReceipt } from "./step3-print-receipt";
+import type {
+  DraftInstallmentRow,
+  DraftPaymentRow,
+  DraftServiceAccordionBlock,
+  SelectOption,
+  WizardCatalogService,
+  WizardCreditProvider,
+  WizardProduct,
+  WizardTherapistOption,
+} from "./types";
+
+export interface WizardCashbackRule {
+  id: string;
+  title: string;
+  type: "PERCENT" | "FIXED_AMOUNT";
+  value: number;
+  maxCashbackAmount: number | null;
+  validFrom: string;
+  validTo: string;
+  allowWithDiscountCode: boolean;
+  isActive: boolean;
+  serviceIds: string[];
+  subServiceIds: string[];
+}
+
+export interface InitialInvoiceEditData {
+  invoiceId: string;
+  invoiceNumber: number | null;
+  performedAt: string;
+  paidAt?: string;
+  therapistId: string;
+  assistantId: string;
+  referrerType: "NONE" | "STAFF" | "CLIENT";
+  referrerId: string;
+  discountAmount: number;
+  discountReason: string;
+  discountCodeId?: string | null;
+  discountCode?: string;
+  discountCodeTitle?: string;
+  discountCodeAllowsCashback?: boolean;
+  extraChargeAmount: number;
+  extraChargeReason: string;
+  applyTax?: boolean;
+  depositServiceId: string;
+  depositAmount: number;
+  remainingMode: "DEBT" | "INSTALLMENT";
+  serviceBlocks: DraftServiceAccordionBlock[];
+  payments: DraftPaymentRow[];
+  installments: DraftInstallmentRow[];
+}
+
+interface InvoiceWizardContainerProps {
+  clinicName: string;
+  operatorName: string;
+  vatPercent?: number;
+  clinicAllowCombineCashback?: boolean;
+  cashbackRules?: WizardCashbackRule[];
+  client: {
+    id: string;
+    fullName: string;
+    phone: string | null;
+    nationalId: string | null;
+    gender: string | null;
+    walletBalance: number;
+  };
+  catalogServices: WizardCatalogService[];
+  products: WizardProduct[];
+  therapists: WizardTherapistOption[];
+  assistants: SelectOption[];
+  staffReferrers: SelectOption[];
+  clientReferrers: SelectOption[];
+  terminals: SelectOption[];
+  creditProviders: WizardCreditProvider[];
+  canApplyDiscount: boolean;
+  initialEditData?: InitialInvoiceEditData;
+  initialStep?: 1 | 2 | 3;
+}
+
+function getCurrentTimeHHMM() {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, "0")}:${String(
+    now.getMinutes()
+  ).padStart(2, "0")}`;
+}
+
+function formatDateToHHMM(isoOrDate: string | Date) {
+  const dt = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
+  if (Number.isNaN(dt.getTime())) return getCurrentTimeHHMM();
+  return `${String(dt.getHours()).padStart(2, "0")}:${String(
+    dt.getMinutes()
+  ).padStart(2, "0")}`;
+}
+
+export function InvoiceWizardContainer({
+  clinicName,
+  operatorName,
+  vatPercent = 0,
+  clinicAllowCombineCashback = false,
+  cashbackRules = [],
+  client,
+  catalogServices,
+  products,
+  therapists,
+  assistants,
+  staffReferrers,
+  clientReferrers,
+  terminals,
+  creditProviders,
+  canApplyDiscount,
+  initialEditData,
+  initialStep = 1,
+}: InvoiceWizardContainerProps) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [isCheckingCode, startCodeTransition] = useTransition();
+
+  const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(initialStep);
+
+  const [performedDate, setPerformedDate] = useState<Date | null>(() =>
+    initialEditData ? new Date(initialEditData.performedAt) : new Date()
+  );
+  const [performedTime, setPerformedTime] = useState<string>(() => {
+    if (initialEditData) {
+      return formatDateToHHMM(initialEditData.performedAt);
+    }
+    return getCurrentTimeHHMM();
+  });
+  const [therapistId, setTherapistId] = useState<string>(
+    initialEditData?.therapistId || "NONE"
+  );
+  const [assistantId, setAssistantId] = useState<string>(
+    initialEditData?.assistantId || "NONE"
+  );
+  const [referrerType, setReferrerType] = useState<"NONE" | "STAFF" | "CLIENT">(
+    initialEditData?.referrerType || "NONE"
+  );
+  const [referrerId, setReferrerId] = useState<string>(
+    initialEditData?.referrerId || "NONE"
+  );
+
+  const [serviceBlocks, setServiceBlocks] = useState<
+    DraftServiceAccordionBlock[]
+  >(() =>
+    initialEditData?.serviceBlocks?.length
+      ? initialEditData.serviceBlocks
+      : [createEmptyServiceBlock()]
+  );
+  const [openBlockUid, setOpenBlockUid] = useState<string>(
+    () => serviceBlocks[0]?.uid || ""
+  );
+
+  const initialPaidAtIso = initialEditData?.paidAt || initialEditData?.performedAt;
+  const [paymentDate, setPaymentDate] = useState<Date | null>(() =>
+    initialPaidAtIso ? new Date(initialPaidAtIso) : new Date()
+  );
+  const [paymentTime, setPaymentTime] = useState<string>(() =>
+    initialPaidAtIso ? formatDateToHHMM(initialPaidAtIso) : getCurrentTimeHHMM()
+  );
+
+  const [discountAmount, setDiscountAmount] = useState<number>(
+    initialEditData?.discountAmount || 0
+  );
+  const [discountReason, setDiscountReason] = useState<string>(
+    initialEditData?.discountReason || ""
+  );
+  const [appliedDiscountCode, setAppliedDiscountCode] = useState<{
+    id: string;
+    code: string;
+    title: string;
+    allowWithCashback: boolean;
+  } | null>(() =>
+    initialEditData?.discountCodeId && initialEditData?.discountCode
+      ? {
+          id: initialEditData.discountCodeId,
+          code: initialEditData.discountCode,
+          title: initialEditData.discountCodeTitle || "",
+          allowWithCashback: Boolean(initialEditData.discountCodeAllowsCashback),
+        }
+      : null
+  );
+
+  const [extraChargeAmount, setExtraChargeAmount] = useState<number>(
+    initialEditData?.extraChargeAmount || 0
+  );
+  const [extraChargeReason, setExtraChargeReason] = useState<string>(
+    initialEditData?.extraChargeReason || ""
+  );
+  const [applyTax, setApplyTax] = useState<boolean>(
+    Boolean(initialEditData?.applyTax)
+  );
+  const [depositServiceId, setDepositServiceId] = useState<string>(
+    initialEditData?.depositServiceId || "NONE"
+  );
+  const [depositAmount, setDepositAmount] = useState<number>(
+    initialEditData?.depositAmount || 0
+  );
+
+  const [payments, setPayments] = useState<DraftPaymentRow[]>(() =>
+    initialEditData?.payments?.length
+      ? initialEditData.payments
+      : [
+          {
+            uid: crypto.randomUUID(),
+            paymentMethod: "POS",
+            amount: 0,
+            terminalId: terminals[0]?.value || "NONE",
+            creditProviderId: creditProviders[0]?.id || "CUSTOM",
+            customCreditProvider: "",
+            trackingCode: "",
+          },
+        ]
+  );
+
+  const [remainingMode, setRemainingMode] = useState<"DEBT" | "INSTALLMENT">(
+    initialEditData?.remainingMode || "DEBT"
+  );
+  const [installments, setInstallments] = useState<DraftInstallmentRow[]>(
+    () => initialEditData?.installments || []
+  );
+
+  const [savedInvoiceNumber, setSavedInvoiceNumber] = useState<number | null>(
+    initialEditData?.invoiceNumber ?? null
+  );
+
+  const calculation = useMemo(() => {
+    const flatServices = serviceBlocks.flatMap((block) => {
+      const catSrv = catalogServices.find((s) => s.id === block.serviceId);
+      return block.selectedSubServices.map((sub, idx) => ({
+        finalPrice: sub.finalPrice,
+        taxEnabled: Boolean(catSrv?.taxEnabled),
+        consumables:
+          idx === 0
+            ? block.consumables.map((c) => ({
+                quantity: c.quantity,
+                sellingPrice: c.sellingPrice,
+              }))
+            : [],
+      }));
+    });
+
+    return calculateInvoiceFinancials({
+      services: flatServices,
+      discountAmount,
+      extraChargeAmount,
+      depositAmount,
+      depositServiceSelected:
+        Boolean(depositServiceId) && depositServiceId !== "NONE",
+      vatPercent,
+      applyTax,
+      payments: payments.map((p) => ({
+        paymentMethod: p.paymentMethod,
+        amount: p.amount,
+        terminalId: p.terminalId,
+        creditProviderId: p.creditProviderId,
+      })),
+      remainingMode,
+      installments: installments.map((ins) => ({ amount: ins.amount })),
+      creditProviders,
+      clientWalletBalance: client.walletBalance,
+      hasActiveTerminals: terminals.length > 0,
+    });
+  }, [
+    serviceBlocks,
+    catalogServices,
+    discountAmount,
+    extraChargeAmount,
+    depositAmount,
+    depositServiceId,
+    vatPercent,
+    applyTax,
+    payments,
+    remainingMode,
+    installments,
+    creditProviders,
+    client.walletBalance,
+    terminals.length,
+  ]);
+
+  const cashbackPreview = useMemo(() => {
+    if (cashbackRules.length === 0) {
+      return { totalCashback: 0, matchedRuleId: null, matchedRuleTitle: null };
+    }
+    const lines = serviceBlocks.flatMap((block) =>
+      block.selectedSubServices.map((sub) => ({
+        serviceId: block.serviceId,
+        subServiceId: sub.subServiceId,
+        finalPrice: sub.finalPrice,
+        therapistId: therapistId === "NONE" ? null : therapistId,
+      }))
+    );
+
+    return calculateInvoiceCashback({
+      rules: cashbackRules.map((r) => ({
+        ...r,
+        validFrom: new Date(r.validFrom),
+        validTo: new Date(r.validTo),
+      })),
+      lines,
+      hasAppliedDiscountCode: Boolean(appliedDiscountCode),
+      clinicAllowCombine:
+        clinicAllowCombineCashback ||
+        Boolean(appliedDiscountCode?.allowWithCashback),
+    });
+  }, [
+    cashbackRules,
+    serviceBlocks,
+    therapistId,
+    appliedDiscountCode,
+    clinicAllowCombineCashback,
+  ]);
+
+  function handleApplyDiscountCode(rawCode: string) {
+    const perfDt = performedDate ? new Date(performedDate) : new Date();
+    const lines = serviceBlocks.flatMap((block) =>
+      block.selectedSubServices.map((sub) => ({
+        serviceId: block.serviceId,
+        subServiceId: sub.subServiceId,
+        finalPrice: Number(sub.finalPrice) || 0,
+        therapistId: therapistId === "NONE" ? null : therapistId,
+        performedAt: perfDt.toISOString(),
+      }))
+    );
+
+    startCodeTransition(async () => {
+      const res = await validateInvoiceDiscountCodeAction({
+        code: rawCode,
+        clientId: client.id,
+        invoiceSubTotal: calculation.subTotal,
+        excludeInvoiceId: initialEditData?.invoiceId,
+        lines,
+      });
+
+      if (!res.success || !res.discountCodeId) {
+        toast.error(res.error || "کد تخفیف معتبر نیست.");
+        return;
+      }
+
+      const prevDiscount = discountAmount;
+      const nextDiscount = res.discountAmount ?? 0;
+      const diff = nextDiscount - prevDiscount;
+
+      setAppliedDiscountCode({
+        id: res.discountCodeId,
+        code: res.code || rawCode.toUpperCase(),
+        title: res.title || "",
+        allowWithCashback: Boolean(res.allowWithCashback),
+      });
+      setDiscountAmount(nextDiscount);
+      setDiscountReason(`کد تخفیف ${res.code} (${res.title})`);
+
+      if (diff !== 0) {
+        setPayments((prev) => {
+          if (prev.length === 1 && prev[0].paymentMethod !== "CREDIT") {
+            return [
+              {
+                ...prev[0],
+                amount: Math.max(0, (Number(prev[0].amount) || 0) - diff),
+              },
+            ];
+          }
+          return prev;
+        });
+      }
+
+      toast.success(
+        `کد تخفیف «${res.code}» به مبلغ ${nextDiscount.toLocaleString("fa-IR")} تومان اعمال شد.`
+      );
+    });
+  }
+
+  function handleRemoveDiscountCode() {
+    const prevDiscount = discountAmount;
+    setAppliedDiscountCode(null);
+    setDiscountAmount(0);
+    setDiscountReason("");
+    if (prevDiscount > 0) {
+      setPayments((prev) => {
+        if (prev.length === 1 && prev[0].paymentMethod !== "CREDIT") {
+          return [
+            {
+              ...prev[0],
+              amount: (Number(prev[0].amount) || 0) + prevDiscount,
+            },
+          ];
+        }
+        return prev;
+      });
+    }
+  }
+
+  function handleMoveToStep2() {
+    if (!initialEditData) {
+      setPayments((prev) => {
+        if (prev.length === 1 && prev[0].amount === 0) {
+          return [{ ...prev[0], amount: calculation.baseTotalBeforeCreditFee }];
+        }
+        return prev;
+      });
+    }
+    setCurrentStep(2);
+  }
+
+  function handleFinalSave() {
+    if (calculation.validationError) {
+      toast.error(calculation.validationError);
+      return;
+    }
+
+    const perfDt = performedDate ? new Date(performedDate) : new Date();
+    const [pHH, pMM] = (performedTime || "12:00").split(":").map(Number);
+    if (!Number.isNaN(pHH)) perfDt.setHours(pHH, Number.isNaN(pMM) ? 0 : pMM, 0, 0);
+
+    const fallbackPaidDate = initialPaidAtIso
+      ? new Date(initialPaidAtIso)
+      : new Date();
+    const payDt = paymentDate ? new Date(paymentDate) : fallbackPaidDate;
+    const effectivePaymentTime =
+      paymentTime ||
+      (initialPaidAtIso ? formatDateToHHMM(initialPaidAtIso) : getCurrentTimeHHMM());
+    const [tHH, tMM] = effectivePaymentTime.split(":").map(Number);
+    if (!Number.isNaN(tHH)) payDt.setHours(tHH, Number.isNaN(tMM) ? 0 : tMM, 0, 0);
+
+    const serviceItems = serviceBlocks.flatMap((block) =>
+      block.selectedSubServices.map((sub, idx) => ({
+        serviceId: block.serviceId,
+        subServiceId: sub.subServiceId,
+        performedAt: perfDt.toISOString(),
+        finalPrice: Number(sub.finalPrice) || 0,
+        attributes: sub.attributes,
+        therapistId: therapistId === "NONE" ? null : therapistId,
+        assistantIds: assistantId === "NONE" ? [] : [assistantId],
+        referrerType: referrerId === "NONE" ? ("NONE" as const) : referrerType,
+        referrerId: referrerId === "NONE" ? null : referrerId,
+        description: block.description,
+        consumables:
+          idx === 0
+            ? block.consumables.map((c) => ({
+                clinicProductId: c.clinicProductId,
+                preferredBatchId:
+                  c.preferredBatchId === "AUTO" ? null : c.preferredBatchId,
+                quantity: Number(c.quantity) || 0,
+                sellingPrice: Number(c.sellingPrice) || 0,
+              }))
+            : [],
+      }))
+    );
+
+    const validDeposit = Math.max(0, Number(depositAmount) || 0);
+    let depositServiceTitle = "";
+    if (validDeposit > 0 && depositServiceId !== "NONE") {
+      for (const srv of catalogServices) {
+        const sub = srv.subServices.find((s) => s.id === depositServiceId);
+        if (sub) {
+          depositServiceTitle = `${srv.title} — ${sub.title}`;
+          break;
+        }
+      }
+    }
+
+    startTransition(async () => {
+      const res = await saveMultiServiceInvoiceAction({
+        invoiceId: initialEditData?.invoiceId,
+        clientId: client.id,
+        services: serviceItems,
+        discountAmount: Number(discountAmount) || 0,
+        discountReason,
+        discountCodeId: appliedDiscountCode?.id || null,
+        extraChargeAmount: Number(extraChargeAmount) || 0,
+        extraChargeReason,
+        applyTax,
+        taxAmount: calculation.taxAmount,
+        depositAmount: validDeposit,
+        depositServiceTitle,
+        paidAt: payDt.toISOString(),
+        payments: payments
+          .filter((p) => p.amount > 0)
+          .map((p) => ({
+            paymentMethod: p.paymentMethod,
+            amount: Number(p.amount),
+            terminalId:
+              p.paymentMethod === "POS" && p.terminalId !== "NONE"
+                ? p.terminalId
+                : null,
+            creditProviderId:
+              p.paymentMethod === "CREDIT" && p.creditProviderId !== "CUSTOM"
+                ? p.creditProviderId
+                : null,
+            creditProvider:
+              p.paymentMethod === "CREDIT"
+                ? creditProviders.find((c) => c.id === p.creditProviderId)
+                    ?.title ||
+                  p.customCreditProvider.trim() ||
+                  "سرویس اعتباری"
+                : null,
+            trackingCode: p.trackingCode,
+          })),
+        remainingMode: calculation.remaining === 0 ? "PAID" : remainingMode,
+        installments:
+          calculation.remaining > 0 && remainingMode === "INSTALLMENT"
+            ? installments.map((ins) => ({
+                amount: Number(ins.amount) || 0,
+                dueDate: (ins.dueDate || new Date()).toISOString(),
+                isCheck: ins.isCheck,
+                checkNumber: ins.checkNumber,
+              }))
+            : [],
+      });
+
+      if (!res.success) {
+        toast.error(res.error || "خطا در ذخیره فاکتور");
+        return;
+      }
+
+      toast.success(
+        initialEditData
+          ? "فاکتور و سرویس‌ها با موفقیت به‌روزرسانی شدند."
+          : res.cashbackCredited && (res.cashbackAmount ?? 0) > 0
+          ? `فاکتور صادر شد و ${(res.cashbackAmount ?? 0).toLocaleString("fa-IR")} تومان کش‌بک به کیف پول واریز شد.`
+          : "سرویس ثبت و فاکتور با موفقیت صادر شد."
+      );
+      setSavedInvoiceNumber(res.invoiceNumber ?? null);
+      setCurrentStep(3);
+      router.refresh();
+    });
+  }
+
+  const selectedTherapistName =
+    therapistId !== "NONE"
+      ? therapists.find((t) => t.id === therapistId)?.label || "—"
+      : "—";
+
+  return (
+    <div className="flex min-h-full flex-col">
+      <CircularStepper
+        currentStep={currentStep}
+        onExit={() => router.push(`/clinic-dashboard/clients/${client.id}`)}
+        onStepClick={(s) => setCurrentStep(s)}
+      />
+
+      {currentStep === 1 && (
+        <Step1Services
+          performedDate={performedDate}
+          onPerformedDateChange={setPerformedDate}
+          performedTime={performedTime}
+          onPerformedTimeChange={setPerformedTime}
+          therapistId={therapistId}
+          onTherapistIdChange={setTherapistId}
+          assistantId={assistantId}
+          onAssistantIdChange={setAssistantId}
+          referrerType={referrerType}
+          onReferrerTypeChange={setReferrerType}
+          referrerId={referrerId}
+          onReferrerIdChange={setReferrerId}
+          therapists={therapists}
+          assistants={assistants}
+          staffReferrers={staffReferrers}
+          clientReferrers={clientReferrers}
+          catalogServices={catalogServices}
+          products={products}
+          serviceBlocks={serviceBlocks}
+          onServiceBlocksChange={setServiceBlocks}
+          openBlockUid={openBlockUid}
+          onOpenBlockUidChange={setOpenBlockUid}
+          onNextStep={handleMoveToStep2}
+        />
+      )}
+
+      {currentStep === 2 && (
+        <Step2Payments
+          clientWalletBalance={client.walletBalance}
+          canApplyDiscount={canApplyDiscount}
+          isSubmitting={isPending}
+          isCheckingCode={isCheckingCode}
+          isEditMode={Boolean(initialEditData)}
+          paymentDate={paymentDate}
+          onPaymentDateChange={setPaymentDate}
+          paymentTime={paymentTime}
+          onPaymentTimeChange={setPaymentTime}
+          discountAmount={discountAmount}
+          onDiscountAmountChange={(v) => {
+            if (appliedDiscountCode) setAppliedDiscountCode(null);
+            setDiscountAmount(v);
+          }}
+          discountReason={discountReason}
+          onDiscountReasonChange={setDiscountReason}
+          appliedDiscountCode={appliedDiscountCode}
+          onApplyDiscountCode={handleApplyDiscountCode}
+          onRemoveDiscountCode={handleRemoveDiscountCode}
+          cashbackPreview={cashbackPreview}
+          extraChargeAmount={extraChargeAmount}
+          onExtraChargeAmountChange={setExtraChargeAmount}
+          extraChargeReason={extraChargeReason}
+          onExtraChargeReasonChange={setExtraChargeReason}
+          vatPercent={vatPercent}
+          hasTaxableServices={calculation.hasTaxableServices}
+          applyTax={applyTax}
+          onApplyTaxChange={setApplyTax}
+          depositServiceId={depositServiceId}
+          onDepositServiceIdChange={setDepositServiceId}
+          depositAmount={depositAmount}
+          onDepositAmountChange={setDepositAmount}
+          catalogServices={catalogServices}
+          payments={payments}
+          onPaymentsChange={setPayments}
+          terminals={terminals}
+          creditProviders={creditProviders}
+          remainingMode={remainingMode}
+          onRemainingModeChange={setRemainingMode}
+          installments={installments}
+          onInstallmentsChange={setInstallments}
+          calculation={calculation}
+          onBackStep={() => setCurrentStep(1)}
+          onSubmitInvoice={handleFinalSave}
+        />
+      )}
+
+      {currentStep === 3 && (
+        <Step3PrintReceipt
+          clinicName={clinicName}
+          operatorName={operatorName}
+          invoiceNumber={savedInvoiceNumber}
+          client={client}
+          performedDate={performedDate}
+          performedTime={performedTime}
+          paymentDate={paymentDate}
+          paymentTime={paymentTime}
+          therapistName={selectedTherapistName}
+          serviceBlocks={serviceBlocks}
+          catalogServices={catalogServices}
+          payments={payments}
+          terminals={terminals}
+          creditProviders={creditProviders}
+          installments={installments}
+          remainingMode={remainingMode}
+          calculation={calculation}
+          onFinish={() =>
+            router.push(`/clinic-dashboard/clients/${client.id}`)
+          }
+        />
+      )}
+    </div>
+  );
+}
+]]></file>
+
+<file path="components/clinic-dashboard/invoices/invoice-wizard/step2-payments.tsx"><![CDATA[
+// components/clinic-dashboard/invoice-wizard/step2-payments.tsx
+"use client"
+
+import { useState, useMemo, useEffect } from "react"
+import Link from "next/link"
+import {
+  Plus,
+  Trash2,
+  CreditCard,
+  Wallet,
+  Calendar as CalendarIcon,
+  ArrowRight,
+  AlertTriangle,
+  Percent,
+  Settings,
+  BookmarkCheck,
+  DollarSign,
+  Clock,
+  Receipt,
+  Tag,
+  Coins,
+  X,
+} from "lucide-react"
+import { toast } from "sonner"
+
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Badge } from "@/components/ui/badge"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Switch } from "@/components/ui/switch"
+import { Label } from "@/components/ui/label"
+import { Field, FieldGroup, FieldLabel, FieldDescription } from "@/components/ui/field"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { DatePicker } from "@/components/ui/date-picker"
+import { PriceInput } from "@/components/ui/price-input"
+import type { InvoiceCalculationResult } from "@/lib/domain/accounting/invoice-calculator"
+import {
+  ResponsiveTimePicker,
+  ResponsiveTimePickerContent,
+  ResponsiveTimePickerTrigger,
+} from "@/components/ui/time-picker"
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
+import { toPersianDigits } from "@/lib/localization/persian-date"
+import type {
+  DraftInstallmentRow,
+  DraftPaymentRow,
+  SelectOption,
+  WizardCatalogService,
+  WizardCreditProvider,
+} from "./types"
+
+interface Step2PaymentsProps {
+  clientWalletBalance: number
+  canApplyDiscount: boolean
+  isSubmitting: boolean
+  isCheckingCode?: boolean
+  isEditMode: boolean
+
+  paymentDate: Date | null
+  onPaymentDateChange: (d: Date | null) => void
+  paymentTime: string
+  onPaymentTimeChange: (t: string) => void
+
+  discountAmount: number
+  onDiscountAmountChange: (v: number) => void
+  discountReason: string
+  onDiscountReasonChange: (v: string) => void
+  appliedDiscountCode?: {
+    id: string
+    code: string
+    title: string
+    allowWithCashback: boolean
+  } | null
+  onApplyDiscountCode?: (code: string) => void
+  onRemoveDiscountCode?: () => void
+  cashbackPreview?: {
+    totalCashback: number
+    matchedRuleId: string | null
+    matchedRuleTitle: string | null
+  }
+
+  extraChargeAmount: number
+  onExtraChargeAmountChange: (v: number) => void
+  extraChargeReason: string
+  onExtraChargeReasonChange: (v: string) => void
+
+  vatPercent: number
+  hasTaxableServices: boolean
+  applyTax: boolean
+  onApplyTaxChange: (v: boolean) => void
+
+  depositServiceId: string
+  onDepositServiceIdChange: (id: string) => void
+  depositAmount: number
+  onDepositAmountChange: (v: number) => void
+  catalogServices: WizardCatalogService[]
+
+  payments: DraftPaymentRow[]
+  onPaymentsChange: React.Dispatch<React.SetStateAction<DraftPaymentRow[]>>
+  terminals: SelectOption[]
+  creditProviders: WizardCreditProvider[]
+
+  remainingMode: "DEBT" | "INSTALLMENT"
+  onRemainingModeChange: (m: "DEBT" | "INSTALLMENT") => void
+  installments: DraftInstallmentRow[]
+  onInstallmentsChange: React.Dispatch<
+    React.SetStateAction<DraftInstallmentRow[]>
+  >
+
+  calculation: InvoiceCalculationResult
+  onBackStep: () => void
+  onSubmitInvoice: () => void
+}
+
+const PAYMENT_METHOD_OPTIONS: SelectOption[] = [
+  { value: "POS", label: "کارت‌خوان (POS)" },
+  { value: "CREDIT", label: "سرویس اعتباری (اسنپ‌پی، دیجی‌پی و...)" },
+  { value: "CASH", label: "نقدی" },
+  { value: "CARD_TO_CARD", label: "کارت به کارت" },
+  { value: "WALLET", label: "کسر از کیف پول" },
+]
+
+export function Step2Payments({
+  clientWalletBalance,
+  canApplyDiscount,
+  isSubmitting,
+  isCheckingCode = false,
+  isEditMode,
+  paymentDate,
+  onPaymentDateChange,
+  paymentTime,
+  onPaymentTimeChange,
+  discountAmount,
+  onDiscountAmountChange,
+  discountReason,
+  onDiscountReasonChange,
+  appliedDiscountCode,
+  onApplyDiscountCode,
+  onRemoveDiscountCode,
+  cashbackPreview,
+  extraChargeAmount,
+  onExtraChargeAmountChange,
+  extraChargeReason,
+  onExtraChargeReasonChange,
+  vatPercent,
+  hasTaxableServices,
+  applyTax,
+  onApplyTaxChange,
+  depositServiceId,
+  onDepositServiceIdChange,
+  depositAmount,
+  onDepositAmountChange,
+  catalogServices,
+  payments,
+  onPaymentsChange,
+  terminals,
+  creditProviders,
+  remainingMode,
+  onRemainingModeChange,
+  installments,
+  onInstallmentsChange,
+  calculation,
+  onBackStep,
+  onSubmitInvoice,
+}: Step2PaymentsProps) {
+  const [discountCodeInput, setDiscountCodeInput] = useState("")
+
+  const allSubServiceOptions: SelectOption[] = useMemo(() => {
+    const opts: SelectOption[] = [
+      { value: "NONE", label: "بدون بیعانه / انتخاب سرویس..." },
+    ]
+    for (const srv of catalogServices) {
+      for (const sub of srv.subServices) {
+        opts.push({
+          value: sub.id,
+          label: `${srv.title} — ${sub.title}`,
+        })
+      }
+    }
+    return opts
+  }, [catalogServices])
+
+  const [timePickerOpen, setTimePickerOpen] = useState(false)
+  const [paymentTimeText, setPaymentTimeText] = useState(() =>
+    toPersianDigits(paymentTime || "12:00")
+  )
+
+  useEffect(() => {
+    setPaymentTimeText(toPersianDigits(paymentTime || "12:00"))
+  }, [paymentTime])
+
+  const parsedPaymentTime = useMemo(() => {
+    const [hh, mm] = (paymentTime || "00:00").split(":").map(Number)
+    return {
+      hour: Number.isFinite(hh) ? hh : 0,
+      minute: Number.isFinite(mm) ? mm : 0,
+    }
+  }, [paymentTime])
+
+  function commitTypedPaymentTime(rawInput: string) {
+    const clean = normalizePersianDigits(rawInput).replace(/[^\d:]/g, "")
+    let hh = 0
+    let mm = 0
+
+    if (clean.includes(":")) {
+      const [hStr, mStr] = clean.split(":")
+      hh = parseInt(hStr || "0", 10)
+      mm = parseInt(mStr || "0", 10)
+    } else if (clean.length <= 2) {
+      hh = parseInt(clean || "0", 10)
+      mm = 0
+    } else {
+      const padded = clean.padStart(4, "0").slice(0, 4)
+      hh = parseInt(padded.slice(0, 2), 10)
+      mm = parseInt(padded.slice(2, 4), 10)
+    }
+
+    hh = Number.isFinite(hh) ? Math.min(23, Math.max(0, hh)) : 0
+    mm = Number.isFinite(mm) ? Math.min(59, Math.max(0, mm)) : 0
+
+    const formatted = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`
+    onPaymentTimeChange(formatted)
+    setPaymentTimeText(toPersianDigits(formatted))
+  }
+
+  const creditProviderOptions: SelectOption[] = useMemo(
+    () => [
+      ...creditProviders.map((cp) => ({
+        value: cp.id,
+        label: `${cp.title}${
+          cp.clientFeePercent > 0
+            ? ` (+${cp.clientFeePercent}% کارمزد مراجع)`
+            : " (بدون کارمزد مراجع)"
+        }`,
+      })),
+      { value: "CUSTOM", label: "سایر سرویس‌ها (بدون کارمزد خودکار)" },
+    ],
+    [creditProviders]
+  )
+
+  function handleToggleTax(nextChecked: boolean) {
+    const prevTax = applyTax ? calculation.taxAmount : 0
+    const estimatedNextTax =
+      nextChecked && vatPercent > 0
+        ? Math.round(
+            (Math.max(0, calculation.subTotal - calculation.discountAmount + calculation.extraChargeAmount) *
+              vatPercent) /
+              100
+          )
+        : 0
+
+    const delta = nextChecked ? estimatedNextTax - prevTax : -prevTax
+    onApplyTaxChange(nextChecked)
+
+    if (delta !== 0) {
+      onPaymentsChange((prev) => {
+        if (prev.length === 0) return prev
+        const targetIndex = prev.findIndex((p) => p.paymentMethod !== "CREDIT")
+        const idxToUpdate = targetIndex >= 0 ? targetIndex : 0
+        return prev.map((row, idx) =>
+          idx === idxToUpdate
+            ? { ...row, amount: Math.max(0, (Number(row.amount) || 0) + delta) }
+            : row
+        )
+      })
+    }
+  }
+
+  function handleSplitInstallmentsEqually(count: number) {
+    const safeCount = Math.max(1, Math.min(24, count))
+    const rem = calculation.remaining
+    if (rem <= 0) {
+      onInstallmentsChange([])
+      return
+    }
+    const baseAmount = Math.floor(rem / safeCount)
+    const remainder = rem - baseAmount * safeCount
+
+    const rows: DraftInstallmentRow[] = Array.from({ length: safeCount }).map(
+      (_, idx) => {
+        const due = new Date()
+        due.setMonth(due.getMonth() + idx + 1)
+        return {
+          uid: crypto.randomUUID(),
+          amount: idx === 0 ? baseAmount + remainder : baseAmount,
+          dueDate: due,
+          isCheck: false,
+          checkNumber: "",
+        }
+      }
+    )
+    onInstallmentsChange(rows)
+  }
+
+  function handlePayFullWithCredit(rowUid: string) {
+    onPaymentsChange((prev) => {
+      const target = prev.find((r) => r.uid === rowUid)
+      return [
+        {
+          uid: rowUid,
+          paymentMethod: "CREDIT",
+          amount: calculation.baseTotalBeforeCreditFee,
+          terminalId: terminals[0]?.value || "NONE",
+          creditProviderId:
+            target?.creditProviderId || creditProviders[0]?.id || "CUSTOM",
+          customCreditProvider: target?.customCreditProvider || "",
+          trackingCode: target?.trackingCode || "",
+        },
+      ]
+    })
+    toast.success(
+      "کل مبلغ فاکتور روی سرویس اعتباری قرار گرفت و کارمزد محاسبه شد."
+    )
+  }
+
+  function handleSettleRemainingWithCredit(rowUid: string) {
+    const otherPaymentsPrincipal = payments
+      .filter((r) => r.uid !== rowUid)
+      .reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
+
+    const remainingBase = Math.max(
+      0,
+      calculation.baseTotalBeforeCreditFee - otherPaymentsPrincipal
+    )
+
+    onPaymentsChange((prev) =>
+      prev.map((row) =>
+        row.uid === rowUid
+          ? {
+              ...row,
+              paymentMethod: "CREDIT",
+              amount: remainingBase,
+            }
+          : row
+      )
+    )
+    toast.success("باقیمانده مبلغ فاکتور روی سرویس اعتباری تنظیم شد.")
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-4xl space-y-6 p-4 pb-16 sm:p-6">
+      <div className="flex justify-start">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onBackStep}
+          className="gap-1.5"
+        >
+          <ArrowRight className="size-4" />
+          بازگشت به مرحله قبل (ویرایش اطلاعات سرویس)
+        </Button>
+      </div>
+
+      <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border bg-gradient-to-l from-primary/10 via-card to-card p-5 shadow-2xs sm:flex-row">
+        <div className="flex items-center gap-3.5">
+          <div className="flex size-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+            <DollarSign className="size-6" />
+          </div>
+          <div>
+            <span className="text-xs text-muted-foreground">
+              مبلغ کل فاکتور (نهایی)
+            </span>
+            <div className="mt-0.5 text-2xl font-black text-foreground">
+              {calculation.finalTotal.toLocaleString("fa-IR")}{" "}
+              <span className="text-sm font-medium text-muted-foreground">
+                تومان
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-3 text-xs">
+          {calculation.taxAmount > 0 && (
+            <div className="rounded-xl border bg-background px-3.5 py-2">
+              <span className="text-muted-foreground">مالیات: </span>
+              <strong className="text-primary">
+                {calculation.taxAmount.toLocaleString("fa-IR")} تومان
+              </strong>
+            </div>
+          )}
+          <div className="rounded-xl border bg-background px-3.5 py-2">
+            <span className="text-muted-foreground">پرداخت‌شده: </span>
+            <strong className="text-emerald-600">
+              {calculation.paidSum.toLocaleString("fa-IR")} تومان
+            </strong>
+          </div>
+          <div className="rounded-xl border bg-background px-3.5 py-2">
+            <span className="text-muted-foreground">مانده حساب: </span>
+            <strong className="text-amber-600">
+              {calculation.remaining.toLocaleString("fa-IR")} تومان
+            </strong>
+          </div>
+        </div>
+      </div>
+
+      {/* بنر پیش‌نمایش کش‌بک */}
+      {cashbackPreview && cashbackPreview.totalCashback > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs">
+          <div className="flex items-center gap-2.5">
+            <Coins className="size-5 shrink-0 text-emerald-600" />
+            <div>
+              <div className="font-bold text-emerald-800 dark:text-emerald-300">
+                پاداش کش‌بک: {cashbackPreview.totalCashback.toLocaleString("fa-IR")} تومان
+                {cashbackPreview.matchedRuleTitle
+                  ? ` (${cashbackPreview.matchedRuleTitle})`
+                  : ""}
+              </div>
+              <div className="text-emerald-700/80 dark:text-emerald-400/80">
+                {calculation.status === "PAID"
+                  ? "بلافاصله پس از ثبت این فاکتور (تسویه کامل)، در کیف پول مراجع (بخش کش‌بک) ذخیره می‌شود."
+                  : "این مبلغ پس از تسویه کامل فاکتور به کیف پول مراجع واریز خواهد شد."}
+              </div>
+            </div>
+          </div>
+          <Badge className="bg-emerald-600 text-white">
+            {calculation.status === "PAID" ? "واریز آنی" : "در انتظار تسویه کامل"}
+          </Badge>
+        </div>
+      )}
+
+      {/* تخفیف، کد تخفیف، اضافه پرداخت، مالیات اختیاری و تاریخ/ساعت ثبت تراکنش پرداخت */}
+      <div className="rounded-2xl border bg-card p-5 shadow-2xs">
+        <FieldGroup>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field>
+              <FieldLabel>تاریخ ثبت پرداخت *</FieldLabel>
+              <DatePicker
+                calendarType="shamsi"
+                value={paymentDate}
+                onValueChange={onPaymentDateChange}
+              />
+            </Field>
+
+            <Field>
+              <FieldLabel>ساعت ثبت پرداخت *</FieldLabel>
+              <ResponsiveTimePicker
+                open={timePickerOpen}
+                onOpenChange={setTimePickerOpen}
+              >
+                <InputGroup>
+                  <InputGroupInput
+                    dir="ltr"
+                    inputMode="numeric"
+                    placeholder="۱۴:۳۰"
+                    value={paymentTimeText}
+                    onChange={(e) => setPaymentTimeText(e.target.value)}
+                    onBlur={(e) => commitTypedPaymentTime(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault()
+                        commitTypedPaymentTime(paymentTimeText)
+                      }
+                    }}
+                    className="text-right tabular-nums"
+                  />
+                  <InputGroupAddon align="inline-end">
+                    <ResponsiveTimePickerTrigger
+                      render={
+                        <InputGroupButton
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          aria-label="انتخاب ساعت از لیست"
+                        >
+                          <Clock className="size-4" />
+                        </InputGroupButton>
+                      }
+                    />
+                  </InputGroupAddon>
+                </InputGroup>
+
+                <ResponsiveTimePickerContent
+                  value={parsedPaymentTime}
+                  onValueChange={(next) => {
+                    const formatted = `${String(next.hour).padStart(2, "0")}:${String(next.minute).padStart(2, "0")}`
+                    onPaymentTimeChange(formatted)
+                    setPaymentTimeText(toPersianDigits(formatted))
+                  }}
+                  hourFormat="24"
+                  digits="fa"
+                  drawerTitle="انتخاب ساعت پرداخت"
+                  drawerConfirmLabel="تایید ساعت"
+                  onDrawerConfirm={() => setTimePickerOpen(false)}
+                />
+              </ResponsiveTimePicker>
+            </Field>
+          </div>
+
+          {/* اعمال کد تخفیف */}
+          {canApplyDiscount && onApplyDiscountCode && (
+            <div className="rounded-xl border bg-muted/25 p-3.5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-bold">
+                  <Tag className="size-3.5 text-primary" />
+                  اعمال کد تخفیف
+                </span>
+                {appliedDiscountCode && onRemoveDiscountCode && (
+                  <Badge variant="secondary" className="gap-1.5 text-xs">
+                    {appliedDiscountCode.code}
+                    {appliedDiscountCode.title
+                      ? ` — ${appliedDiscountCode.title}`
+                      : ""}
+                    <button
+                      type="button"
+                      onClick={onRemoveDiscountCode}
+                      className="rounded-full p-0.5 hover:bg-destructive/15 hover:text-destructive"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </Badge>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  dir="ltr"
+                  className="bg-background font-mono uppercase"
+                  placeholder="کد تخفیف را وارد کنید (مثلاً CLN-OFF20)"
+                  value={discountCodeInput}
+                  onChange={(e) =>
+                    setDiscountCodeInput(e.target.value.toUpperCase())
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault()
+                      if (discountCodeInput.trim()) {
+                        onApplyDiscountCode(discountCodeInput)
+                      }
+                    }
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={isCheckingCode || !discountCodeInput.trim()}
+                  onClick={() => onApplyDiscountCode(discountCodeInput)}
+                  className="w-full sm:w-auto"
+                >
+                  {isCheckingCode ? "در حال بررسی..." : "اعمال کد"}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field>
+              <FieldLabel>مبلغ تخفیف (تومان)</FieldLabel>
+              <PriceInput
+                locale="fa-IR"
+                disabled={!canApplyDiscount}
+                value={discountAmount}
+                onValueChange={(v) => onDiscountAmountChange(v || 0)}
+              />
+              {discountAmount > 0 && (
+                <Input
+                  placeholder="دلیل تخفیف (اختیاری)"
+                  value={discountReason}
+                  onChange={(e) => onDiscountReasonChange(e.target.value)}
+                />
+              )}
+            </Field>
+
+            <Field>
+              <FieldLabel>اضافه پرداخت / هزینه جانبی (تومان)</FieldLabel>
+              <PriceInput
+                locale="fa-IR"
+                value={extraChargeAmount}
+                onValueChange={(v) => onExtraChargeAmountChange(v || 0)}
+              />
+              {extraChargeAmount > 0 && (
+                <Input
+                  placeholder="بابت چه موردی؟ (اختیاری)"
+                  value={extraChargeReason}
+                  onChange={(e) => onExtraChargeReasonChange(e.target.value)}
+                />
+              )}
+            </Field>
+          </div>
+
+          {vatPercent > 0 && hasTaxableServices && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/5 px-4 py-3">
+              <div className="flex items-center gap-2.5">
+                <Receipt className="size-4 text-primary" />
+                <div>
+                  <Label
+                    htmlFor="apply-invoice-tax"
+                    className="cursor-pointer text-xs font-bold text-foreground"
+                  >
+                    اعمال مالیات بر ارزش افزوده ({vatPercent.toLocaleString("fa-IR")}٪) روی فاکتور
+                  </Label>
+                  <FieldDescription className="text-[11px]">
+                    با فعال کردن این گزینه، مبلغ مالیات به فاکتور و روش پرداخت اضافه می‌شود
+                  </FieldDescription>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                {applyTax && (
+                  <span className="text-xs font-bold text-primary">
+                    {calculation.taxAmount.toLocaleString("fa-IR")} تومان
+                  </span>
+                )}
+                <Switch
+                  id="apply-invoice-tax"
+                  checked={applyTax}
+                  onCheckedChange={(v) => handleToggleTax(Boolean(v))}
+                />
+              </div>
+            </div>
+          )}
+        </FieldGroup>
+      </div>
+
+      {/* بخش بیعانه سرویس آینده */}
+      <div className="space-y-3 rounded-2xl border border-primary/25 bg-primary/5 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-bold text-primary">
+            <BookmarkCheck className="size-4" />
+            پرداخت بیعانه بابت سرویس آینده (شارژ کیف پول در همین فاکتور)
+          </div>
+          {calculation.depositAmount > 0 && (
+            <Badge className="bg-emerald-600 text-white">
+              +{calculation.depositAmount.toLocaleString("fa-IR")} تومان واریز
+              به کیف پول
+            </Badge>
+          )}
+        </div>
+
+        <FieldGroup>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field>
+              <FieldLabel className="text-xs">
+                انتخاب سرویس (جهت توضیحات بیعانه)
+              </FieldLabel>
+              <Select
+                value={depositServiceId}
+                items={allSubServiceOptions}
+                onValueChange={(val) => {
+                  onDepositServiceIdChange(val || "NONE")
+                  if (!val || val === "NONE") {
+                    const prevDep = Number(depositAmount) || 0
+                    onDepositAmountChange(0)
+                    if (prevDep > 0) {
+                      onPaymentsChange((prev) => {
+                        if (
+                          prev.length === 1 &&
+                          prev[0].paymentMethod !== "CREDIT"
+                        ) {
+                          return [
+                            {
+                              ...prev[0],
+                              amount: Math.max(
+                                0,
+                                (Number(prev[0].amount) || 0) - prevDep
+                              ),
+                            },
+                          ]
+                        }
+                        return prev
+                      })
+                    }
+                  }
+                }}
+              >
+                <SelectTrigger className="bg-background">
+                  <SelectValue placeholder="انتخاب سرویس..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {allSubServiceOptions.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+
+            <Field>
+              <FieldLabel className="text-xs">مبلغ بیعانه (تومان)</FieldLabel>
+              <PriceInput
+                locale="fa-IR"
+                value={depositAmount}
+                onValueChange={(v) => {
+                  const nextDep = v || 0
+                  const diff = nextDep - (Number(depositAmount) || 0)
+                  onDepositAmountChange(nextDep)
+                  onPaymentsChange((prev) => {
+                    if (
+                      prev.length === 1 &&
+                      prev[0].paymentMethod !== "CREDIT"
+                    ) {
+                      return [
+                        {
+                          ...prev[0],
+                          amount: Math.max(
+                            0,
+                            (Number(prev[0].amount) || 0) + diff
+                          ),
+                        },
+                      ]
+                    }
+                    return prev
+                  })
+                }}
+              />
+            </Field>
+          </div>
+        </FieldGroup>
+      </div>
+
+      {/* روش‌های پرداخت */}
+      <div className="space-y-4 rounded-2xl border bg-card p-5 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-bold">
+            <CreditCard className="size-4 text-primary" />
+            روش‌های پرداخت
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge variant="outline" className="gap-1.5 text-xs">
+              <Wallet className="size-3.5 text-emerald-600" />
+              موجودی کیف پول: {clientWalletBalance.toLocaleString("fa-IR")}{" "}
+              تومان
+            </Badge>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1 text-xs"
+              nativeButton={false}
+              render={<Link href="/clinic-dashboard/settings/financial" />}
+            >
+              <Settings className="size-3.5" />
+              تنظیمات کارمزد
+            </Button>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          {payments.map((pay, idx) => {
+            const creditInfo = calculation.creditBreakdown[idx]
+            const selectedCreditConfig =
+              pay.paymentMethod === "CREDIT"
+                ? creditProviders.find((cp) => cp.id === pay.creditProviderId)
+                : undefined
+
+            return (
+              <div
+                key={pay.uid}
+                className="space-y-3 rounded-xl border bg-muted/25 p-4"
+              >
+                <div className="flex items-center justify-between">
+                  <Badge variant="secondary">
+                    {(idx + 1).toLocaleString("fa-IR")}
+                  </Badge>
+                  {payments.length > 1 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-7 text-destructive"
+                      onClick={() =>
+                        onPaymentsChange((prev) =>
+                          prev.filter((r) => r.uid !== pay.uid)
+                        )
+                      }
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  )}
+                </div>
+
+                <FieldGroup>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel className="text-xs">روش پرداخت</FieldLabel>
+                      <Select
+                        value={pay.paymentMethod}
+                        items={PAYMENT_METHOD_OPTIONS}
+                        onValueChange={(val) =>
+                          onPaymentsChange((prev) =>
+                            prev.map((row) =>
+                              row.uid === pay.uid
+                                ? {
+                                    ...row,
+                                    paymentMethod:
+                                      (val as DraftPaymentRow["paymentMethod"]) ||
+                                      "POS",
+                                  }
+                                : row
+                            )
+                          )
+                        }
+                      >
+                        <SelectTrigger className="bg-background">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {PAYMENT_METHOD_OPTIONS.map((opt) => (
+                            <SelectItem key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+
+                    <Field>
+                      <FieldLabel className="text-xs">
+                        {pay.paymentMethod === "CREDIT"
+                          ? "اصل مبلغ اعتباری (بدون کارمزد)"
+                          : "مبلغ (تومان)"}
+                      </FieldLabel>
+                      <PriceInput
+                        locale="fa-IR"
+                        value={pay.amount}
+                        onValueChange={(v) =>
+                          onPaymentsChange((prev) =>
+                            prev.map((row) =>
+                              row.uid === pay.uid
+                                ? { ...row, amount: v || 0 }
+                                : row
+                            )
+                          )
+                        }
+                      />
+                    </Field>
+                  </div>
+
+                  {pay.paymentMethod === "POS" && (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <Field>
+                        <FieldLabel className="text-xs">
+                          دستگاه کارت‌خوان (POS)
+                        </FieldLabel>
+                        <Select
+                          value={pay.terminalId}
+                          items={[
+                            { value: "NONE", label: "انتخاب کنید" },
+                            ...terminals,
+                          ]}
+                          onValueChange={(val) =>
+                            onPaymentsChange((prev) =>
+                              prev.map((row) =>
+                                row.uid === pay.uid
+                                  ? { ...row, terminalId: val || "NONE" }
+                                  : row
+                              )
+                            )
+                          }
+                        >
+                          <SelectTrigger className="bg-background">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="NONE">انتخاب کنید</SelectItem>
+                            {terminals.map((t) => (
+                              <SelectItem key={t.value} value={t.value}>
+                                {t.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+
+                      <Field>
+                        <FieldLabel className="text-xs">
+                          شماره رهگیری (اختیاری)
+                        </FieldLabel>
+                        <Input
+                          dir="ltr"
+                          className="bg-background"
+                          value={pay.trackingCode}
+                          onChange={(e) =>
+                            onPaymentsChange((prev) =>
+                              prev.map((row) =>
+                                row.uid === pay.uid
+                                  ? { ...row, trackingCode: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                        />
+                      </Field>
+                    </div>
+                  )}
+
+                  {pay.paymentMethod === "CREDIT" && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <Field>
+                          <FieldLabel className="text-xs">
+                            سرویس اعتباری *
+                          </FieldLabel>
+                          <Select
+                            value={pay.creditProviderId}
+                            items={creditProviderOptions}
+                            onValueChange={(val) =>
+                              onPaymentsChange((prev) =>
+                                prev.map((row) =>
+                                  row.uid === pay.uid
+                                    ? {
+                                        ...row,
+                                        creditProviderId: val || "CUSTOM",
+                                      }
+                                    : row
+                                )
+                              )
+                            }
+                          >
+                            <SelectTrigger className="bg-background">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {creditProviderOptions.map((opt) => (
+                                <SelectItem key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </Field>
+
+                        <Field>
+                          <FieldLabel className="text-xs">
+                            شماره قرارداد / رهگیری
+                          </FieldLabel>
+                          <Input
+                            dir="ltr"
+                            className="bg-background"
+                            value={pay.trackingCode}
+                            onChange={(e) =>
+                              onPaymentsChange((prev) =>
+                                prev.map((row) =>
+                                  row.uid === pay.uid
+                                    ? { ...row, trackingCode: e.target.value }
+                                    : row
+                                )
+                              )
+                            }
+                          />
+                        </Field>
+                      </div>
+
+                      {pay.creditProviderId === "CUSTOM" && (
+                        <Input
+                          className="bg-background text-xs"
+                          placeholder="نام سرویس اعتباری را وارد کنید..."
+                          value={pay.customCreditProvider}
+                          onChange={(e) =>
+                            onPaymentsChange((prev) =>
+                              prev.map((row) =>
+                                row.uid === pay.uid
+                                  ? {
+                                      ...row,
+                                      customCreditProvider: e.target.value,
+                                    }
+                                  : row
+                              )
+                            )
+                          }
+                        />
+                      )}
+
+                      <div className="flex flex-col gap-3 rounded-xl border border-primary/25 bg-primary/5 p-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5 font-bold text-primary">
+                            <Percent className="size-3.5" />
+                            محاسبه کارمزد{" "}
+                            {selectedCreditConfig?.title || "سرویس اعتباری"}
+                          </div>
+                          <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+                            <span>
+                              کارمزد مراجع (
+                              {selectedCreditConfig?.clientFeePercent ?? 0}%):{" "}
+                              <strong className="text-amber-600">
+                                +
+                                {(creditInfo?.clientFee ?? 0).toLocaleString(
+                                  "fa-IR"
+                                )}{" "}
+                                تومان
+                              </strong>
+                            </span>
+                            <span>
+                              جمع قابل کسر از اعتبار:{" "}
+                              <strong className="text-emerald-700">
+                                {(creditInfo?.totalCharge ?? 0).toLocaleString(
+                                  "fa-IR"
+                                )}{" "}
+                                تومان
+                              </strong>
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            className="h-8 text-xs"
+                            onClick={() =>
+                              handleSettleRemainingWithCredit(pay.uid)
+                            }
+                          >
+                            تسویه باقیمانده با اعتبار
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-8 text-xs"
+                            onClick={() => handlePayFullWithCredit(pay.uid)}
+                          >
+                            پرداخت کل فاکتور با اعتبار
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </FieldGroup>
+              </div>
+            )
+          })}
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          className="w-full border-dashed text-emerald-700 hover:bg-emerald-500/10"
+          onClick={() =>
+            onPaymentsChange((prev) => [
+              ...prev,
+              {
+                uid: crypto.randomUUID(),
+                paymentMethod: "CASH",
+                amount: calculation.remaining,
+                terminalId: terminals[0]?.value || "NONE",
+                creditProviderId: creditProviders[0]?.id || "CUSTOM",
+                customCreditProvider: "",
+                trackingCode: "",
+              },
+            ])
+          }
+        >
+          <Plus className="ml-1.5 size-4" />
+          افزودن روش پرداخت
+        </Button>
+      </div>
+
+      {calculation.remaining > 0 && (
+        <div className="space-y-4 rounded-2xl border bg-card p-5 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-base font-extrabold text-amber-600">
+                {calculation.remaining.toLocaleString("fa-IR")} تومان
+              </div>
+              <div className="text-xs text-muted-foreground">
+                مبلغ مانده — گزینه پرداخت مبلغ مانده را انتخاب کنید:
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => onRemainingModeChange("DEBT")}
+              className={`rounded-xl border p-3.5 text-right transition-all ${
+                remainingMode === "DEBT"
+                  ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                  : "bg-background hover:bg-muted"
+              }`}
+            >
+              <div className="font-bold">بدهکار</div>
+              <div className="text-xs opacity-80">پرداخت در آینده</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onRemainingModeChange("INSTALLMENT")
+                if (installments.length === 0) {
+                  handleSplitInstallmentsEqually(1)
+                }
+              }}
+              className={`rounded-xl border p-3.5 text-right transition-all ${
+                remainingMode === "INSTALLMENT"
+                  ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                  : "bg-background hover:bg-muted"
+              }`}
+            >
+              <div className="font-bold">اقساط</div>
+              <div className="text-xs opacity-80">پرداخت قسطی / چک</div>
+            </button>
+          </div>
+
+          {remainingMode === "INSTALLMENT" && (
+            <div className="space-y-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-bold">
+                  <CalendarIcon className="size-4 text-primary" />
+                  تنظیم اقساط
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() =>
+                      handleSplitInstallmentsEqually(installments.length || 1)
+                    }
+                  >
+                    تقسیم مساوی
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      handleSplitInstallmentsEqually(installments.length + 1)
+                    }
+                  >
+                    + افزودن قسط جدید
+                  </Button>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {installments.map((ins, idx) => (
+                  <div
+                    key={ins.uid}
+                    className="space-y-3 rounded-xl border bg-background p-3.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <Badge variant="secondary">
+                        قسط {(idx + 1).toLocaleString("fa-IR")}
+                      </Badge>
+                      {installments.length > 1 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 text-destructive"
+                          onClick={() =>
+                            onInstallmentsChange((prev) =>
+                              prev.filter((r) => r.uid !== ins.uid)
+                            )
+                          }
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <Field>
+                        <FieldLabel className="text-xs">مبلغ قسط</FieldLabel>
+                        <PriceInput
+                          locale="fa-IR"
+                          value={ins.amount}
+                          onValueChange={(v) =>
+                            onInstallmentsChange((prev) =>
+                              prev.map((r) =>
+                                r.uid === ins.uid ? { ...r, amount: v || 0 } : r
+                              )
+                            )
+                          }
+                        />
+                      </Field>
+
+                      <Field>
+                        <FieldLabel className="text-xs">
+                          تاریخ پرداخت
+                        </FieldLabel>
+                        <DatePicker
+                          calendarType="shamsi"
+                          value={ins.dueDate}
+                          onValueChange={(d) =>
+                            onInstallmentsChange((prev) =>
+                              prev.map((r) =>
+                                r.uid === ins.uid ? { ...r, dueDate: d } : r
+                              )
+                            )
+                          }
+                        />
+                      </Field>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          id={`chk-${ins.uid}`}
+                          checked={ins.isCheck}
+                          onCheckedChange={(checked) =>
+                            onInstallmentsChange((prev) =>
+                              prev.map((r) =>
+                                r.uid === ins.uid
+                                  ? { ...r, isCheck: Boolean(checked) }
+                                  : r
+                              )
+                            )
+                          }
+                        />
+                        <Label
+                          htmlFor={`chk-${ins.uid}`}
+                          className="cursor-pointer text-xs"
+                        >
+                          این قسط چک است
+                        </Label>
+                      </div>
+
+                      {ins.isCheck && (
+                        <Input
+                          dir="ltr"
+                          className="h-8 w-44 text-xs"
+                          placeholder="شماره چک..."
+                          value={ins.checkNumber}
+                          onChange={(e) =>
+                            onInstallmentsChange((prev) =>
+                              prev.map((r) =>
+                                r.uid === ins.uid
+                                  ? { ...r, checkNumber: e.target.value }
+                                  : r
+                              )
+                            )
+                          }
+                        />
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 rounded-xl border bg-background p-3 text-center text-xs">
+                <div>
+                  <div className="text-muted-foreground">مانده کل</div>
+                  <strong className="mt-0.5 block">
+                    {calculation.remaining.toLocaleString("fa-IR")} تومان
+                  </strong>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">مجموع اقساط</div>
+                  <strong className="mt-0.5 block text-primary">
+                    {calculation.installmentsSum.toLocaleString("fa-IR")} تومان
+                  </strong>
+                </div>
+                <div>
+                  <div className="text-muted-foreground">تفاوت</div>
+                  <strong
+                    className={`mt-0.5 block ${
+                      calculation.remaining - calculation.installmentsSum === 0
+                        ? "text-emerald-600"
+                        : "text-destructive"
+                    }`}
+                  >
+                    {(
+                      calculation.remaining - calculation.installmentsSum
+                    ).toLocaleString("fa-IR")}{" "}
+                    تومان
+                  </strong>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {calculation.validationError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border-2 border-red-500/60 bg-red-500/10 p-4 text-xs text-red-700 dark:text-red-300"
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-600" />
+          <div className="space-y-0.5">
+            <div className="font-bold">
+              مشکلی در مقادیر فاکتور وجود دارد (دکمه ثبت نهایی غیرفعال است):
+            </div>
+            <div>{calculation.validationError}</div>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Button
+          type="button"
+          size="lg"
+          disabled={isSubmitting || Boolean(calculation.validationError)}
+          onClick={onSubmitInvoice}
+          className="w-full"
+        >
+          {isSubmitting
+            ? "در حال پردازش..."
+            : isEditMode
+              ? "ذخیره و به‌روزرسانی نهایی فاکتور"
+              : "ثبت فاکتور"}
+        </Button>
+
+        <Button
+          type="button"
+          size="lg"
+          variant="outline"
+          disabled={isSubmitting}
+          onClick={onBackStep}
+          className="w-full"
+        >
+          بازگشت
+        </Button>
+      </div>
+    </div>
+  )
+}
+]]></file>
+</files>

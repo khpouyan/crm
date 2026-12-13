@@ -11,6 +11,10 @@ import {
 import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile";
 import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import { calculateInvoiceFinancials } from "@/lib/domain/accounting/invoice-calculator";
+import {
+  evaluateDiscountCode,
+  calculateInvoiceCashback,
+} from "@/lib/domain/discounts/discount-engine";
 
 export interface CreateClientInput {
   fullName: string;
@@ -291,6 +295,124 @@ async function restoreConsumablesToInventory(
   }
 }
 
+export async function validateInvoiceDiscountCodeAction(input: {
+  code: string;
+  clientId: string;
+  invoiceSubTotal: number;
+  excludeInvoiceId?: string;
+  lines: {
+    serviceId: string;
+    subServiceId: string;
+    finalPrice: number;
+    therapistId?: string | null;
+    performedAt?: string;
+  }[];
+}) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  const normalizedCode = normalizePersianDigits(input.code || "")
+    .trim()
+    .toUpperCase();
+  if (!normalizedCode) {
+    return { success: false, error: "لطفاً کد تخفیف را وارد کنید." };
+  }
+
+  const discountCode = await prisma.discountCode.findFirst({
+    where: {
+      clinicId: ctx.clinicId,
+      code: normalizedCode,
+    },
+    include: {
+      services: { select: { id: true } },
+      subServices: { select: { id: true } },
+      clients: { select: { id: true } },
+      staffs: { select: { id: true } },
+    },
+  });
+
+  if (!discountCode) {
+    return { success: false, error: "کد تخفیف واردشده معتبر نیست." };
+  }
+
+  const clientUsageCount = await prisma.discountRedemption.count({
+    where: {
+      clinicId: ctx.clinicId,
+      discountCodeId: discountCode.id,
+      clientId: input.clientId,
+      ...(input.excludeInvoiceId
+        ? { invoiceId: { not: input.excludeInvoiceId } }
+        : {}),
+    },
+  });
+
+  const effectiveUsedCount = input.excludeInvoiceId
+    ? Math.max(
+        0,
+        discountCode.usedCount -
+          (await prisma.discountRedemption.count({
+            where: {
+              discountCodeId: discountCode.id,
+              invoiceId: input.excludeInvoiceId,
+            },
+          }))
+      )
+    : discountCode.usedCount;
+
+  const evalResult = evaluateDiscountCode({
+    rule: {
+      id: discountCode.id,
+      code: discountCode.code,
+      title: discountCode.title,
+      type: discountCode.type,
+      value: discountCode.value,
+      minDiscountAmount: discountCode.minDiscountAmount,
+      maxDiscountAmount: discountCode.maxDiscountAmount,
+      validFrom: discountCode.validFrom,
+      validTo: discountCode.validTo,
+      serviceDateFrom: discountCode.serviceDateFrom,
+      serviceDateTo: discountCode.serviceDateTo,
+      minInvoiceAmount: discountCode.minInvoiceAmount,
+      maxUsageCount: discountCode.maxUsageCount,
+      maxUsagePerClient: discountCode.maxUsagePerClient,
+      usedCount: effectiveUsedCount,
+      minServicePrice: discountCode.minServicePrice,
+      maxServicePrice: discountCode.maxServicePrice,
+      minServiceCount: discountCode.minServiceCount,
+      maxServiceCount: discountCode.maxServiceCount,
+      allowWithCashback: discountCode.allowWithCashback,
+      isActive: discountCode.isActive,
+      serviceIds: discountCode.services.map((s) => s.id),
+      subServiceIds: discountCode.subServices.map((s) => s.id),
+      clientIds: discountCode.clients.map((c) => c.id),
+      staffIds: discountCode.staffs.map((s) => s.id),
+    },
+    clientId: input.clientId,
+    clientUsageCount,
+    invoiceSubTotal: input.invoiceSubTotal,
+    lines: input.lines.map((l) => ({
+      serviceId: l.serviceId,
+      subServiceId: l.subServiceId,
+      finalPrice: l.finalPrice,
+      therapistId: l.therapistId,
+      performedAt: l.performedAt ? new Date(l.performedAt) : undefined,
+    })),
+  });
+
+  if (!evalResult.valid) {
+    return { success: false, error: evalResult.error || "کد تخفیف قابل اعمال نیست." };
+  }
+
+  return {
+    success: true,
+    discountCodeId: discountCode.id,
+    code: discountCode.code,
+    title: discountCode.title,
+    discountAmount: evalResult.discountAmount,
+    allowWithCashback: discountCode.allowWithCashback,
+  };
+}
+
 export interface ServiceConsumableItemInput {
   clinicProductId: string;
   preferredBatchId?: string | null;
@@ -332,6 +454,7 @@ export interface SaveWizardInvoiceInput {
   }[];
   discountAmount: number;
   discountReason?: string;
+  discountCodeId?: string | null;
   extraChargeAmount: number;
   extraChargeReason?: string;
   applyTax?: boolean;
@@ -384,6 +507,7 @@ export async function saveMultiServiceInvoiceAction(
             vatPercent: true,
             invoiceNumberAutoEnabled: true,
             invoiceNumberStartFrom: true,
+            fileCompletenessConfig: true,
           },
         }),
       ]);
@@ -412,6 +536,7 @@ export async function saveMultiServiceInvoiceAction(
           include: {
             providedServices: { include: { usedConsumables: true } },
             payments: { orderBy: { createdAt: "asc" } },
+            discountRedemptions: true,
           },
         });
         if (!oldInvoice) throw new Error("فاکتور مورد نظر جهت ویرایش یافت نشد.");
@@ -426,12 +551,45 @@ export async function saveMultiServiceInvoiceAction(
           await restoreConsumablesToInventory(tx, oldSrv.usedConsumables);
         }
 
+        // برگشت استفاده قبلی کد تخفیف
+        if (oldInvoice.discountRedemptions.length > 0) {
+          for (const red of oldInvoice.discountRedemptions) {
+            await tx.discountCode.updateMany({
+              where: { id: red.discountCodeId, usedCount: { gt: 0 } },
+              data: { usedCount: { decrement: 1 } },
+            });
+          }
+          await tx.discountRedemption.deleteMany({
+            where: { invoiceId: oldInvoice.id },
+          });
+        }
+
         const oldWalletSpent = oldInvoice.payments
           .filter((p) => p.paymentMethod === "WALLET")
           .reduce((sum, p) => sum + p.amount, 0);
 
         const oldDepositCredited = oldInvoice.depositAmount || 0;
-        const walletDelta = oldWalletSpent - oldDepositCredited;
+        const oldCashbackCredited =
+          oldInvoice.cashbackCredited && oldInvoice.cashbackAmount > 0
+            ? oldInvoice.cashbackAmount
+            : 0;
+
+        if (oldCashbackCredited > 0) {
+          await tx.walletTransaction.create({
+            data: {
+              clientId: client.id,
+              type: "CASHBACK_REVERSAL",
+              source: "CASHBACK_REVERSAL",
+              amount: oldCashbackCredited,
+              invoiceId: oldInvoice.id,
+              paymentMethod: "CASHBACK",
+              description: `برگشت کش‌بک بابت ویرایش فاکتور #${oldInvoice.invoiceNumber ?? ""}`,
+              createdById: ctx.clinicUserId,
+            },
+          });
+        }
+
+        const walletDelta = oldWalletSpent - oldDepositCredited - oldCashbackCredited;
 
         if (walletDelta !== 0) {
           effectiveWalletBalance += walletDelta;
@@ -452,6 +610,97 @@ export async function saveMultiServiceInvoiceAction(
         });
       }
 
+      // بررسی کد تخفیف در سمت سرور در صورت انتخاب
+      let appliedDiscountCodeId: string | null = null;
+      let appliedDiscountAllowsCashback = false;
+      let effectiveDiscountAmount = input.discountAmount;
+      let effectiveDiscountReason = input.discountReason?.trim() || null;
+
+      if (input.discountCodeId) {
+        const dCode = await tx.discountCode.findFirst({
+          where: { id: input.discountCodeId, clinicId: ctx.clinicId },
+          include: {
+            services: { select: { id: true } },
+            subServices: { select: { id: true } },
+            clients: { select: { id: true } },
+            staffs: { select: { id: true } },
+          },
+        });
+        if (!dCode) {
+          throw new Error("کد تخفیف انتخاب‌شده یافت نشد.");
+        }
+
+        const clientUsageCount = await tx.discountRedemption.count({
+          where: {
+            clinicId: ctx.clinicId,
+            discountCodeId: dCode.id,
+            clientId: client.id,
+          },
+        });
+
+        const servicesSubTotal = input.services.reduce(
+          (sum, s) =>
+            sum +
+            Math.max(0, Math.round(s.finalPrice)) +
+            s.consumables.reduce(
+              (cSum, c) => cSum + Math.round((c.quantity || 0) * (c.sellingPrice || 0)),
+              0
+            ),
+          0
+        );
+
+        const evalRes = evaluateDiscountCode({
+          rule: {
+            id: dCode.id,
+            code: dCode.code,
+            title: dCode.title,
+            type: dCode.type,
+            value: dCode.value,
+            minDiscountAmount: dCode.minDiscountAmount,
+            maxDiscountAmount: dCode.maxDiscountAmount,
+            validFrom: dCode.validFrom,
+            validTo: dCode.validTo,
+            serviceDateFrom: dCode.serviceDateFrom,
+            serviceDateTo: dCode.serviceDateTo,
+            minInvoiceAmount: dCode.minInvoiceAmount,
+            maxUsageCount: dCode.maxUsageCount,
+            maxUsagePerClient: dCode.maxUsagePerClient,
+            usedCount: dCode.usedCount,
+            minServicePrice: dCode.minServicePrice,
+            maxServicePrice: dCode.maxServicePrice,
+            minServiceCount: dCode.minServiceCount,
+            maxServiceCount: dCode.maxServiceCount,
+            allowWithCashback: dCode.allowWithCashback,
+            isActive: dCode.isActive,
+            serviceIds: dCode.services.map((s) => s.id),
+            subServiceIds: dCode.subServices.map((s) => s.id),
+            clientIds: dCode.clients.map((c) => c.id),
+            staffIds: dCode.staffs.map((s) => s.id),
+          },
+          clientId: client.id,
+          clientUsageCount,
+          invoiceSubTotal: servicesSubTotal,
+          lines: input.services.map((s) => ({
+            serviceId: s.serviceId,
+            subServiceId: s.subServiceId,
+            finalPrice: s.finalPrice,
+            therapistId: s.therapistId,
+            performedAt: new Date(s.performedAt),
+          })),
+        });
+
+        if (!evalRes.valid) {
+          throw new Error(evalRes.error || "کد تخفیف معتبر نیست.");
+        }
+
+        appliedDiscountCodeId = dCode.id;
+        appliedDiscountAllowsCashback = dCode.allowWithCashback;
+        effectiveDiscountAmount = evalRes.discountAmount;
+        if (!effectiveDiscountReason) {
+          effectiveDiscountReason = `کد تخفیف ${dCode.code} (${dCode.title})`;
+        }
+      }
+
       const creditProviders = await tx.clinicCreditProvider.findMany({
         where: { clinicId: ctx.clinicId },
       });
@@ -468,7 +717,7 @@ export async function saveMultiServiceInvoiceAction(
             sellingPrice: c.sellingPrice,
           })),
         })),
-        discountAmount: input.discountAmount,
+        discountAmount: effectiveDiscountAmount,
         extraChargeAmount: input.extraChargeAmount,
         depositAmount: input.depositAmount,
         depositServiceSelected: Boolean(input.depositServiceTitle?.trim()),
@@ -486,6 +735,57 @@ export async function saveMultiServiceInvoiceAction(
       if (calc.validationError) {
         throw new Error(calc.validationError);
       }
+
+      // محاسبه کش‌بک فعال
+      const configObj =
+        clinic?.fileCompletenessConfig &&
+        typeof clinic.fileCompletenessConfig === "object" &&
+        !Array.isArray(clinic.fileCompletenessConfig)
+          ? (clinic.fileCompletenessConfig as Record<string, unknown>)
+          : {};
+      const discountSettings =
+        configObj.discountSettings && typeof configObj.discountSettings === "object"
+          ? (configObj.discountSettings as { allowCombineWithCashback?: boolean })
+          : {};
+      const clinicAllowCombine =
+        Boolean(discountSettings.allowCombineWithCashback) ||
+        appliedDiscountAllowsCashback;
+
+      const activeCashbackRules = await tx.cashbackRule.findMany({
+        where: { clinicId: ctx.clinicId, isActive: true },
+        include: {
+          services: { select: { id: true } },
+          subServices: { select: { id: true } },
+        },
+      });
+
+      const cashbackCalc = calculateInvoiceCashback({
+        rules: activeCashbackRules.map((r) => ({
+          id: r.id,
+          title: r.title,
+          type: r.type,
+          value: r.value,
+          maxCashbackAmount: r.maxCashbackAmount,
+          validFrom: r.validFrom,
+          validTo: r.validTo,
+          allowWithDiscountCode: r.allowWithDiscountCode,
+          isActive: r.isActive,
+          serviceIds: r.services.map((s) => s.id),
+          subServiceIds: r.subServices.map((s) => s.id),
+        })),
+        lines: input.services.map((s) => ({
+          serviceId: s.serviceId,
+          subServiceId: s.subServiceId,
+          finalPrice: s.finalPrice,
+          therapistId: s.therapistId,
+          performedAt: new Date(s.performedAt),
+        })),
+        hasAppliedDiscountCode: Boolean(appliedDiscountCodeId),
+        clinicAllowCombine,
+      });
+
+      const shouldCreditCashbackNow =
+        calc.status === "PAID" && cashbackCalc.totalCashback > 0;
 
       const invoiceAutoEnabled = clinic?.invoiceNumberAutoEnabled ?? true;
       const invoiceStartFrom = clinic?.invoiceNumberStartFrom ?? 150001;
@@ -508,7 +808,8 @@ export async function saveMultiServiceInvoiceAction(
             data: {
               subTotalAmount: calc.subTotal,
               discountAmount: calc.discountAmount,
-              discountReason: input.discountReason?.trim() || null,
+              discountReason: effectiveDiscountReason,
+              discountCodeId: appliedDiscountCodeId,
               extraChargeAmount: calc.extraChargeAmount,
               extraChargeReason: input.extraChargeReason?.trim() || null,
               taxAmount: calc.taxAmount,
@@ -520,6 +821,8 @@ export async function saveMultiServiceInvoiceAction(
               creditFeeAmount: calc.creditFeeTotal,
               totalAmount: calc.finalTotal,
               paidAmount: calc.paidSum,
+              cashbackAmount: cashbackCalc.totalCashback,
+              cashbackCredited: shouldCreditCashbackNow,
               status: calc.status,
             },
           })
@@ -530,7 +833,8 @@ export async function saveMultiServiceInvoiceAction(
               invoiceNumber: resolvedInvoiceNumber,
               subTotalAmount: calc.subTotal,
               discountAmount: calc.discountAmount,
-              discountReason: input.discountReason?.trim() || null,
+              discountReason: effectiveDiscountReason,
+              discountCodeId: appliedDiscountCodeId,
               extraChargeAmount: calc.extraChargeAmount,
               extraChargeReason: input.extraChargeReason?.trim() || null,
               taxAmount: calc.taxAmount,
@@ -542,9 +846,27 @@ export async function saveMultiServiceInvoiceAction(
               creditFeeAmount: calc.creditFeeTotal,
               totalAmount: calc.finalTotal,
               paidAmount: calc.paidSum,
+              cashbackAmount: cashbackCalc.totalCashback,
+              cashbackCredited: shouldCreditCashbackNow,
               status: calc.status,
             },
           });
+
+      if (appliedDiscountCodeId) {
+        await tx.discountRedemption.create({
+          data: {
+            clinicId: ctx.clinicId,
+            discountCodeId: appliedDiscountCodeId,
+            invoiceId: invoice.id,
+            clientId: client.id,
+            discountAmount: calc.discountAmount,
+          },
+        });
+        await tx.discountCode.update({
+          where: { id: appliedDiscountCodeId },
+          data: { usedCount: { increment: 1 } },
+        });
+      }
 
       for (const srv of input.services) {
         let therapistNameSnapshot: string | null = null;
@@ -717,6 +1039,8 @@ export async function saveMultiServiceInvoiceAction(
           data: {
             clientId: client.id,
             type: "WITHDRAW",
+            source: "INVOICE_PAYMENT",
+            invoiceId: invoice.id,
             amount: calc.walletUsedTotal,
             paymentMethod: "INVOICE_PAYMENT",
             description: `${input.invoiceId ? "ویرایش پرداخت" : "پرداخت"} فاکتور ${invoiceLabel}`.trim(),
@@ -734,9 +1058,32 @@ export async function saveMultiServiceInvoiceAction(
           data: {
             clientId: client.id,
             type: "DEPOSIT",
+            source: "DEPOSIT",
+            invoiceId: invoice.id,
             amount: calc.depositAmount,
             paymentMethod: "DEPOSIT",
             description: `بیعانه بابت سرویس «${input.depositServiceTitle}» — فاکتور ${invoiceLabel}`.trim(),
+            createdById: ctx.clinicUserId,
+          },
+        });
+      }
+
+      // واریز کش‌بک فقط در صورت تسویه کامل فاکتور
+      if (shouldCreditCashbackNow) {
+        await tx.client.update({
+          where: { id: client.id },
+          data: { walletBalance: { increment: cashbackCalc.totalCashback } },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            clientId: client.id,
+            type: "CASHBACK",
+            source: "CASHBACK",
+            amount: cashbackCalc.totalCashback,
+            invoiceId: invoice.id,
+            cashbackRuleId: cashbackCalc.matchedRuleId,
+            paymentMethod: "CASHBACK",
+            description: `پاداش کش‌بک${cashbackCalc.matchedRuleTitle ? ` (${cashbackCalc.matchedRuleTitle})` : ""} بابت تسویه کامل فاکتور ${invoiceLabel}`.trim(),
             createdById: ctx.clinicUserId,
           },
         });
@@ -764,11 +1111,14 @@ export async function saveMultiServiceInvoiceAction(
     revalidatePath(`/clinic-dashboard/clients/${input.clientId}/wallet`);
     revalidatePath(`/clinic-dashboard/clients/${input.clientId}/financial-records`);
     revalidatePath("/clinic-dashboard/inventory/products");
+    revalidatePath("/clinic-dashboard/discounts");
 
     return {
       success: true,
       invoiceId: saved.id,
       invoiceNumber: saved.invoiceNumber,
+      cashbackCredited: saved.cashbackCredited,
+      cashbackAmount: saved.cashbackAmount,
     };
   } catch (err: unknown) {
     return {
@@ -800,6 +1150,7 @@ export async function deleteFullInvoiceAction(
         include: {
           providedServices: { include: { usedConsumables: true } },
           payments: true,
+          discountRedemptions: true,
         },
       });
 
@@ -807,6 +1158,16 @@ export async function deleteFullInvoiceAction(
 
       for (const srv of invoice.providedServices) {
         await restoreConsumablesToInventory(tx, srv.usedConsumables);
+      }
+
+      // برگشت شمارنده کد تخفیف
+      if (invoice.discountRedemptions.length > 0) {
+        for (const red of invoice.discountRedemptions) {
+          await tx.discountCode.updateMany({
+            where: { id: red.discountCodeId, usedCount: { gt: 0 } },
+            data: { usedCount: { decrement: 1 } },
+          });
+        }
       }
 
       const walletPaid = invoice.payments
@@ -822,6 +1183,7 @@ export async function deleteFullInvoiceAction(
           data: {
             clientId,
             type: "REFUND",
+            source: "INVOICE_PAYMENT",
             amount: walletPaid,
             paymentMethod: "WALLET_REFUND",
             description: `بازگشت وجه پرداختی بابت حذف فاکتور #${invoice.invoiceNumber ?? ""}`,
@@ -840,9 +1202,29 @@ export async function deleteFullInvoiceAction(
           data: {
             clientId,
             type: "WITHDRAW",
+            source: "DEPOSIT",
             amount: depositToRevert,
             paymentMethod: "INVOICE_CANCEL",
             description: `کسر بیعانه بابت حذف فاکتور #${invoice.invoiceNumber ?? ""}`,
+            createdById: ctx.clinicUserId,
+          },
+        });
+      }
+
+      // برگشت کش‌بک واریزشده
+      if (invoice.cashbackCredited && invoice.cashbackAmount > 0) {
+        await tx.client.update({
+          where: { id: clientId },
+          data: { walletBalance: { decrement: invoice.cashbackAmount } },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            clientId,
+            type: "CASHBACK_REVERSAL",
+            source: "CASHBACK_REVERSAL",
+            amount: invoice.cashbackAmount,
+            paymentMethod: "CASHBACK",
+            description: `کسر کش‌بک بابت حذف فاکتور #${invoice.invoiceNumber ?? ""}`,
             createdById: ctx.clinicUserId,
           },
         });
@@ -858,6 +1240,7 @@ export async function deleteFullInvoiceAction(
     revalidatePath(`/clinic-dashboard/clients/${clientId}/wallet`);
     revalidatePath(`/clinic-dashboard/clients/${clientId}/financial-records`);
     revalidatePath("/clinic-dashboard/inventory/products");
+    revalidatePath("/clinic-dashboard/discounts");
 
     return { success: true };
   } catch (err: unknown) {
@@ -913,6 +1296,7 @@ export async function createWalletTransactionAction(input: {
         data: {
           clientId: client.id,
           type: input.type,
+          source: "MANUAL",
           amount,
           paymentMethod: input.paymentMethod,
           terminalId: input.terminalId || null,
@@ -984,6 +1368,8 @@ export async function settleInvoiceOrInstallmentAction(input: {
           data: {
             clientId: invoice.clientId,
             type: "WITHDRAW",
+            source: "INVOICE_PAYMENT",
+            invoiceId: invoice.id,
             amount,
             paymentMethod: "INVOICE_PAYMENT",
             description: `تسویه بدهی/قسط فاکتور #${invoice.invoiceNumber}`,
@@ -1025,13 +1411,38 @@ export async function settleInvoiceOrInstallmentAction(input: {
           ? "INSTALLMENT"
           : "PARTIAL";
 
+      const shouldCreditCashbackNow =
+        newStatus === "PAID" &&
+        !invoice.cashbackCredited &&
+        invoice.cashbackAmount > 0;
+
       await tx.invoice.update({
         where: { id: invoice.id },
         data: {
           paidAmount: newPaidAmount,
           status: newStatus,
+          ...(shouldCreditCashbackNow ? { cashbackCredited: true } : {}),
         },
       });
+
+      if (shouldCreditCashbackNow) {
+        await tx.client.update({
+          where: { id: invoice.clientId },
+          data: { walletBalance: { increment: invoice.cashbackAmount } },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            clientId: invoice.clientId,
+            type: "CASHBACK",
+            source: "CASHBACK",
+            invoiceId: invoice.id,
+            amount: invoice.cashbackAmount,
+            paymentMethod: "CASHBACK",
+            description: `پاداش کش‌بک بابت تسویه کامل فاکتور #${invoice.invoiceNumber ?? ""}`,
+            createdById: ctx.clinicUserId,
+          },
+        });
+      }
     });
 
     revalidatePath(`/clinic-dashboard/clients/${input.clientId}/financial-records`);
@@ -1416,7 +1827,6 @@ export async function quickUpdateClientAction(input: QuickUpdateClientInput) {
   }
 }
 
-// حذف پرونده فقط در کلینیک فعلی؛ رکورد User و پرونده‌های سایر کلینیک‌ها دست‌نخورده می‌مانند
 export async function deleteClientAction(clientId: string) {
   const ctx = await getCurrentClinicContext();
   if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };

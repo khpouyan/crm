@@ -59,7 +59,7 @@ export default async function EditClientInvoicePage({
     }),
     prisma.clinic.findUnique({
       where: { id: ctx.clinicId },
-      select: { name: true, vatPercent: true },
+      select: { name: true, vatPercent: true, fileCompletenessConfig: true },
     }),
     prisma.clinicUser.findUnique({
       where: { id: ctx.clinicUserId },
@@ -72,6 +72,9 @@ export default async function EditClientInvoicePage({
         clinicId: ctx.clinicId,
       },
       include: {
+        discountCode: {
+          select: { id: true, code: true, title: true, allowWithCashback: true },
+        },
         providedServices: {
           include: {
             subService: {
@@ -107,6 +110,7 @@ export default async function EditClientInvoicePage({
     clientReferrers,
     terminals,
     creditProviders,
+    cashbackRules,
   ] = await Promise.all([
     prisma.service.findMany({
       where: {
@@ -183,6 +187,14 @@ export default async function EditClientInvoicePage({
     prisma.clinicCreditProvider.findMany({
       where: { clinicId: ctx.clinicId, isActive: true },
       orderBy: { createdAt: "asc" },
+    }),
+
+    prisma.cashbackRule.findMany({
+      where: { clinicId: ctx.clinicId, isActive: true },
+      include: {
+        services: { select: { id: true } },
+        subServices: { select: { id: true } },
+      },
     }),
   ]);
 
@@ -266,6 +278,10 @@ export default async function EditClientInvoicePage({
     referrerId: refId,
     discountAmount: invoice.discountAmount,
     discountReason: invoice.discountReason || "",
+    discountCodeId: invoice.discountCode?.id ?? null,
+    discountCode: invoice.discountCode?.code ?? "",
+    discountCodeTitle: invoice.discountCode?.title ?? "",
+    discountCodeAllowsCashback: invoice.discountCode?.allowWithCashback ?? false,
     extraChargeAmount: invoice.extraChargeAmount,
     extraChargeReason: invoice.extraChargeReason || "",
     applyTax: (invoice.taxAmount || 0) > 0,
@@ -303,10 +319,28 @@ export default async function EditClientInvoicePage({
   const walletSpentBefore = invoice.payments
     .filter((p) => p.paymentMethod === "WALLET")
     .reduce((sum, p) => sum + p.amount, 0);
+  const cashbackCreditedBefore =
+    invoice.cashbackCredited && invoice.cashbackAmount > 0
+      ? invoice.cashbackAmount
+      : 0;
   const editableWalletBalance = Math.max(
     0,
-    client.walletBalance + walletSpentBefore - (invoice.depositAmount || 0)
+    client.walletBalance +
+      walletSpentBefore -
+      (invoice.depositAmount || 0) -
+      cashbackCreditedBefore
   );
+
+  const configObj =
+    clinic.fileCompletenessConfig &&
+    typeof clinic.fileCompletenessConfig === "object" &&
+    !Array.isArray(clinic.fileCompletenessConfig)
+      ? (clinic.fileCompletenessConfig as Record<string, unknown>)
+      : {};
+  const discountSettings =
+    configObj.discountSettings && typeof configObj.discountSettings === "object"
+      ? (configObj.discountSettings as { allowCombineWithCashback?: boolean })
+      : {};
 
   const isNoPhone = client.user.phone.startsWith("NO_PHONE_");
 
@@ -315,6 +349,20 @@ export default async function EditClientInvoicePage({
       clinicName={clinic.name}
       operatorName={operator?.user?.fullName || operator?.jobTitle || "اپراتور"}
       vatPercent={clinic.vatPercent ?? 0}
+      clinicAllowCombineCashback={Boolean(discountSettings.allowCombineWithCashback)}
+      cashbackRules={cashbackRules.map((r) => ({
+        id: r.id,
+        title: r.title,
+        type: r.type,
+        value: r.value,
+        maxCashbackAmount: r.maxCashbackAmount,
+        validFrom: r.validFrom.toISOString(),
+        validTo: r.validTo.toISOString(),
+        allowWithDiscountCode: r.allowWithDiscountCode,
+        isActive: r.isActive,
+        serviceIds: r.services.map((s) => s.id),
+        subServiceIds: r.subServices.map((s) => s.id),
+      }))}
       client={{
         id: client.id,
         fullName: client.fullName || client.user.fullName || "مراجعه‌کننده",

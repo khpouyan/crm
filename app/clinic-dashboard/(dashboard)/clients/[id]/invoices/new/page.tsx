@@ -49,7 +49,7 @@ export default async function NewClientInvoicePage({
     }),
     prisma.clinic.findUnique({
       where: { id: ctx.clinicId },
-      select: { name: true, vatPercent: true },
+      select: { name: true, vatPercent: true, fileCompletenessConfig: true },
     }),
     prisma.clinicUser.findUnique({
       where: { id: ctx.clinicUserId },
@@ -68,6 +68,7 @@ export default async function NewClientInvoicePage({
     clientReferrers,
     terminals,
     creditProviders,
+    cashbackRules,
   ] = await Promise.all([
     prisma.service.findMany({
       where: {
@@ -145,7 +146,26 @@ export default async function NewClientInvoicePage({
       where: { clinicId: ctx.clinicId, isActive: true },
       orderBy: { createdAt: "asc" },
     }),
+
+    prisma.cashbackRule.findMany({
+      where: { clinicId: ctx.clinicId, isActive: true },
+      include: {
+        services: { select: { id: true } },
+        subServices: { select: { id: true } },
+      },
+    }),
   ]);
+
+  const configObj =
+    clinic.fileCompletenessConfig &&
+    typeof clinic.fileCompletenessConfig === "object" &&
+    !Array.isArray(clinic.fileCompletenessConfig)
+      ? (clinic.fileCompletenessConfig as Record<string, unknown>)
+      : {};
+  const discountSettings =
+    configObj.discountSettings && typeof configObj.discountSettings === "object"
+      ? (configObj.discountSettings as { allowCombineWithCashback?: boolean })
+      : {};
 
   const isNoPhone = client.user.phone.startsWith("NO_PHONE_");
 
@@ -154,6 +174,20 @@ export default async function NewClientInvoicePage({
       clinicName={clinic.name}
       operatorName={operator?.user?.fullName || operator?.jobTitle || "اپراتور"}
       vatPercent={clinic.vatPercent ?? 0}
+      clinicAllowCombineCashback={Boolean(discountSettings.allowCombineWithCashback)}
+      cashbackRules={cashbackRules.map((r) => ({
+        id: r.id,
+        title: r.title,
+        type: r.type,
+        value: r.value,
+        maxCashbackAmount: r.maxCashbackAmount,
+        validFrom: r.validFrom.toISOString(),
+        validTo: r.validTo.toISOString(),
+        allowWithDiscountCode: r.allowWithDiscountCode,
+        isActive: r.isActive,
+        serviceIds: r.services.map((s) => s.id),
+        subServiceIds: r.subServices.map((s) => s.id),
+      }))}
       client={{
         id: client.id,
         fullName: client.fullName || client.user.fullName || "مراجعه‌کننده",
