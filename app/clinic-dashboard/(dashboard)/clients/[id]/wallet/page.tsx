@@ -30,6 +30,9 @@ export default async function ClientWalletPage({
     }),
     prisma.walletTransaction.findMany({
       where: { clientId: id },
+      include: {
+        invoice: { select: { invoiceNumber: true } },
+      },
       orderBy: { createdAt: "desc" },
     }),
     prisma.paymentTerminal.findMany({
@@ -41,11 +44,17 @@ export default async function ClientWalletPage({
   if (!client) notFound();
 
   const totalDeposits = transactions
-    .filter((t) => t.type === "DEPOSIT")
+    .filter((t) => t.type === "DEPOSIT" || t.type === "CASHBACK" || t.type === "CREDIT")
     .reduce((sum, t) => sum + t.amount, 0);
 
   const totalOutflows = transactions
-    .filter((t) => t.type === "WITHDRAW" || t.type === "REFUND")
+    .filter(
+      (t) =>
+        t.type === "WITHDRAW" ||
+        t.type === "REFUND" ||
+        t.type === "DEBIT" ||
+        t.type === "CASHBACK_REVERSAL"
+    )
     .reduce((sum, t) => sum + t.amount, 0);
 
   return (
@@ -63,8 +72,12 @@ export default async function ClientWalletPage({
       transactions={transactions.map((t) => ({
         id: t.id,
         type: t.type,
+        source: t.source,
         amount: t.amount,
         paymentMethod: t.paymentMethod,
+        terminalId: t.terminalId,
+        invoiceId: t.invoiceId,
+        invoiceNumber: t.invoice?.invoiceNumber ?? null,
         description: t.description,
         createdAt: t.createdAt.toISOString(),
       }))}

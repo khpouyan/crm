@@ -1889,3 +1889,273 @@ export async function deleteClientAction(clientId: string) {
     return { success: false, error: message };
   }
 }
+
+function isWalletTxIncoming(type: string) {
+  return type === "DEPOSIT" || type === "CASHBACK" || type === "CREDIT";
+}
+
+function isWalletTxLinked(tx: {
+  invoiceId: string | null;
+  source: string;
+  type: string;
+}) {
+  return (
+    Boolean(tx.invoiceId) ||
+    tx.source === "CASHBACK" ||
+    tx.source === "CASHBACK_REVERSAL" ||
+    tx.source === "DEPOSIT" ||
+    tx.source === "INVOICE_PAYMENT" ||
+    tx.type === "CASHBACK" ||
+    tx.type === "CASHBACK_REVERSAL"
+  );
+}
+
+export async function updateWalletTransactionAction(input: {
+  clientId: string;
+  transactionId: string;
+  amount: number;
+  description?: string;
+  forceConfirm?: boolean;
+}) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  if (!hasPermission(ctx.clinicUser, "finance.accounting")) {
+    return { success: false, error: "شما مجوز ویرایش تراکنش مالی ندارید." };
+  }
+
+  const newAmount = Math.round(input.amount);
+  if (newAmount <= 0) {
+    return { success: false, error: "مبلغ تراکنش باید بزرگتر از صفر باشد." };
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const client = await tx.client.findFirst({
+        where: { id: input.clientId, clinicId: ctx.clinicId },
+      });
+      if (!client) throw new Error("پرونده مراجع یافت نشد.");
+
+      const existing = await tx.walletTransaction.findFirst({
+        where: { id: input.transactionId, clientId: client.id },
+      });
+      if (!existing) throw new Error("تراکنش مورد نظر یافت نشد.");
+
+      const linked = isWalletTxLinked(existing);
+      if (linked && !input.forceConfirm) {
+        throw new Error("REQUIRES_CONFIRMATION");
+      }
+
+      const diff = newAmount - existing.amount;
+      const incoming = isWalletTxIncoming(existing.type);
+      const balanceDelta = incoming ? diff : -diff;
+
+      if (client.walletBalance + balanceDelta < 0) {
+        throw new Error("موجودی کیف پول نمی‌تواند منفی شود.");
+      }
+
+      await tx.client.update({
+        where: { id: client.id },
+        data: { walletBalance: { increment: balanceDelta } },
+      });
+
+      await tx.walletTransaction.update({
+        where: { id: existing.id },
+        data: {
+          amount: newAmount,
+          description: input.description?.trim() || existing.description,
+        },
+      });
+
+      if (existing.invoiceId) {
+        const invoice = await tx.invoice.findFirst({
+          where: { id: existing.invoiceId, clinicId: ctx.clinicId },
+          include: { payments: true },
+        });
+        if (invoice) {
+          if (existing.type === "CASHBACK" || existing.source === "CASHBACK") {
+            await tx.invoice.update({
+              where: { id: invoice.id },
+              data: {
+                cashbackAmount: newAmount,
+                cashbackCredited: newAmount > 0,
+              },
+            });
+          } else if (existing.source === "DEPOSIT" || existing.paymentMethod === "DEPOSIT") {
+            const nextDeposit = Math.max(0, invoice.depositAmount + diff);
+            const nextTotal = Math.max(0, invoice.totalAmount + diff);
+            const nextStatus =
+              invoice.paidAmount >= nextTotal
+                ? "PAID"
+                : invoice.paidAmount > 0
+                ? "PARTIAL"
+                : "UNPAID";
+            await tx.invoice.update({
+              where: { id: invoice.id },
+              data: {
+                depositAmount: nextDeposit,
+                totalAmount: nextTotal,
+                status: nextStatus,
+              },
+            });
+          } else if (
+            existing.source === "INVOICE_PAYMENT" ||
+            existing.paymentMethod === "INVOICE_PAYMENT"
+          ) {
+            const walletPay = invoice.payments.find((p) => p.paymentMethod === "WALLET");
+            if (walletPay) {
+              await tx.payment.update({
+                where: { id: walletPay.id },
+                data: { amount: Math.max(0, walletPay.amount + diff) },
+              });
+            }
+            const nextPaid = Math.max(0, invoice.paidAmount + diff);
+            const nextStatus =
+              nextPaid >= invoice.totalAmount
+                ? "PAID"
+                : nextPaid > 0
+                ? "PARTIAL"
+                : "UNPAID";
+            await tx.invoice.update({
+              where: { id: invoice.id },
+              data: { paidAmount: nextPaid, status: nextStatus },
+            });
+          }
+        }
+      }
+    });
+
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/wallet`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/financial-records`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}`);
+    return { success: true };
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message === "REQUIRES_CONFIRMATION") {
+      return {
+        success: false,
+        requiresConfirmation: true,
+        error:
+          "این تراکنش متصل به فاکتور یا کش‌بک است. برای ویرایش و اصلاح فاکتور تاییدیه قطعی لازم است.",
+      };
+    }
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "خطا در ویرایش تراکنش کیف پول.",
+    };
+  }
+}
+
+export async function deleteWalletTransactionAction(input: {
+  clientId: string;
+  transactionId: string;
+  forceConfirm?: boolean;
+}) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+  if (!hasPermission(ctx.clinicUser, "finance.accounting")) {
+    return { success: false, error: "شما مجوز حذف تراکنش مالی ندارید." };
+  }
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const client = await tx.client.findFirst({
+        where: { id: input.clientId, clinicId: ctx.clinicId },
+      });
+      if (!client) throw new Error("پرونده مراجع یافت نشد.");
+
+      const existing = await tx.walletTransaction.findFirst({
+        where: { id: input.transactionId, clientId: client.id },
+      });
+      if (!existing) throw new Error("تراکنش مورد نظر یافت نشد.");
+
+      const linked = isWalletTxLinked(existing);
+      if (linked && !input.forceConfirm) {
+        throw new Error("REQUIRES_CONFIRMATION");
+      }
+
+      const incoming = isWalletTxIncoming(existing.type);
+      const balanceDelta = incoming ? -existing.amount : existing.amount;
+
+      if (client.walletBalance + balanceDelta < 0) {
+        throw new Error("با حذف این تراکنش، موجودی کیف پول منفی می‌شود.");
+      }
+
+      await tx.client.update({
+        where: { id: client.id },
+        data: { walletBalance: { increment: balanceDelta } },
+      });
+
+      if (existing.invoiceId) {
+        const invoice = await tx.invoice.findFirst({
+          where: { id: existing.invoiceId, clinicId: ctx.clinicId },
+          include: { payments: true },
+        });
+        if (invoice) {
+          if (existing.type === "CASHBACK" || existing.source === "CASHBACK") {
+            await tx.invoice.update({
+              where: { id: invoice.id },
+              data: { cashbackAmount: 0, cashbackCredited: false },
+            });
+          } else if (existing.source === "DEPOSIT" || existing.paymentMethod === "DEPOSIT") {
+            const nextDeposit = Math.max(0, invoice.depositAmount - existing.amount);
+            const nextTotal = Math.max(0, invoice.totalAmount - existing.amount);
+            const nextStatus =
+              invoice.paidAmount >= nextTotal
+                ? "PAID"
+                : invoice.paidAmount > 0
+                ? "PARTIAL"
+                : "UNPAID";
+            await tx.invoice.update({
+              where: { id: invoice.id },
+              data: {
+                depositAmount: nextDeposit,
+                totalAmount: nextTotal,
+                status: nextStatus,
+              },
+            });
+          } else if (
+            existing.source === "INVOICE_PAYMENT" ||
+            existing.paymentMethod === "INVOICE_PAYMENT"
+          ) {
+            const walletPay = invoice.payments.find((p) => p.paymentMethod === "WALLET");
+            if (walletPay) {
+              await tx.payment.delete({ where: { id: walletPay.id } });
+            }
+            const nextPaid = Math.max(0, invoice.paidAmount - existing.amount);
+            const nextStatus =
+              nextPaid >= invoice.totalAmount
+                ? "PAID"
+                : nextPaid > 0
+                ? "PARTIAL"
+                : "UNPAID";
+            await tx.invoice.update({
+              where: { id: invoice.id },
+              data: { paidAmount: nextPaid, status: nextStatus },
+            });
+          }
+        }
+      }
+
+      await tx.walletTransaction.delete({ where: { id: existing.id } });
+    });
+
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/wallet`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/financial-records`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}`);
+    return { success: true };
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message === "REQUIRES_CONFIRMATION") {
+      return {
+        success: false,
+        requiresConfirmation: true,
+        error:
+          "این تراکنش متصل به فاکتور یا کش‌بک است. برای حذف و اصلاح فاکتور تاییدیه قطعی لازم است.",
+      };
+    }
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "خطا در حذف تراکنش کیف پول.",
+    };
+  }
+}

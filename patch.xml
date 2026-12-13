@@ -1891,728 +1891,275 @@ export async function deleteClientAction(clientId: string) {
     return { success: false, error: message };
   }
 }
-]]></file>
 
-<file path="components/clinic-dashboard/invoices/invoice-wizard/invoice-wizard-container.tsx"><![CDATA[
-// components/clinic-dashboard/invoice-wizard/invoice-wizard-container.tsx
-"use client";
-
-import { useState, useMemo, useTransition } from "react";
-import { useRouter } from "next/navigation";
-import { toastManager } from "@/components/ui/toast";
-
-import { calculateInvoiceFinancials } from "@/lib/domain/accounting/invoice-calculator";
-import { calculateInvoiceCashback } from "@/lib/domain/discounts/discount-engine";
-import {
-  saveMultiServiceInvoiceAction,
-  validateInvoiceDiscountCodeAction,
-} from "@/app/clinic-dashboard/(dashboard)/clients/actions";
-import { CircularStepper } from "./circular-stepper";
-import { Step1Services, createEmptyServiceBlock } from "./step1-services";
-import { Step2Payments } from "./step2-payments";
-import { Step3PrintReceipt } from "./step3-print-receipt";
-import type {
-  DraftInstallmentRow,
-  DraftPaymentRow,
-  DraftServiceAccordionBlock,
-  SelectOption,
-  WizardCatalogService,
-  WizardCreditProvider,
-  WizardProduct,
-  WizardTherapistOption,
-} from "./types";
-
-export interface WizardCashbackRule {
-  id: string;
-  title: string;
-  type: "PERCENT" | "FIXED_AMOUNT";
-  value: number;
-  maxCashbackAmount: number | null;
-  validFrom: string;
-  validTo: string;
-  allowWithDiscountCode: boolean;
-  isActive: boolean;
-  serviceIds: string[];
-  subServiceIds: string[];
+function isWalletTxIncoming(type: string) {
+  return type === "DEPOSIT" || type === "CASHBACK" || type === "CREDIT";
 }
 
-export interface InitialInvoiceEditData {
-  invoiceId: string;
-  invoiceNumber: number | null;
-  performedAt: string;
-  paidAt?: string;
-  therapistId: string;
-  assistantId: string;
-  referrerType: "NONE" | "STAFF" | "CLIENT";
-  referrerId: string;
-  discountAmount: number;
-  discountReason: string;
-  discountCodeId?: string | null;
-  discountCode?: string;
-  discountCodeTitle?: string;
-  discountCodeAllowsCashback?: boolean;
-  extraChargeAmount: number;
-  extraChargeReason: string;
-  applyTax?: boolean;
-  depositServiceId: string;
-  depositAmount: number;
-  remainingMode: "DEBT" | "INSTALLMENT";
-  serviceBlocks: DraftServiceAccordionBlock[];
-  payments: DraftPaymentRow[];
-  installments: DraftInstallmentRow[];
+function isWalletTxLinked(tx: {
+  invoiceId: string | null;
+  source: string;
+  type: string;
+}) {
+  return (
+    Boolean(tx.invoiceId) ||
+    tx.source === "CASHBACK" ||
+    tx.source === "CASHBACK_REVERSAL" ||
+    tx.source === "DEPOSIT" ||
+    tx.source === "INVOICE_PAYMENT" ||
+    tx.type === "CASHBACK" ||
+    tx.type === "CASHBACK_REVERSAL"
+  );
 }
 
-interface InvoiceWizardContainerProps {
-  clinicName: string;
-  operatorName: string;
-  vatPercent?: number;
-  clinicAllowCombineCashback?: boolean;
-  cashbackRules?: WizardCashbackRule[];
-  client: {
-    id: string;
-    fullName: string;
-    phone: string | null;
-    nationalId: string | null;
-    gender: string | null;
-    walletBalance: number;
-  };
-  catalogServices: WizardCatalogService[];
-  products: WizardProduct[];
-  therapists: WizardTherapistOption[];
-  assistants: SelectOption[];
-  staffReferrers: SelectOption[];
-  clientReferrers: SelectOption[];
-  terminals: SelectOption[];
-  creditProviders: WizardCreditProvider[];
-  canApplyDiscount: boolean;
-  initialEditData?: InitialInvoiceEditData;
-  initialStep?: 1 | 2 | 3;
-}
+export async function updateWalletTransactionAction(input: {
+  clientId: string;
+  transactionId: string;
+  amount: number;
+  description?: string;
+  forceConfirm?: boolean;
+}) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
 
-function getCurrentTimeHHMM() {
-  const now = new Date();
-  return `${String(now.getHours()).padStart(2, "0")}:${String(
-    now.getMinutes()
-  ).padStart(2, "0")}`;
-}
+  if (!hasPermission(ctx.clinicUser, "finance.accounting")) {
+    return { success: false, error: "شما مجوز ویرایش تراکنش مالی ندارید." };
+  }
 
-function formatDateToHHMM(isoOrDate: string | Date) {
-  const dt = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
-  if (Number.isNaN(dt.getTime())) return getCurrentTimeHHMM();
-  return `${String(dt.getHours()).padStart(2, "0")}:${String(
-    dt.getMinutes()
-  ).padStart(2, "0")}`;
-}
+  const newAmount = Math.round(input.amount);
+  if (newAmount <= 0) {
+    return { success: false, error: "مبلغ تراکنش باید بزرگتر از صفر باشد." };
+  }
 
-export function InvoiceWizardContainer({
-  clinicName,
-  operatorName,
-  vatPercent = 0,
-  clinicAllowCombineCashback = false,
-  cashbackRules = [],
-  client,
-  catalogServices,
-  products,
-  therapists,
-  assistants,
-  staffReferrers,
-  clientReferrers,
-  terminals,
-  creditProviders,
-  canApplyDiscount,
-  initialEditData,
-  initialStep = 1,
-}: InvoiceWizardContainerProps) {
-  const router = useRouter();
-  const [isPending, startTransition] = useTransition();
-  const [isCheckingCode, startCodeTransition] = useTransition();
+  try {
+    await prisma.$transaction(async (tx) => {
+      const client = await tx.client.findFirst({
+        where: { id: input.clientId, clinicId: ctx.clinicId },
+      });
+      if (!client) throw new Error("پرونده مراجع یافت نشد.");
 
-  const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(initialStep);
-  const [discountErrors, setDiscountErrors] = useState<string[]>([]);
+      const existing = await tx.walletTransaction.findFirst({
+        where: { id: input.transactionId, clientId: client.id },
+      });
+      if (!existing) throw new Error("تراکنش مورد نظر یافت نشد.");
 
-  const [performedDate, setPerformedDate] = useState<Date | null>(() =>
-    initialEditData ? new Date(initialEditData.performedAt) : new Date()
-  );
-  const [performedTime, setPerformedTime] = useState<string>(() => {
-    if (initialEditData) {
-      return formatDateToHHMM(initialEditData.performedAt);
-    }
-    return getCurrentTimeHHMM();
-  });
-  const [therapistId, setTherapistId] = useState<string>(
-    initialEditData?.therapistId || "NONE"
-  );
-  const [assistantId, setAssistantId] = useState<string>(
-    initialEditData?.assistantId || "NONE"
-  );
-  const [referrerType, setReferrerType] = useState<"NONE" | "STAFF" | "CLIENT">(
-    initialEditData?.referrerType || "NONE"
-  );
-  const [referrerId, setReferrerId] = useState<string>(
-    initialEditData?.referrerId || "NONE"
-  );
+      const linked = isWalletTxLinked(existing);
+      if (linked && !input.forceConfirm) {
+        throw new Error("REQUIRES_CONFIRMATION");
+      }
 
-  const [serviceBlocks, setServiceBlocks] = useState<
-    DraftServiceAccordionBlock[]
-  >(() =>
-    initialEditData?.serviceBlocks?.length
-      ? initialEditData.serviceBlocks
-      : [createEmptyServiceBlock()]
-  );
-  const [openBlockUid, setOpenBlockUid] = useState<string>(
-    () => serviceBlocks[0]?.uid || ""
-  );
+      const diff = newAmount - existing.amount;
+      const incoming = isWalletTxIncoming(existing.type);
+      const balanceDelta = incoming ? diff : -diff;
 
-  const initialPaidAtIso = initialEditData?.paidAt || initialEditData?.performedAt;
-  const [paymentDate, setPaymentDate] = useState<Date | null>(() =>
-    initialPaidAtIso ? new Date(initialPaidAtIso) : new Date()
-  );
-  const [paymentTime, setPaymentTime] = useState<string>(() =>
-    initialPaidAtIso ? formatDateToHHMM(initialPaidAtIso) : getCurrentTimeHHMM()
-  );
+      if (client.walletBalance + balanceDelta < 0) {
+        throw new Error("موجودی کیف پول نمی‌تواند منفی شود.");
+      }
 
-  const [discountAmount, setDiscountAmount] = useState<number>(
-    initialEditData?.discountAmount || 0
-  );
-  const [discountReason, setDiscountReason] = useState<string>(
-    initialEditData?.discountReason || ""
-  );
-  const [appliedDiscountCode, setAppliedDiscountCode] = useState<{
-    id: string;
-    code: string;
-    title: string;
-    allowWithCashback: boolean;
-  } | null>(() =>
-    initialEditData?.discountCodeId && initialEditData?.discountCode
-      ? {
-          id: initialEditData.discountCodeId,
-          code: initialEditData.discountCode,
-          title: initialEditData.discountCodeTitle || "",
-          allowWithCashback: Boolean(initialEditData.discountCodeAllowsCashback),
+      await tx.client.update({
+        where: { id: client.id },
+        data: { walletBalance: { increment: balanceDelta } },
+      });
+
+      await tx.walletTransaction.update({
+        where: { id: existing.id },
+        data: {
+          amount: newAmount,
+          description: input.description?.trim() || existing.description,
+        },
+      });
+
+      if (existing.invoiceId) {
+        const invoice = await tx.invoice.findFirst({
+          where: { id: existing.invoiceId, clinicId: ctx.clinicId },
+          include: { payments: true },
+        });
+        if (invoice) {
+          if (existing.type === "CASHBACK" || existing.source === "CASHBACK") {
+            await tx.invoice.update({
+              where: { id: invoice.id },
+              data: {
+                cashbackAmount: newAmount,
+                cashbackCredited: newAmount > 0,
+              },
+            });
+          } else if (existing.source === "DEPOSIT" || existing.paymentMethod === "DEPOSIT") {
+            const nextDeposit = Math.max(0, invoice.depositAmount + diff);
+            const nextTotal = Math.max(0, invoice.totalAmount + diff);
+            const nextStatus =
+              invoice.paidAmount >= nextTotal
+                ? "PAID"
+                : invoice.paidAmount > 0
+                ? "PARTIAL"
+                : "UNPAID";
+            await tx.invoice.update({
+              where: { id: invoice.id },
+              data: {
+                depositAmount: nextDeposit,
+                totalAmount: nextTotal,
+                status: nextStatus,
+              },
+            });
+          } else if (
+            existing.source === "INVOICE_PAYMENT" ||
+            existing.paymentMethod === "INVOICE_PAYMENT"
+          ) {
+            const walletPay = invoice.payments.find((p) => p.paymentMethod === "WALLET");
+            if (walletPay) {
+              await tx.payment.update({
+                where: { id: walletPay.id },
+                data: { amount: Math.max(0, walletPay.amount + diff) },
+              });
+            }
+            const nextPaid = Math.max(0, invoice.paidAmount + diff);
+            const nextStatus =
+              nextPaid >= invoice.totalAmount
+                ? "PAID"
+                : nextPaid > 0
+                ? "PARTIAL"
+                : "UNPAID";
+            await tx.invoice.update({
+              where: { id: invoice.id },
+              data: { paidAmount: nextPaid, status: nextStatus },
+            });
+          }
         }
-      : null
-  );
-
-  const [extraChargeAmount, setExtraChargeAmount] = useState<number>(
-    initialEditData?.extraChargeAmount || 0
-  );
-  const [extraChargeReason, setExtraChargeReason] = useState<string>(
-    initialEditData?.extraChargeReason || ""
-  );
-  const [applyTax, setApplyTax] = useState<boolean>(
-    Boolean(initialEditData?.applyTax)
-  );
-  const [depositServiceId, setDepositServiceId] = useState<string>(
-    initialEditData?.depositServiceId || "NONE"
-  );
-  const [depositAmount, setDepositAmount] = useState<number>(
-    initialEditData?.depositAmount || 0
-  );
-
-  const [payments, setPayments] = useState<DraftPaymentRow[]>(() =>
-    initialEditData?.payments?.length
-      ? initialEditData.payments
-      : [
-          {
-            uid: crypto.randomUUID(),
-            paymentMethod: "POS",
-            amount: 0,
-            terminalId: terminals[0]?.value || "NONE",
-            creditProviderId: creditProviders[0]?.id || "CUSTOM",
-            customCreditProvider: "",
-            trackingCode: "",
-          },
-        ]
-  );
-
-  const [remainingMode, setRemainingMode] = useState<"DEBT" | "INSTALLMENT">(
-    initialEditData?.remainingMode || "DEBT"
-  );
-  const [installments, setInstallments] = useState<DraftInstallmentRow[]>(
-    () => initialEditData?.installments || []
-  );
-
-  const [savedInvoiceNumber, setSavedInvoiceNumber] = useState<number | null>(
-    initialEditData?.invoiceNumber ?? null
-  );
-
-  const calculation = useMemo(() => {
-    const flatServices = serviceBlocks.flatMap((block) => {
-      const catSrv = catalogServices.find((s) => s.id === block.serviceId);
-      return block.selectedSubServices.map((sub, idx) => ({
-        finalPrice: sub.finalPrice,
-        taxEnabled: Boolean(catSrv?.taxEnabled),
-        consumables:
-          idx === 0
-            ? block.consumables.map((c) => ({
-                quantity: c.quantity,
-                sellingPrice: c.sellingPrice,
-              }))
-            : [],
-      }));
+      }
     });
 
-    return calculateInvoiceFinancials({
-      services: flatServices,
-      discountAmount,
-      extraChargeAmount,
-      depositAmount,
-      depositServiceSelected:
-        Boolean(depositServiceId) && depositServiceId !== "NONE",
-      vatPercent,
-      applyTax,
-      payments: payments.map((p) => ({
-        paymentMethod: p.paymentMethod,
-        amount: p.amount,
-        terminalId: p.terminalId,
-        creditProviderId: p.creditProviderId,
-      })),
-      remainingMode,
-      installments: installments.map((ins) => ({ amount: ins.amount })),
-      creditProviders,
-      clientWalletBalance: client.walletBalance,
-      hasActiveTerminals: terminals.length > 0,
-    });
-  }, [
-    serviceBlocks,
-    catalogServices,
-    discountAmount,
-    extraChargeAmount,
-    depositAmount,
-    depositServiceId,
-    vatPercent,
-    applyTax,
-    payments,
-    remainingMode,
-    installments,
-    creditProviders,
-    client.walletBalance,
-    terminals.length,
-  ]);
-
-  const cashbackPreview = useMemo(() => {
-    if (cashbackRules.length === 0) {
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/wallet`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/financial-records`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}`);
+    return { success: true };
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message === "REQUIRES_CONFIRMATION") {
       return {
-        totalCashback: 0,
-        matchedRuleId: null,
-        matchedRuleTitle: null,
-        errors: [] as string[],
+        success: false,
+        requiresConfirmation: true,
+        error:
+          "این تراکنش متصل به فاکتور یا کش‌بک است. برای ویرایش و اصلاح فاکتور تاییدیه قطعی لازم است.",
       };
     }
-    const lines = serviceBlocks.flatMap((block) =>
-      block.selectedSubServices.map((sub) => ({
-        serviceId: block.serviceId,
-        subServiceId: sub.subServiceId,
-        finalPrice: sub.finalPrice,
-        therapistId: therapistId === "NONE" ? null : therapistId,
-      }))
-    );
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "خطا در ویرایش تراکنش کیف پول.",
+    };
+  }
+}
 
-    return calculateInvoiceCashback({
-      rules: cashbackRules.map((r) => ({
-        ...r,
-        validFrom: new Date(r.validFrom),
-        validTo: new Date(r.validTo),
-      })),
-      lines,
-      hasAppliedDiscountCode: Boolean(appliedDiscountCode),
-      clinicAllowCombine:
-        clinicAllowCombineCashback ||
-        Boolean(appliedDiscountCode?.allowWithCashback),
-    });
-  }, [
-    cashbackRules,
-    serviceBlocks,
-    therapistId,
-    appliedDiscountCode,
-    clinicAllowCombineCashback,
-  ]);
+export async function deleteWalletTransactionAction(input: {
+  clientId: string;
+  transactionId: string;
+  forceConfirm?: boolean;
+}) {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
 
-  function handleApplyDiscountCode(rawCode: string) {
-    setDiscountErrors([]);
-    const perfDt = performedDate ? new Date(performedDate) : new Date();
-    const lines = serviceBlocks.flatMap((block) =>
-      block.selectedSubServices.map((sub) => ({
-        serviceId: block.serviceId,
-        subServiceId: sub.subServiceId,
-        finalPrice: Number(sub.finalPrice) || 0,
-        therapistId: therapistId === "NONE" ? null : therapistId,
-        performedAt: perfDt.toISOString(),
-      }))
-    );
+  if (!hasPermission(ctx.clinicUser, "finance.accounting")) {
+    return { success: false, error: "شما مجوز حذف تراکنش مالی ندارید." };
+  }
 
-    startCodeTransition(async () => {
-      const res = await validateInvoiceDiscountCodeAction({
-        code: rawCode,
-        clientId: client.id,
-        invoiceSubTotal: calculation.subTotal,
-        excludeInvoiceId: initialEditData?.invoiceId,
-        lines,
+  try {
+    await prisma.$transaction(async (tx) => {
+      const client = await tx.client.findFirst({
+        where: { id: input.clientId, clinicId: ctx.clinicId },
       });
+      if (!client) throw new Error("پرونده مراجع یافت نشد.");
 
-      if (!res.success) {
-        const allErrors: string[] =
-          Array.isArray(res.errors) && res.errors.length > 0
-            ? res.errors
-            : [res.error || "کد تخفیف معتبر نیست."];
+      const existing = await tx.walletTransaction.findFirst({
+        where: { id: input.transactionId, clientId: client.id },
+      });
+      if (!existing) throw new Error("تراکنش مورد نظر یافت نشد.");
 
-        setDiscountErrors(allErrors);
-        toastManager.add({
-          type: "error",
-          title: "خطا در اعمال کد تخفیف",
-          description: allErrors.map((e: string) => `• ${e}`).join("\n"),
-        });
-        return;
+      const linked = isWalletTxLinked(existing);
+      if (linked && !input.forceConfirm) {
+        throw new Error("REQUIRES_CONFIRMATION");
       }
 
-      const prevDiscount = discountAmount;
-      const nextDiscount = res.discountAmount ?? 0;
-      const diff = nextDiscount - prevDiscount;
+      const incoming = isWalletTxIncoming(existing.type);
+      const balanceDelta = incoming ? -existing.amount : existing.amount;
 
-      setAppliedDiscountCode({
-        id: res.discountCodeId,
-        code: res.code || rawCode.toUpperCase(),
-        title: res.title || "",
-        allowWithCashback: Boolean(res.allowWithCashback),
+      if (client.walletBalance + balanceDelta < 0) {
+        throw new Error("با حذف این تراکنش، موجودی کیف پول منفی می‌شود.");
+      }
+
+      await tx.client.update({
+        where: { id: client.id },
+        data: { walletBalance: { increment: balanceDelta } },
       });
-      setDiscountAmount(nextDiscount);
-      setDiscountReason(`کد تخفیف ${res.code} (${res.title})`);
 
-      if (diff !== 0) {
-        setPayments((prev) => {
-          if (prev.length === 1 && prev[0].paymentMethod !== "CREDIT") {
-            return [
-              {
-                ...prev[0],
-                amount: Math.max(0, (Number(prev[0].amount) || 0) - diff),
+      if (existing.invoiceId) {
+        const invoice = await tx.invoice.findFirst({
+          where: { id: existing.invoiceId, clinicId: ctx.clinicId },
+          include: { payments: true },
+        });
+        if (invoice) {
+          if (existing.type === "CASHBACK" || existing.source === "CASHBACK") {
+            await tx.invoice.update({
+              where: { id: invoice.id },
+              data: { cashbackAmount: 0, cashbackCredited: false },
+            });
+          } else if (existing.source === "DEPOSIT" || existing.paymentMethod === "DEPOSIT") {
+            const nextDeposit = Math.max(0, invoice.depositAmount - existing.amount);
+            const nextTotal = Math.max(0, invoice.totalAmount - existing.amount);
+            const nextStatus =
+              invoice.paidAmount >= nextTotal
+                ? "PAID"
+                : invoice.paidAmount > 0
+                ? "PARTIAL"
+                : "UNPAID";
+            await tx.invoice.update({
+              where: { id: invoice.id },
+              data: {
+                depositAmount: nextDeposit,
+                totalAmount: nextTotal,
+                status: nextStatus,
               },
-            ];
+            });
+          } else if (
+            existing.source === "INVOICE_PAYMENT" ||
+            existing.paymentMethod === "INVOICE_PAYMENT"
+          ) {
+            const walletPay = invoice.payments.find((p) => p.paymentMethod === "WALLET");
+            if (walletPay) {
+              await tx.payment.delete({ where: { id: walletPay.id } });
+            }
+            const nextPaid = Math.max(0, invoice.paidAmount - existing.amount);
+            const nextStatus =
+              nextPaid >= invoice.totalAmount
+                ? "PAID"
+                : nextPaid > 0
+                ? "PARTIAL"
+                : "UNPAID";
+            await tx.invoice.update({
+              where: { id: invoice.id },
+              data: { paidAmount: nextPaid, status: nextStatus },
+            });
           }
-          return prev;
-        });
-      }
-
-      toastManager.add({
-        type: "success",
-        title: "کد تخفیف اعمال شد",
-        description: `کد «${res.code}» به مبلغ ${nextDiscount.toLocaleString("fa-IR")} تومان روی فاکتور اعمال شد.`,
-      });
-
-      if (
-        !clinicAllowCombineCashback &&
-        !res.allowWithCashback &&
-        cashbackRules.length > 0
-      ) {
-        const nextCashback = calculateInvoiceCashback({
-          rules: cashbackRules.map((r) => ({
-            ...r,
-            validFrom: new Date(r.validFrom),
-            validTo: new Date(r.validTo),
-          })),
-          lines: lines.map((l) => ({
-            serviceId: l.serviceId,
-            subServiceId: l.subServiceId,
-            finalPrice: l.finalPrice,
-            therapistId: l.therapistId,
-          })),
-          hasAppliedDiscountCode: true,
-          clinicAllowCombine: false,
-        });
-        if (nextCashback.errors.length > 0) {
-          toastManager.add({
-            type: "error",
-            title: "عدم اعمال کش‌بک",
-            description: nextCashback.errors.map((e: string) => `• ${e}`).join("\n"),
-          });
         }
       }
+
+      await tx.walletTransaction.delete({ where: { id: existing.id } });
     });
-  }
 
-  function handleRemoveDiscountCode() {
-    setDiscountErrors([]);
-    const prevDiscount = discountAmount;
-    setAppliedDiscountCode(null);
-    setDiscountAmount(0);
-    setDiscountReason("");
-    if (prevDiscount > 0) {
-      setPayments((prev) => {
-        if (prev.length === 1 && prev[0].paymentMethod !== "CREDIT") {
-          return [
-            {
-              ...prev[0],
-              amount: (Number(prev[0].amount) || 0) + prevDiscount,
-            },
-          ];
-        }
-        return prev;
-      });
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/wallet`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}/financial-records`);
+    revalidatePath(`/clinic-dashboard/clients/${input.clientId}`);
+    return { success: true };
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message === "REQUIRES_CONFIRMATION") {
+      return {
+        success: false,
+        requiresConfirmation: true,
+        error:
+          "این تراکنش متصل به فاکتور یا کش‌بک است. برای حذف و اصلاح فاکتور تاییدیه قطعی لازم است.",
+      };
     }
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "خطا در حذف تراکنش کیف پول.",
+    };
   }
-
-  function handleMoveToStep2() {
-    if (!initialEditData) {
-      setPayments((prev) => {
-        if (prev.length === 1 && prev[0].amount === 0) {
-          return [{ ...prev[0], amount: calculation.baseTotalBeforeCreditFee }];
-        }
-        return prev;
-      });
-    }
-    setCurrentStep(2);
-  }
-
-  function handleFinalSave() {
-    if (calculation.validationError) {
-      toastManager.add({
-        type: "error",
-        title: "خطا در مقادیر فاکتور",
-        description: calculation.validationError,
-      });
-      return;
-    }
-
-    const perfDt = performedDate ? new Date(performedDate) : new Date();
-    const [pHH, pMM] = (performedTime || "12:00").split(":").map(Number);
-    if (!Number.isNaN(pHH)) perfDt.setHours(pHH, Number.isNaN(pMM) ? 0 : pMM, 0, 0);
-
-    const fallbackPaidDate = initialPaidAtIso
-      ? new Date(initialPaidAtIso)
-      : new Date();
-    const payDt = paymentDate ? new Date(paymentDate) : fallbackPaidDate;
-    const effectivePaymentTime =
-      paymentTime ||
-      (initialPaidAtIso ? formatDateToHHMM(initialPaidAtIso) : getCurrentTimeHHMM());
-    const [tHH, tMM] = effectivePaymentTime.split(":").map(Number);
-    if (!Number.isNaN(tHH)) payDt.setHours(tHH, Number.isNaN(tMM) ? 0 : tMM, 0, 0);
-
-    const serviceItems = serviceBlocks.flatMap((block) =>
-      block.selectedSubServices.map((sub, idx) => ({
-        serviceId: block.serviceId,
-        subServiceId: sub.subServiceId,
-        performedAt: perfDt.toISOString(),
-        finalPrice: Number(sub.finalPrice) || 0,
-        attributes: sub.attributes,
-        therapistId: therapistId === "NONE" ? null : therapistId,
-        assistantIds: assistantId === "NONE" ? [] : [assistantId],
-        referrerType: referrerId === "NONE" ? ("NONE" as const) : referrerType,
-        referrerId: referrerId === "NONE" ? null : referrerId,
-        description: block.description,
-        consumables:
-          idx === 0
-            ? block.consumables.map((c) => ({
-                clinicProductId: c.clinicProductId,
-                preferredBatchId:
-                  c.preferredBatchId === "AUTO" ? null : c.preferredBatchId,
-                quantity: Number(c.quantity) || 0,
-                sellingPrice: Number(c.sellingPrice) || 0,
-              }))
-            : [],
-      }))
-    );
-
-    const validDeposit = Math.max(0, Number(depositAmount) || 0);
-    let depositServiceTitle = "";
-    if (validDeposit > 0 && depositServiceId !== "NONE") {
-      for (const srv of catalogServices) {
-        const sub = srv.subServices.find((s) => s.id === depositServiceId);
-        if (sub) {
-          depositServiceTitle = `${srv.title} — ${sub.title}`;
-          break;
-        }
-      }
-    }
-
-    startTransition(async () => {
-      const res = await saveMultiServiceInvoiceAction({
-        invoiceId: initialEditData?.invoiceId,
-        clientId: client.id,
-        services: serviceItems,
-        discountAmount: Number(discountAmount) || 0,
-        discountReason,
-        discountCodeId: appliedDiscountCode?.id || null,
-        extraChargeAmount: Number(extraChargeAmount) || 0,
-        extraChargeReason,
-        applyTax,
-        taxAmount: calculation.taxAmount,
-        depositAmount: validDeposit,
-        depositServiceTitle,
-        paidAt: payDt.toISOString(),
-        payments: payments
-          .filter((p) => p.amount > 0)
-          .map((p) => ({
-            paymentMethod: p.paymentMethod,
-            amount: Number(p.amount),
-            terminalId:
-              p.paymentMethod === "POS" && p.terminalId !== "NONE"
-                ? p.terminalId
-                : null,
-            creditProviderId:
-              p.paymentMethod === "CREDIT" && p.creditProviderId !== "CUSTOM"
-                ? p.creditProviderId
-                : null,
-            creditProvider:
-              p.paymentMethod === "CREDIT"
-                ? creditProviders.find((c) => c.id === p.creditProviderId)
-                    ?.title ||
-                  p.customCreditProvider.trim() ||
-                  "سرویس اعتباری"
-                : null,
-            trackingCode: p.trackingCode,
-          })),
-        remainingMode: calculation.remaining === 0 ? "PAID" : remainingMode,
-        installments:
-          calculation.remaining > 0 && remainingMode === "INSTALLMENT"
-            ? installments.map((ins) => ({
-                amount: Number(ins.amount) || 0,
-                dueDate: (ins.dueDate || new Date()).toISOString(),
-                isCheck: ins.isCheck,
-                checkNumber: ins.checkNumber,
-              }))
-            : [],
-      });
-
-      if (!res.success) {
-        toastManager.add({
-          type: "error",
-          title: "خطا در ذخیره فاکتور",
-          description: res.error || "خطا در ذخیره فاکتور",
-        });
-        return;
-      }
-
-      toastManager.add({
-        type: "success",
-        title: initialEditData ? "فاکتور به‌روزرسانی شد" : "فاکتور صادر شد",
-        description: initialEditData
-          ? "فاکتور و سرویس‌ها با موفقیت به‌روزرسانی شدند."
-          : res.cashbackCredited && (res.cashbackAmount ?? 0) > 0
-          ? `فاکتور صادر شد و ${(res.cashbackAmount ?? 0).toLocaleString("fa-IR")} تومان کش‌بک به کیف پول واریز شد.`
-          : "سرویس ثبت و فاکتور با موفقیت صادر شد.",
-      });
-      setSavedInvoiceNumber(res.invoiceNumber ?? null);
-      setCurrentStep(3);
-      router.refresh();
-    });
-  }
-
-  const selectedTherapistName =
-    therapistId !== "NONE"
-      ? therapists.find((t) => t.id === therapistId)?.label || "—"
-      : "—";
-
-  return (
-    <div className="flex min-h-full flex-col">
-      <CircularStepper
-        currentStep={currentStep}
-        onExit={() => router.push(`/clinic-dashboard/clients/${client.id}`)}
-        onStepClick={(s) => setCurrentStep(s)}
-      />
-
-      {currentStep === 1 && (
-        <Step1Services
-          performedDate={performedDate}
-          onPerformedDateChange={setPerformedDate}
-          performedTime={performedTime}
-          onPerformedTimeChange={setPerformedTime}
-          therapistId={therapistId}
-          onTherapistIdChange={setTherapistId}
-          assistantId={assistantId}
-          onAssistantIdChange={setAssistantId}
-          referrerType={referrerType}
-          onReferrerTypeChange={setReferrerType}
-          referrerId={referrerId}
-          onReferrerIdChange={setReferrerId}
-          therapists={therapists}
-          assistants={assistants}
-          staffReferrers={staffReferrers}
-          clientReferrers={clientReferrers}
-          catalogServices={catalogServices}
-          products={products}
-          serviceBlocks={serviceBlocks}
-          onServiceBlocksChange={setServiceBlocks}
-          openBlockUid={openBlockUid}
-          onOpenBlockUidChange={setOpenBlockUid}
-          onNextStep={handleMoveToStep2}
-        />
-      )}
-
-      {currentStep === 2 && (
-        <Step2Payments
-          clientWalletBalance={client.walletBalance}
-          canApplyDiscount={canApplyDiscount}
-          isSubmitting={isPending}
-          isCheckingCode={isCheckingCode}
-          isEditMode={Boolean(initialEditData)}
-          paymentDate={paymentDate}
-          onPaymentDateChange={setPaymentDate}
-          paymentTime={paymentTime}
-          onPaymentTimeChange={setPaymentTime}
-          discountAmount={discountAmount}
-          onDiscountAmountChange={(v) => {
-            if (appliedDiscountCode) setAppliedDiscountCode(null);
-            setDiscountAmount(v);
-          }}
-          discountReason={discountReason}
-          onDiscountReasonChange={setDiscountReason}
-          appliedDiscountCode={appliedDiscountCode}
-          onApplyDiscountCode={handleApplyDiscountCode}
-          onRemoveDiscountCode={handleRemoveDiscountCode}
-          discountErrors={discountErrors}
-          cashbackPreview={cashbackPreview}
-          extraChargeAmount={extraChargeAmount}
-          onExtraChargeAmountChange={setExtraChargeAmount}
-          extraChargeReason={extraChargeReason}
-          onExtraChargeReasonChange={setExtraChargeReason}
-          vatPercent={vatPercent}
-          hasTaxableServices={calculation.hasTaxableServices}
-          applyTax={applyTax}
-          onApplyTaxChange={setApplyTax}
-          depositServiceId={depositServiceId}
-          onDepositServiceIdChange={setDepositServiceId}
-          depositAmount={depositAmount}
-          onDepositAmountChange={setDepositAmount}
-          catalogServices={catalogServices}
-          payments={payments}
-          onPaymentsChange={setPayments}
-          terminals={terminals}
-          creditProviders={creditProviders}
-          remainingMode={remainingMode}
-          onRemainingModeChange={setRemainingMode}
-          installments={installments}
-          onInstallmentsChange={setInstallments}
-          calculation={calculation}
-          onBackStep={() => setCurrentStep(1)}
-          onSubmitInvoice={handleFinalSave}
-        />
-      )}
-
-      {currentStep === 3 && (
-        <Step3PrintReceipt
-          clinicName={clinicName}
-          operatorName={operatorName}
-          invoiceNumber={savedInvoiceNumber}
-          client={client}
-          performedDate={performedDate}
-          performedTime={performedTime}
-          paymentDate={paymentDate}
-          paymentTime={paymentTime}
-          therapistName={selectedTherapistName}
-          serviceBlocks={serviceBlocks}
-          catalogServices={catalogServices}
-          payments={payments}
-          terminals={terminals}
-          creditProviders={creditProviders}
-          installments={installments}
-          remainingMode={remainingMode}
-          calculation={calculation}
-          onFinish={() =>
-            router.push(`/clinic-dashboard/clients/${client.id}`)
-          }
-        />
-      )}
-    </div>
-  );
 }
 ]]></file>
 </files>
