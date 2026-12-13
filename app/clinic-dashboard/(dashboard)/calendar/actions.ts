@@ -7,6 +7,7 @@ import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { canAccessServiceCategory, hasPermission } from "@/lib/permissions";
 import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import { normalizeIranPhone } from "@/lib/localization/iranian-mobile";
 import {
   evaluateAppointmentSlot,
   findAvailableSlotsForDate,
@@ -58,19 +59,90 @@ export interface CreatedClientSummary {
   fileNumber: number | null;
 }
 
-function normalizeIranPhoneLocal(raw?: string | null): string {
-  const digits = normalizePersianDigits(String(raw || "")).replace(/\D/g, "");
-  if (!digits) return "";
-  if (digits.startsWith("0098") && digits.length >= 14) {
-    return "0" + digits.slice(4, 14);
+export async function searchClientsAction(
+  query: string
+): Promise<{ success: boolean; clients: CreatedClientSummary[] }> {
+  try {
+    const ctx = await getCurrentClinicContext();
+    if (!ctx) {
+      return { success: false, clients: [] };
+    }
+
+    const q = normalizePersianDigits(String(query || "")).trim();
+    if (q.length < 2) {
+      return { success: true, clients: [] };
+    }
+
+    const qLower = q.toLowerCase();
+    const digitsOnly = q.replace(/\D/g, "");
+    const phoneDigits = normalizeIranPhone(q);
+    const numericFileNo = /^\d+$/.test(digitsOnly) ? Number(digitsOnly) : null;
+
+    const rows = await prisma.client.findMany({
+      where: {
+        clinicId: ctx.clinicId,
+        OR: [
+          { fullName: { contains: q, mode: "insensitive" } },
+          { nickname: { contains: q, mode: "insensitive" } },
+          ...(numericFileNo !== null ? [{ fileNumber: numericFileNo }] : []),
+          {
+            user: {
+              OR: [
+                { fullName: { contains: q, mode: "insensitive" } },
+                ...(digitsOnly
+                  ? [
+                      { phone: { contains: digitsOnly } },
+                      ...(phoneDigits ? [{ phone: { contains: phoneDigits } }] : []),
+                      { nationalId: { contains: digitsOnly } },
+                    ]
+                  : []),
+              ],
+            },
+          },
+        ],
+      },
+      orderBy: [{ fileNumber: { sort: "desc", nulls: "last" } }],
+      take: 20,
+      include: {
+        user: {
+          select: {
+            fullName: true,
+            phone: true,
+            nationalId: true,
+          },
+        },
+      },
+    });
+
+    const mapped: CreatedClientSummary[] = rows
+      .filter((c) => {
+        const name = (c.fullName || c.user.fullName || "").toLowerCase();
+        const nick = (c.nickname || "").toLowerCase();
+        const rawPhone = c.user.phone.startsWith("NO_PHONE_") ? "" : c.user.phone;
+        const natId = c.user.nationalId || "";
+        const fileNo = c.fileNumber !== null ? String(c.fileNumber) : "";
+        return (
+          name.includes(qLower) ||
+          nick.includes(qLower) ||
+          (digitsOnly && rawPhone.includes(digitsOnly)) ||
+          (phoneDigits && rawPhone.includes(phoneDigits)) ||
+          (digitsOnly && natId.includes(digitsOnly)) ||
+          (digitsOnly && fileNo.includes(digitsOnly))
+        );
+      })
+      .map((c) => ({
+        id: c.id,
+        fullName: c.fullName || c.user.fullName || "مراجع بدون نام",
+        phone: c.user.phone.startsWith("NO_PHONE_") ? "" : c.user.phone,
+        nationalId: c.user.nationalId,
+        nickname: c.nickname,
+        fileNumber: c.fileNumber,
+      }));
+
+    return { success: true, clients: mapped };
+  } catch {
+    return { success: false, clients: [] };
   }
-  if (digits.startsWith("98") && digits.length >= 12) {
-    return "0" + digits.slice(2, 12);
-  }
-  if (digits.startsWith("9") && digits.length === 10) {
-    return "0" + digits;
-  }
-  return digits;
 }
 
 /**
@@ -109,7 +181,7 @@ export async function quickCreateClientAction(
       };
     }
 
-    const cleanPhone = normalizeIranPhoneLocal(input.phone);
+    const cleanPhone = normalizeIranPhone(input.phone || "");
     const cleanNationalId =
       normalizePersianDigits(String(input.nationalId || "")).replace(
         /\D/g,

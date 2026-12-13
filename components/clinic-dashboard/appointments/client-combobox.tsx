@@ -2,7 +2,7 @@
 "use client"
 
 import * as React from "react"
-import { AlertTriangle, Check, UserPlus, X } from "lucide-react"
+import { AlertTriangle, Check, Loader2, UserPlus, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -34,12 +34,12 @@ import {
 } from "@/components/ui/combobox"
 import {
   quickCreateClientAction,
+  searchClientsAction,
   type CreatedClientSummary,
 } from "@/app/clinic-dashboard/(dashboard)/calendar/actions"
 import { isValidNationalId } from "@/lib/localization/national-id"
 import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile"
 import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
-import { cn } from "@/lib/core/utils"
 
 export interface ClientComboboxItem {
   id: string
@@ -75,7 +75,10 @@ export function ClientCombobox({
   onQuickCreateOpenChange,
 }: ClientComboboxProps) {
   const [searchText, setSearchText] = React.useState("")
-  const deferredSearch = React.useDeferredValue(searchText)
+  const [remoteResults, setRemoteResults] = React.useState<ClientComboboxItem[]>(
+    []
+  )
+  const [isSearching, setIsSearching] = React.useState(false)
 
   const [internalQuickOpen, setInternalQuickOpen] = React.useState(false)
   const isQuickOpen = controlledQuickOpen ?? internalQuickOpen
@@ -96,8 +99,11 @@ export function ClientCombobox({
   const [createError, setCreateError] = React.useState<string | null>(null)
 
   const selectedClient = React.useMemo(
-    () => clients.find((c) => c.id === value) || null,
-    [clients, value]
+    () =>
+      remoteResults.find((c) => c.id === value) ||
+      clients.find((c) => c.id === value) ||
+      null,
+    [remoteResults, clients, value]
   )
 
   React.useEffect(() => {
@@ -113,9 +119,44 @@ export function ClientCombobox({
     }
   }, [selectedClient, searchText])
 
+  const trimmedQuery = React.useMemo(
+    () => normalizePersianDigits(searchText).trim(),
+    [searchText]
+  )
+
+  const hasEnoughQuery = trimmedQuery.length >= 2
+
+  React.useEffect(() => {
+    if (!hasEnoughQuery) {
+      setRemoteResults([])
+      setIsSearching(false)
+      return
+    }
+
+    let cancelled = false
+    setIsSearching(true)
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await searchClientsAction(trimmedQuery)
+        if (!cancelled && res.success) {
+          setRemoteResults(res.clients)
+        }
+      } finally {
+        if (!cancelled) {
+          setIsSearching(false)
+        }
+      }
+    }, 250)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [trimmedQuery, hasEnoughQuery])
+
   const duplicateNameSet = React.useMemo(() => {
     const counts = new Map<string, number>()
-    for (const c of clients) {
+    for (const c of [...remoteResults, ...clients]) {
       const key = (c.fullName || "").trim().toLowerCase()
       if (!key) continue
       counts.set(key, (counts.get(key) || 0) + 1)
@@ -125,13 +166,17 @@ export function ClientCombobox({
       if (count > 1) dups.add(key)
     }
     return dups
-  }, [clients])
+  }, [remoteResults, clients])
 
   const visibleClients = React.useMemo(() => {
-    const q = normalizePersianDigits(deferredSearch).trim().toLowerCase()
-    if (!q) return clients.slice(0, 20)
-    const matches: ClientComboboxItem[] = []
+    if (!hasEnoughQuery) return []
+    const q = trimmedQuery.toLowerCase()
+    const merged = new Map<string, ClientComboboxItem>()
+    for (const item of remoteResults) {
+      merged.set(item.id, item)
+    }
     for (const c of clients) {
+      if (merged.has(c.id)) continue
       const name = (c.fullName || "").toLowerCase()
       const nick = (c.nickname || "").toLowerCase()
       const phone = normalizePersianDigits(c.phone || "")
@@ -144,21 +189,24 @@ export function ClientCombobox({
         natId.includes(q) ||
         fileNo.includes(q)
       ) {
-        matches.push(c)
-        if (matches.length >= 25) break
+        merged.set(c.id, c)
       }
     }
-    return matches
-  }, [clients, deferredSearch])
+    return Array.from(merged.values()).slice(0, 20)
+  }, [hasEnoughQuery, trimmedQuery, remoteResults, clients])
 
   // بررسی نام مشابه در پرونده‌های کلینیک
   const matchingClients = React.useMemo(() => {
     const targetName = newFullName.trim().toLowerCase()
     if (!targetName) return []
-    return clients.filter(
+    const pool = new Map<string, ClientComboboxItem>()
+    for (const c of [...remoteResults, ...clients]) {
+      pool.set(c.id, c)
+    }
+    return Array.from(pool.values()).filter(
       (c) => (c.fullName || "").trim().toLowerCase() === targetName
     )
-  }, [clients, newFullName])
+  }, [remoteResults, clients, newFullName])
 
   const hasDuplicateName = matchingClients.length > 0
 
@@ -186,24 +234,24 @@ export function ClientCombobox({
   const duplicatePhoneClient = React.useMemo(() => {
     if (noPhone || !normalizedPhoneForCheck) return null
     return (
-      clients.find(
+      [...remoteResults, ...clients].find(
         (c) =>
           c.phone && normalizeIranPhone(c.phone) === normalizedPhoneForCheck
       ) || null
     )
-  }, [clients, noPhone, normalizedPhoneForCheck])
+  }, [remoteResults, clients, noPhone, normalizedPhoneForCheck])
 
   const duplicateNationalIdClient = React.useMemo(() => {
     if (noNationalId || !cleanNationalIdForCheck) return null
     return (
-      clients.find(
+      [...remoteResults, ...clients].find(
         (c) =>
           c.nationalId &&
           normalizePersianDigits(c.nationalId).replace(/\D/g, "") ===
             cleanNationalIdForCheck
       ) || null
     )
-  }, [clients, noNationalId, cleanNationalIdForCheck])
+  }, [remoteResults, clients, noNationalId, cleanNationalIdForCheck])
 
   const handleOpenQuickCreate = () => {
     const trimmed = normalizePersianDigits(searchText).trim()
@@ -281,6 +329,7 @@ export function ClientCombobox({
       }
 
       onClientCreated?.(res.client)
+      setRemoteResults((prev) => [res.client!, ...prev])
       onChange(res.client.id)
       const nickPart = res.client.nickname ? ` (${res.client.nickname})` : ""
       setSearchText(
@@ -328,12 +377,13 @@ export function ClientCombobox({
                     setSearchText(e.target.value)
                     if (value) onChange("")
                   }}
-                  placeholder="تایپ کنید: کد ملی، شماره تماس، نام یا نام مستعار..."
+                  placeholder="حداقل ۲ حرف تایپ کنید: نام، موبایل، کد ملی یا شماره پرونده..."
                 />
                 {searchText && !disabled && (
                   <ComboboxClear
                     onClick={() => {
                       setSearchText("")
+                      setRemoteResults([])
                       onChange("")
                     }}
                   />
@@ -341,72 +391,79 @@ export function ClientCombobox({
                 <ComboboxIcon />
               </ComboboxInputGroup>
 
-              <ComboboxContent align="start">
-                <ComboboxList>
-                  {visibleClients.length === 0 ? (
-                    <ComboboxEmpty className="py-4 text-xs">
-                      مراجعی با این مشخصات یافت نشد. از دکمه «ثبت مراجع جدید» پرونده بسازید.
-                    </ComboboxEmpty>
-                  ) : (
-                    visibleClients.map((client) => {
-                      const hasDupInList = duplicateNameSet.has(
-                        (client.fullName || "").trim().toLowerCase()
-                      )
-                      return (
-                        <ComboboxItem
-                          key={client.id}
-                          value={client}
-                          className="py-2 text-xs"
-                        >
-                          <div className="flex w-full flex-col gap-0.5">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-bold text-foreground">
-                                {client.fullName}
-                              </span>
-                              {(client.nickname || hasDupInList) && (
-                                <Badge
-                                  variant={
-                                    client.nickname ? "secondary" : "outline"
-                                  }
-                                  className="h-4 px-1.5 text-[10px]"
-                                >
-                                  {client.nickname
-                                    ? `نام مستعار: ${client.nickname}`
-                                    : "هم‌نام"}
-                                </Badge>
-                              )}
-                              {client.fileNumber !== null &&
-                                client.fileNumber !== undefined && (
-                                  <span className="text-[10px] text-muted-foreground">
-                                    پرونده #{toFa(client.fileNumber)}
-                                  </span>
+              {hasEnoughQuery && (
+                <ComboboxContent align="start">
+                  <ComboboxList>
+                    {isSearching ? (
+                      <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+                        <Loader2 className="size-4 animate-spin" />
+                        <span>در حال جستجو در پرونده‌ها...</span>
+                      </div>
+                    ) : visibleClients.length === 0 ? (
+                      <ComboboxEmpty className="py-4 text-xs">
+                        مراجعی با این مشخصات یافت نشد. از دکمه «ثبت مراجع جدید» پرونده بسازید.
+                      </ComboboxEmpty>
+                    ) : (
+                      visibleClients.map((client) => {
+                        const hasDupInList = duplicateNameSet.has(
+                          (client.fullName || "").trim().toLowerCase()
+                        )
+                        return (
+                          <ComboboxItem
+                            key={client.id}
+                            value={client}
+                            className="py-2 text-xs"
+                          >
+                            <div className="flex w-full flex-col gap-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-bold text-foreground">
+                                  {client.fullName}
+                                </span>
+                                {(client.nickname || hasDupInList) && (
+                                  <Badge
+                                    variant={
+                                      client.nickname ? "secondary" : "outline"
+                                    }
+                                    className="h-4 px-1.5 text-[10px]"
+                                  >
+                                    {client.nickname
+                                      ? `نام مستعار: ${client.nickname}`
+                                      : "هم‌نام"}
+                                  </Badge>
                                 )}
+                                {client.fileNumber !== null &&
+                                  client.fileNumber !== undefined && (
+                                    <span className="text-[10px] text-muted-foreground">
+                                      پرونده #{toFa(client.fileNumber)}
+                                    </span>
+                                  )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+                                <span>
+                                  موبایل:{" "}
+                                  <strong dir="ltr" className="font-mono">
+                                    {client.phone
+                                      ? toFa(client.phone)
+                                      : "ثبت نشده"}
+                                  </strong>
+                                </span>
+                                <span>
+                                  کد ملی:{" "}
+                                  <strong dir="ltr" className="font-mono">
+                                    {client.nationalId
+                                      ? toFa(client.nationalId)
+                                      : "ثبت نشده"}
+                                  </strong>
+                                </span>
+                              </div>
                             </div>
-                            <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-                              <span>
-                                موبایل:{" "}
-                                <strong dir="ltr" className="font-mono">
-                                  {client.phone
-                                    ? toFa(client.phone)
-                                    : "ثبت نشده"}
-                                </strong>
-                              </span>
-                              <span>
-                                کد ملی:{" "}
-                                <strong dir="ltr" className="font-mono">
-                                  {client.nationalId
-                                    ? toFa(client.nationalId)
-                                    : "ثبت نشده"}
-                                </strong>
-                              </span>
-                            </div>
-                          </div>
-                        </ComboboxItem>
-                      )
-                    })
-                  )}
-                </ComboboxList>
-              </ComboboxContent>
+                          </ComboboxItem>
+                        )
+                      })
+                    )}
+                  </ComboboxList>
+                </ComboboxContent>
+              )}
             </Combobox>
           </div>
 
