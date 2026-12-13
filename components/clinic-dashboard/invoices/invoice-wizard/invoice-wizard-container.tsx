@@ -3,7 +3,7 @@
 
 import { useState, useMemo, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { toastManager } from "@/components/ui/toast";
 
 import { calculateInvoiceFinancials } from "@/lib/domain/accounting/invoice-calculator";
 import { calculateInvoiceCashback } from "@/lib/domain/discounts/discount-engine";
@@ -132,6 +132,7 @@ export function InvoiceWizardContainer({
   const [isCheckingCode, startCodeTransition] = useTransition();
 
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(initialStep);
+  const [discountErrors, setDiscountErrors] = useState<string[]>([]);
 
   const [performedDate, setPerformedDate] = useState<Date | null>(() =>
     initialEditData ? new Date(initialEditData.performedAt) : new Date()
@@ -295,7 +296,12 @@ export function InvoiceWizardContainer({
 
   const cashbackPreview = useMemo(() => {
     if (cashbackRules.length === 0) {
-      return { totalCashback: 0, matchedRuleId: null, matchedRuleTitle: null };
+      return {
+        totalCashback: 0,
+        matchedRuleId: null,
+        matchedRuleTitle: null,
+        errors: [] as string[],
+      };
     }
     const lines = serviceBlocks.flatMap((block) =>
       block.selectedSubServices.map((sub) => ({
@@ -327,6 +333,7 @@ export function InvoiceWizardContainer({
   ]);
 
   function handleApplyDiscountCode(rawCode: string) {
+    setDiscountErrors([]);
     const perfDt = performedDate ? new Date(performedDate) : new Date();
     const lines = serviceBlocks.flatMap((block) =>
       block.selectedSubServices.map((sub) => ({
@@ -347,8 +354,18 @@ export function InvoiceWizardContainer({
         lines,
       });
 
-      if (!res.success || !res.discountCodeId) {
-        toast.error(res.error || "کد تخفیف معتبر نیست.");
+      if (!res.success) {
+        const allErrors: string[] =
+          Array.isArray(res.errors) && res.errors.length > 0
+            ? res.errors
+            : [res.error || "کد تخفیف معتبر نیست."];
+
+        setDiscountErrors(allErrors);
+        toastManager.add({
+          type: "error",
+          title: "خطا در اعمال کد تخفیف",
+          description: allErrors.map((e: string) => `• ${e}`).join("\n"),
+        });
         return;
       }
 
@@ -379,13 +396,45 @@ export function InvoiceWizardContainer({
         });
       }
 
-      toast.success(
-        `کد تخفیف «${res.code}» به مبلغ ${nextDiscount.toLocaleString("fa-IR")} تومان اعمال شد.`
-      );
+      toastManager.add({
+        type: "success",
+        title: "کد تخفیف اعمال شد",
+        description: `کد «${res.code}» به مبلغ ${nextDiscount.toLocaleString("fa-IR")} تومان روی فاکتور اعمال شد.`,
+      });
+
+      if (
+        !clinicAllowCombineCashback &&
+        !res.allowWithCashback &&
+        cashbackRules.length > 0
+      ) {
+        const nextCashback = calculateInvoiceCashback({
+          rules: cashbackRules.map((r) => ({
+            ...r,
+            validFrom: new Date(r.validFrom),
+            validTo: new Date(r.validTo),
+          })),
+          lines: lines.map((l) => ({
+            serviceId: l.serviceId,
+            subServiceId: l.subServiceId,
+            finalPrice: l.finalPrice,
+            therapistId: l.therapistId,
+          })),
+          hasAppliedDiscountCode: true,
+          clinicAllowCombine: false,
+        });
+        if (nextCashback.errors.length > 0) {
+          toastManager.add({
+            type: "error",
+            title: "عدم اعمال کش‌بک",
+            description: nextCashback.errors.map((e: string) => `• ${e}`).join("\n"),
+          });
+        }
+      }
     });
   }
 
   function handleRemoveDiscountCode() {
+    setDiscountErrors([]);
     const prevDiscount = discountAmount;
     setAppliedDiscountCode(null);
     setDiscountAmount(0);
@@ -419,7 +468,11 @@ export function InvoiceWizardContainer({
 
   function handleFinalSave() {
     if (calculation.validationError) {
-      toast.error(calculation.validationError);
+      toastManager.add({
+        type: "error",
+        title: "خطا در مقادیر فاکتور",
+        description: calculation.validationError,
+      });
       return;
     }
 
@@ -524,17 +577,23 @@ export function InvoiceWizardContainer({
       });
 
       if (!res.success) {
-        toast.error(res.error || "خطا در ذخیره فاکتور");
+        toastManager.add({
+          type: "error",
+          title: "خطا در ذخیره فاکتور",
+          description: res.error || "خطا در ذخیره فاکتور",
+        });
         return;
       }
 
-      toast.success(
-        initialEditData
+      toastManager.add({
+        type: "success",
+        title: initialEditData ? "فاکتور به‌روزرسانی شد" : "فاکتور صادر شد",
+        description: initialEditData
           ? "فاکتور و سرویس‌ها با موفقیت به‌روزرسانی شدند."
           : res.cashbackCredited && (res.cashbackAmount ?? 0) > 0
           ? `فاکتور صادر شد و ${(res.cashbackAmount ?? 0).toLocaleString("fa-IR")} تومان کش‌بک به کیف پول واریز شد.`
-          : "سرویس ثبت و فاکتور با موفقیت صادر شد."
-      );
+          : "سرویس ثبت و فاکتور با موفقیت صادر شد.",
+      });
       setSavedInvoiceNumber(res.invoiceNumber ?? null);
       setCurrentStep(3);
       router.refresh();
@@ -603,6 +662,7 @@ export function InvoiceWizardContainer({
           appliedDiscountCode={appliedDiscountCode}
           onApplyDiscountCode={handleApplyDiscountCode}
           onRemoveDiscountCode={handleRemoveDiscountCode}
+          discountErrors={discountErrors}
           cashbackPreview={cashbackPreview}
           extraChargeAmount={extraChargeAmount}
           onExtraChargeAmountChange={setExtraChargeAmount}

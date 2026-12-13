@@ -37,6 +37,7 @@ export interface DiscountCodeRuleInput {
 export interface DiscountEvaluationResult {
   valid: boolean
   error?: string
+  errors: string[]
   discountAmount: number
   eligibleSubtotal: number
   eligibleCount: number
@@ -52,39 +53,36 @@ export function evaluateDiscountCode(params: {
 }): DiscountEvaluationResult {
   const { rule, clientId, clientUsageCount, invoiceSubTotal, lines } = params
   const now = params.now ?? new Date()
+  const errors: string[] = []
 
   if (!rule.isActive) {
-    return { valid: false, error: "این کد تخفیف غیرفعال است.", discountAmount: 0, eligibleSubtotal: 0, eligibleCount: 0 }
+    errors.push("این کد تخفیف غیرفعال است.")
   }
 
   if (now < rule.validFrom) {
-    return { valid: false, error: "زمان شروع اعتبار این کد تخفیف هنوز فرا نرسیده است.", discountAmount: 0, eligibleSubtotal: 0, eligibleCount: 0 }
+    errors.push("زمان شروع اعتبار این کد تخفیف هنوز فرا نرسیده است.")
   }
 
   if (now > rule.validTo) {
-    return { valid: false, error: "مهلت اعتبار این کد تخفیف به پایان رسیده است.", discountAmount: 0, eligibleSubtotal: 0, eligibleCount: 0 }
+    errors.push("مهلت اعتبار این کد تخفیف به پایان رسیده است.")
   }
 
   if (rule.maxUsageCount !== null && rule.usedCount >= rule.maxUsageCount) {
-    return { valid: false, error: "ظرفیت کل استفاده از این کد تخفیف تکمیل شده است.", discountAmount: 0, eligibleSubtotal: 0, eligibleCount: 0 }
+    errors.push("ظرفیت کل استفاده از این کد تخفیف تکمیل شده است.")
   }
 
   if (rule.maxUsagePerClient !== null && clientUsageCount >= rule.maxUsagePerClient) {
-    return { valid: false, error: "این مراجع به حداکثر تعداد مجاز از این کد تخفیف استفاده کرده است.", discountAmount: 0, eligibleSubtotal: 0, eligibleCount: 0 }
+    errors.push("این مراجع به حداکثر تعداد مجاز از این کد تخفیف استفاده کرده است.")
   }
 
   if (rule.clientIds.length > 0 && !rule.clientIds.includes(clientId)) {
-    return { valid: false, error: "این کد تخفیف برای مراجع انتخاب‌شده مجاز نیست.", discountAmount: 0, eligibleSubtotal: 0, eligibleCount: 0 }
+    errors.push("این کد تخفیف برای مراجع انتخاب‌شده مجاز نیست.")
   }
 
   if (rule.minInvoiceAmount > 0 && invoiceSubTotal < rule.minInvoiceAmount) {
-    return {
-      valid: false,
-      error: `حداقل مبلغ فاکتور برای این کد تخفیف ${rule.minInvoiceAmount.toLocaleString("fa-IR")} تومان است.`,
-      discountAmount: 0,
-      eligibleSubtotal: 0,
-      eligibleCount: 0,
-    }
+    errors.push(
+      `حداقل مبلغ فاکتور برای این کد تخفیف ${rule.minInvoiceAmount.toLocaleString("fa-IR")} تومان است.`
+    )
   }
 
   const hasServiceFilter = rule.serviceIds.length > 0 || rule.subServiceIds.length > 0
@@ -120,29 +118,39 @@ export function evaluateDiscountCode(params: {
   })
 
   if (eligibleLines.length === 0) {
-    return {
-      valid: false,
-      error: "هیچ‌یک از سرویس‌های این فاکتور مشمول شرایط کد تخفیف نیستند.",
-      discountAmount: 0,
-      eligibleSubtotal: 0,
-      eligibleCount: 0,
+    const reasons: string[] = []
+    if (hasServiceFilter) reasons.push("سرویس/زیرسرویس")
+    if (hasStaffFilter) reasons.push("پرسنل ارائه‌دهنده")
+    if (rule.minServicePrice !== null || rule.maxServicePrice !== null) {
+      reasons.push("بازه قیمت سرویس")
+    }
+    if (rule.serviceDateFrom || rule.serviceDateTo) {
+      reasons.push("بازه تاریخ انجام سرویس")
+    }
+    errors.push(
+      reasons.length > 0
+        ? `هیچ‌یک از سرویس‌های فاکتور با شرایط کد تخفیف (${reasons.join("، ")}) مطابقت ندارند.`
+        : "هیچ‌یک از سرویس‌های این فاکتور مشمول شرایط کد تخفیف نیستند."
+    )
+  } else {
+    if (rule.minServiceCount !== null && eligibleLines.length < rule.minServiceCount) {
+      errors.push(
+        `حداقل ${rule.minServiceCount.toLocaleString("fa-IR")} سرویس مشمول برای اعمال این کد لازم است.`
+      )
+    }
+
+    if (rule.maxServiceCount !== null && eligibleLines.length > rule.maxServiceCount) {
+      errors.push(
+        `این کد تخفیف حداکثر روی ${rule.maxServiceCount.toLocaleString("fa-IR")} سرویس قابل اعمال است.`
+      )
     }
   }
 
-  if (rule.minServiceCount !== null && eligibleLines.length < rule.minServiceCount) {
+  if (errors.length > 0) {
     return {
       valid: false,
-      error: `حداقل ${rule.minServiceCount.toLocaleString("fa-IR")} سرویس مشمول برای اعمال این کد لازم است.`,
-      discountAmount: 0,
-      eligibleSubtotal: 0,
-      eligibleCount: eligibleLines.length,
-    }
-  }
-
-  if (rule.maxServiceCount !== null && eligibleLines.length > rule.maxServiceCount) {
-    return {
-      valid: false,
-      error: `این کد تخفیف حداکثر روی ${rule.maxServiceCount.toLocaleString("fa-IR")} سرویس قابل اعمال است.`,
+      error: errors.join(" | "),
+      errors,
       discountAmount: 0,
       eligibleSubtotal: 0,
       eligibleCount: eligibleLines.length,
@@ -169,8 +177,21 @@ export function evaluateDiscountCode(params: {
 
   const finalDiscount = Math.max(0, Math.min(rawDiscount, eligibleSubtotal))
 
+  if (finalDiscount <= 0) {
+    const zeroErr = "مبلغ تخفیف محاسبه‌شده برای این فاکتور صفر است."
+    return {
+      valid: false,
+      error: zeroErr,
+      errors: [zeroErr],
+      discountAmount: 0,
+      eligibleSubtotal,
+      eligibleCount: eligibleLines.length,
+    }
+  }
+
   return {
     valid: true,
+    errors: [],
     discountAmount: finalDiscount,
     eligibleSubtotal,
     eligibleCount: eligibleLines.length,
@@ -195,11 +216,12 @@ export interface CashbackCalculationResult {
   totalCashback: number
   matchedRuleId: string | null
   matchedRuleTitle: string | null
+  errors: string[]
 }
 
 /**
  * بهترین قانون کش‌بک فعال را برای سرویس‌های فاکتور محاسبه می‌کند.
- * در صورت استفاده از کد تخفیف، تنها زمانی کش‌بک اعمال می‌شود که تنظیم کلینیک یا قانون اجازه تجمیع بدهد.
+ * در صورت عدم اعمال، دلایل دقیق عدم اعمال کش‌بک را در errors برمی‌گرداند.
  */
 export function calculateInvoiceCashback(params: {
   rules: CashbackRuleInput[]
@@ -214,13 +236,11 @@ export function calculateInvoiceCashback(params: {
   let bestAmount = 0
   let bestRuleId: string | null = null
   let bestRuleTitle: string | null = null
+  const blockedReasons = new Set<string>()
 
   for (const rule of rules) {
     if (!rule.isActive) continue
     if (now < rule.validFrom || now > rule.validTo) continue
-    if (hasAppliedDiscountCode && !clinicAllowCombine && !rule.allowWithDiscountCode) {
-      continue
-    }
 
     const hasFilter = rule.serviceIds.length > 0 || rule.subServiceIds.length > 0
     const eligibleLines = hasFilter
@@ -232,6 +252,13 @@ export function calculateInvoiceCashback(params: {
       : lines
 
     if (eligibleLines.length === 0) continue
+
+    if (hasAppliedDiscountCode && !clinicAllowCombine && !rule.allowWithDiscountCode) {
+      blockedReasons.add(
+        `کش‌بک «${rule.title}» به دلیل استفاده همزمان از کد تخفیف غیرفعال شد.`
+      )
+      continue
+    }
 
     const eligibleSum = eligibleLines.reduce(
       (sum, l) => sum + Math.max(0, Math.round(l.finalPrice)),
@@ -258,5 +285,6 @@ export function calculateInvoiceCashback(params: {
     totalCashback: Math.max(0, bestAmount),
     matchedRuleId: bestRuleId,
     matchedRuleTitle: bestRuleTitle,
+    errors: bestAmount > 0 ? [] : Array.from(blockedReasons),
   }
 }

@@ -21,7 +21,7 @@ import {
   Coins,
   X,
 } from "lucide-react"
-import { toast } from "sonner"
+import { toastManager } from "@/components/ui/toast"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -85,10 +85,12 @@ interface Step2PaymentsProps {
   } | null
   onApplyDiscountCode?: (code: string) => void
   onRemoveDiscountCode?: () => void
+  discountErrors?: string[]
   cashbackPreview?: {
     totalCashback: number
     matchedRuleId: string | null
     matchedRuleTitle: string | null
+    errors?: string[]
   }
 
   extraChargeAmount: number
@@ -149,6 +151,7 @@ export function Step2Payments({
   appliedDiscountCode,
   onApplyDiscountCode,
   onRemoveDiscountCode,
+  discountErrors = [],
   cashbackPreview,
   extraChargeAmount,
   onExtraChargeAmountChange,
@@ -320,9 +323,11 @@ export function Step2Payments({
         },
       ]
     })
-    toast.success(
-      "کل مبلغ فاکتور روی سرویس اعتباری قرار گرفت و کارمزد محاسبه شد."
-    )
+    toastManager.add({
+      type: "success",
+      title: "محاسبه اعتبار انجام شد",
+      description: "کل مبلغ فاکتور روی سرویس اعتباری قرار گرفت و کارمزد محاسبه شد.",
+    })
   }
 
   function handleSettleRemainingWithCredit(rowUid: string) {
@@ -346,8 +351,14 @@ export function Step2Payments({
           : row
       )
     )
-    toast.success("باقیمانده مبلغ فاکتور روی سرویس اعتباری تنظیم شد.")
+    toastManager.add({
+      type: "success",
+      title: "باقیمانده تنظیم شد",
+      description: "باقیمانده مبلغ فاکتور روی سرویس اعتباری تنظیم شد.",
+    })
   }
+
+  const allCashbackErrors = cashbackPreview?.errors ?? []
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6 p-4 pb-16 sm:p-6">
@@ -431,6 +442,24 @@ export function Step2Payments({
         </div>
       )}
 
+      {/* خطاهای عدم اعمال کش‌بک با متن قرمز */}
+      {allCashbackErrors.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-500/40 bg-red-500/10 p-3.5 text-xs text-red-600 dark:text-red-400"
+        >
+          <div className="mb-1 flex items-center gap-1.5 font-bold">
+            <AlertTriangle className="size-4 shrink-0" />
+            دلایل عدم اعمال کش‌بک:
+          </div>
+          <ul className="list-disc space-y-1 pr-5">
+            {allCashbackErrors.map((err, i) => (
+              <li key={i}>{err}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* تخفیف، کد تخفیف، اضافه پرداخت، مالیات اختیاری و تاریخ/ساعت ثبت تراکنش پرداخت */}
       <div className="rounded-2xl border bg-card p-5 shadow-2xs">
         <FieldGroup>
@@ -501,8 +530,8 @@ export function Step2Payments({
 
           {/* اعمال کد تخفیف */}
           {canApplyDiscount && onApplyDiscountCode && (
-            <div className="rounded-xl border bg-muted/25 p-3.5">
-              <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="space-y-3 rounded-xl border bg-muted/25 p-3.5">
+              <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs font-bold">
                   <Tag className="size-3.5 text-primary" />
                   اعمال کد تخفیف
@@ -552,6 +581,23 @@ export function Step2Payments({
                   {isCheckingCode ? "در حال بررسی..." : "اعمال کد"}
                 </Button>
               </div>
+
+              {discountErrors.length > 0 && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-600 dark:text-red-400"
+                >
+                  <div className="mb-1 flex items-center gap-1.5 font-bold">
+                    <AlertTriangle className="size-3.5 shrink-0" />
+                    خطاهای اعتبارسنجی کد تخفیف:
+                  </div>
+                  <ul className="list-disc space-y-1 pr-5">
+                    {discountErrors.map((err, i) => (
+                      <li key={i}>{err}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
 

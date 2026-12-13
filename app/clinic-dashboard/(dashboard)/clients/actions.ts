@@ -295,6 +295,21 @@ async function restoreConsumablesToInventory(
   }
 }
 
+export type ValidateDiscountCodeResult =
+  | {
+      success: false;
+      error: string;
+      errors?: string[];
+    }
+  | {
+      success: true;
+      discountCodeId: string;
+      code: string;
+      title: string;
+      discountAmount: number;
+      allowWithCashback: boolean;
+    };
+
 export async function validateInvoiceDiscountCodeAction(input: {
   code: string;
   clientId: string;
@@ -307,7 +322,7 @@ export async function validateInvoiceDiscountCodeAction(input: {
     therapistId?: string | null;
     performedAt?: string;
   }[];
-}) {
+}): Promise<ValidateDiscountCodeResult> {
   const ctx = await getCurrentClinicContext();
   if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
 
@@ -400,7 +415,11 @@ export async function validateInvoiceDiscountCodeAction(input: {
   });
 
   if (!evalResult.valid) {
-    return { success: false, error: evalResult.error || "کد تخفیف قابل اعمال نیست." };
+    return {
+      success: false,
+      error: evalResult.error || "کد تخفیف قابل اعمال نیست.",
+      errors: evalResult.errors,
+    };
   }
 
   return {
@@ -551,7 +570,6 @@ export async function saveMultiServiceInvoiceAction(
           await restoreConsumablesToInventory(tx, oldSrv.usedConsumables);
         }
 
-        // برگشت استفاده قبلی کد تخفیف
         if (oldInvoice.discountRedemptions.length > 0) {
           for (const red of oldInvoice.discountRedemptions) {
             await tx.discountCode.updateMany({
@@ -610,7 +628,6 @@ export async function saveMultiServiceInvoiceAction(
         });
       }
 
-      // بررسی کد تخفیف در سمت سرور در صورت انتخاب
       let appliedDiscountCodeId: string | null = null;
       let appliedDiscountAllowsCashback = false;
       let effectiveDiscountAmount = input.discountAmount;
@@ -736,7 +753,6 @@ export async function saveMultiServiceInvoiceAction(
         throw new Error(calc.validationError);
       }
 
-      // محاسبه کش‌بک فعال
       const configObj =
         clinic?.fileCompletenessConfig &&
         typeof clinic.fileCompletenessConfig === "object" &&
@@ -1068,7 +1084,6 @@ export async function saveMultiServiceInvoiceAction(
         });
       }
 
-      // واریز کش‌بک فقط در صورت تسویه کامل فاکتور
       if (shouldCreditCashbackNow) {
         await tx.client.update({
           where: { id: client.id },
@@ -1160,7 +1175,6 @@ export async function deleteFullInvoiceAction(
         await restoreConsumablesToInventory(tx, srv.usedConsumables);
       }
 
-      // برگشت شمارنده کد تخفیف
       if (invoice.discountRedemptions.length > 0) {
         for (const red of invoice.discountRedemptions) {
           await tx.discountCode.updateMany({
@@ -1211,7 +1225,6 @@ export async function deleteFullInvoiceAction(
         });
       }
 
-      // برگشت کش‌بک واریزشده
       if (invoice.cashbackCredited && invoice.cashbackAmount > 0) {
         await tx.client.update({
           where: { id: clientId },
