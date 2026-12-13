@@ -16,6 +16,7 @@
     "@base-ui/react": "^1.8.0",
     "@daypicker/persian": "^10.0.2",
     "@ncdai/react-wheel-picker": "^1.2.3",
+    "@persianlabs/icons": "^1.0.4",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "7.10.1",
     "bcryptjs": "^3.0.3",

@@ -175,6 +175,9 @@ importers:
       '@ncdai/react-wheel-picker':
         specifier: ^1.2.3
         version: 1.2.3(react@19.2.8)
+      '@persianlabs/icons':
+        specifier: ^1.0.4
+        version: 1.0.4(react@19.2.8)
       '@prisma/adapter-pg':
         specifier: ^7.10.1
         version: 7.10.1
@@ -1030,6 +1033,17 @@ packages:
   '@nolyfill/is-core-module@1.0.39':
     resolution: {integrity: sha512-nn5ozdjYQpUCZlWGuxcJY/KpxkWQs4DcbMCmKojjyrYDEAGy4Ce19NN4v5MduafTwJlbKc99UA8YhSVqq9yPZA==}
     engines: {node: '>=12.4.0'}
+
+  '@persianlabs/icons@1.0.4':
+    resolution: {integrity: sha512-1xTmLeV4/BSqn2wTc1aX0nKchcyiq6VBmggpOSxDow+aWBn/Y86SsnlTtr0m8mn7GwyNQZQ0zJGekO0SF51npw==}
+    peerDependencies:
+      react: '>=18'
+      vue: '>=3.5'
+    peerDependenciesMeta:
+      react:
+        optional: true
+      vue:
+        optional: true
 
   '@prisma/adapter-pg@7.10.1':
     resolution: {integrity: sha512-EP9ruPYHjKP80WZlb5qVaEXKgZjJieBFjAxcBtQnDAHD6+16UN4keVmBh6L/RUpuDQT2FQRbvKNgq5d4Ix+IkQ==}
@@ -4615,6 +4629,10 @@ snapshots:
       fastq: 1.20.3
 
   '@nolyfill/is-core-module@1.0.39': {}
+
+  '@persianlabs/icons@1.0.4(react@19.2.8)':
+    optionalDependencies:
+      react: 19.2.8
 
   '@prisma/adapter-pg@7.10.1':
     dependencies:
