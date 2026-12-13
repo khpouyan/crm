@@ -11,6 +11,7 @@ import {
 } from "@prisma/client"
 import {
   AlertCircle,
+  CalendarDays,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -19,7 +20,6 @@ import {
   Clock,
   Edit3,
   Filter,
-  LayoutPanelTop,
   MoreVertical,
   Plus,
   RefreshCw,
@@ -38,7 +38,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import {
   Select,
   SelectContent,
@@ -86,7 +86,6 @@ import {
   getAvailableAppointmentSlotsAction,
   updateAppointmentStatusAction,
   deleteAppointmentAction,
-  type CreatedClientSummary,
 } from "@/app/clinic-dashboard/(dashboard)/calendar/actions"
 import {
   ClientCombobox,
@@ -159,6 +158,7 @@ export type CalendarClientOption = ClientComboboxItem
 
 interface CalendarClientProps {
   clinicName: string
+  todayJalaliDate: string
   initialJalaliDate: string
   initialView: "daily" | "monthly" | "table" | "logs"
   appointments: AppointmentRecord[]
@@ -229,6 +229,58 @@ function getCurrentSystemTimeHHmm(): string {
   return `${hh}:${mm}`
 }
 
+function getClientTodayJalali(fallback?: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Tehran",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date())
+    const gy = Number(parts.find((p) => p.type === "year")?.value)
+    const gm = Number(parts.find((p) => p.type === "month")?.value)
+    const gd = Number(parts.find((p) => p.type === "day")?.value)
+    if (gy && gm && gd) {
+      const j = toJalali(new Date(gy, gm - 1, gd, 12, 0, 0))
+      return `${j.jy}/${String(j.jm).padStart(2, "0")}/${String(
+        j.jd
+      ).padStart(2, "0")}`
+    }
+  } catch {
+    // fallback below
+  }
+  if (fallback) return normalizePersianDigits(fallback).trim()
+  const j = toJalali(new Date())
+  return `${j.jy}/${String(j.jm).padStart(2, "0")}/${String(j.jd).padStart(
+    2,
+    "0"
+  )}`
+}
+
+function addDaysToJalaliString(baseJalali: string, daysOffset: number): string {
+  const g = jalaliStringToDate(baseJalali) || new Date()
+  const shifted = new Date(
+    g.getFullYear(),
+    g.getMonth(),
+    g.getDate() + daysOffset,
+    12,
+    0,
+    0
+  )
+  return dateToJalaliString(shifted)
+}
+
+function addOneJalaliMonth(baseJalali: string): string {
+  const { jy, jm, jd } = parseJalaliParts(baseJalali)
+  const nextJm = jm === 12 ? 1 : jm + 1
+  const nextJy = jm === 12 ? jy + 1 : jy
+  const maxDay = getMonthDaysCount(nextJy, nextJm)
+  const nextJd = Math.min(jd, maxDay)
+  return `${nextJy}/${String(nextJm).padStart(2, "0")}/${String(
+    nextJd
+  ).padStart(2, "0")}`
+}
+
 function parseHHmmToPickerValue(hhmm: string): TimePickerValue {
   const clean = normalizePersianDigits(hhmm || "").trim()
   const [h, m] = clean.split(":").map(Number)
@@ -268,13 +320,23 @@ function jalaliStringToDate(jStr: string): Date | null {
     return null
   }
   const g = toGregorian(jy, jm, jd)
-  const check = toJalali(g)
+  const safeMidday = new Date(
+    g.getFullYear(),
+    g.getMonth(),
+    g.getDate(),
+    12,
+    0,
+    0,
+    0
+  )
+  const check = toJalali(safeMidday)
   if (check.jy !== jy || check.jm !== jm || check.jd !== jd) return null
-  return g
+  return safeMidday
 }
 
 function dateToJalaliString(d: Date): string {
-  const j = toJalali(d)
+  const midday = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0)
+  const j = toJalali(midday)
   return `${j.jy}/${String(j.jm).padStart(2, "0")}/${String(j.jd).padStart(
     2,
     "0"
@@ -333,6 +395,7 @@ function resolveHolidayTitle(gDate: Date): string | null {
 
 export function CalendarClient({
   clinicName,
+  todayJalaliDate,
   initialJalaliDate,
   initialView,
   appointments,
@@ -350,12 +413,16 @@ export function CalendarClient({
     setClientList(initialClients)
   }, [initialClients])
 
+  const resolvedTodayJalali = React.useMemo(
+    () => getClientTodayJalali(todayJalaliDate),
+    [todayJalaliDate]
+  )
+
   const [activeTab, setActiveTab] = React.useState<
     "daily" | "monthly" | "table" | "logs"
   >(initialView)
   const [filtersOpen, setFiltersOpen] = React.useState(true)
 
-  const [inlineWizardOpen, setInlineWizardOpen] = React.useState(false)
   const [dialogOpen, setDialogOpen] = React.useState(false)
   const [wizardStep, setWizardStep] = React.useState<1 | 2 | 3>(1)
 
@@ -389,9 +456,7 @@ export function CalendarClient({
   const [formTherapistId, setFormTherapistId] = React.useState<string>("NONE")
   const [formSpaceId, setFormSpaceId] = React.useState<string>("NONE")
 
-  const [formDate, setFormDate] = React.useState<string>(
-    normalizePersianDigits(initialJalaliDate)
-  )
+  const [formDate, setFormDate] = React.useState<string>(resolvedTodayJalali)
   const [formStartTime, setFormStartTime] = React.useState<string>(() =>
     getCurrentSystemTimeHHmm()
   )
@@ -420,6 +485,17 @@ export function CalendarClient({
   )
   const [isLoadingSlots, setIsLoadingSlots] = React.useState(false)
   const [isSubmitting, setIsSubmitting] = React.useState(false)
+
+  const quickDatePresets = React.useMemo(() => {
+    const baseToday = getClientTodayJalali(todayJalaliDate)
+    return [
+      { label: "دیروز", date: addDaysToJalaliString(baseToday, -1) },
+      { label: "امروز", date: baseToday },
+      { label: "فردا", date: addDaysToJalaliString(baseToday, 1) },
+      { label: "هفته بعد", date: addDaysToJalaliString(baseToday, 7) },
+      { label: "ماه بعد", date: addOneJalaliMonth(baseToday) },
+    ]
+  }, [todayJalaliDate])
 
   const activeFilterService = React.useMemo(
     () => services.find((s) => s.id === filterServiceId) || null,
@@ -553,7 +629,12 @@ export function CalendarClient({
         )
       : spaces
 
+    const currentToday = getClientTodayJalali(todayJalaliDate)
+    const targetJalali = normalizePersianDigits(
+      presetDate || currentToday
+    ).trim()
     const nowTime = presetTime || getCurrentSystemTimeHHmm()
+
     setDialogMode("create")
     setEditingAppt(null)
     setWizardStep(1)
@@ -564,7 +645,7 @@ export function CalendarClient({
     setFormSubServiceId(defaultSrv?.subServices[0]?.id || "NONE")
     setFormTherapistId(defaultStaff[0]?.id || "NONE")
     setFormSpaceId(defaultSpaces[0]?.id || "NONE")
-    setFormDate(normalizePersianDigits(presetDate || selectedDate))
+    setFormDate(targetJalali)
     setFormStartTime(nowTime)
     setTypedTimeText(toFa(nowTime))
     setFormStatus(AppointmentStatus.CONFIRMED)
@@ -584,15 +665,6 @@ export function CalendarClient({
     }
     prepareCreateForm(presetDate, presetTime)
     setDialogOpen(true)
-  }
-
-  const openInlineWizard = (presetDate?: string, presetTime?: string) => {
-    if (!permissions.canCreate) {
-      toast.error("شما مجوز ثبت نوبت جدید را ندارید.")
-      return
-    }
-    prepareCreateForm(presetDate, presetTime)
-    setInlineWizardOpen(true)
   }
 
   const openActionDialog = (
@@ -728,7 +800,6 @@ export function CalendarClient({
           : "تغییرات نوبت با موفقیت ذخیره شد."
       )
       setDialogOpen(false)
-      setInlineWizardOpen(false)
       router.refresh()
     } finally {
       setIsSubmitting(false)
@@ -833,13 +904,13 @@ export function CalendarClient({
   )
 
   const renderWizardBody = () => (
-    <form onSubmit={handleSubmitAppointment} className="space-y-4">
-      <div className="grid grid-cols-3 gap-2 rounded-xl border bg-muted/30 p-2 text-xs">
+    <form onSubmit={handleSubmitAppointment} className="space-y-3 sm:space-y-4">
+      <div className="grid grid-cols-3 gap-1.5 rounded-xl border bg-muted/30 p-1.5 text-[11px] sm:gap-2 sm:p-2 sm:text-xs">
         <button
           type="button"
           onClick={() => setWizardStep(1)}
           className={cn(
-            "flex items-center justify-center gap-1.5 rounded-lg py-2 font-bold transition-colors",
+            "flex items-center justify-center rounded-lg px-1.5 py-2 font-bold transition-colors",
             wizardStep === 1
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:text-foreground"
@@ -852,20 +923,20 @@ export function CalendarClient({
           type="button"
           onClick={() => setWizardStep(2)}
           className={cn(
-            "flex items-center justify-center gap-1.5 rounded-lg py-2 font-bold transition-colors",
+            "flex items-center justify-center rounded-lg px-1.5 py-2 font-bold transition-colors",
             wizardStep === 2
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:text-foreground"
           )}
         >
-          <span>۲. خدمت و پرسنل/اتاق</span>
+          <span>۲. خدمت و پرسنل</span>
         </button>
 
         <button
           type="button"
           onClick={() => setWizardStep(3)}
           className={cn(
-            "flex items-center justify-center gap-1.5 rounded-lg py-2 font-bold transition-colors",
+            "flex items-center justify-center rounded-lg px-1.5 py-2 font-bold transition-colors",
             wizardStep === 3
               ? "bg-primary text-primary-foreground shadow-xs"
               : "text-muted-foreground hover:text-foreground"
@@ -876,8 +947,8 @@ export function CalendarClient({
       </div>
 
       {wizardStep === 1 && (
-        <div className="space-y-4 rounded-xl border p-4">
-          <FieldGroup>
+        <div className="space-y-3 rounded-xl border p-3 sm:space-y-4 sm:p-4">
+          <FieldGroup className="gap-3 sm:gap-4">
             <Field>
               <FieldLabel>مراجعه‌کننده *</FieldLabel>
               <ClientCombobox
@@ -894,9 +965,10 @@ export function CalendarClient({
             </Field>
           </FieldGroup>
 
-          <div className="flex justify-end border-t pt-3">
+          <div className="flex justify-end border-t pt-2.5 sm:pt-3">
             <Button
               type="button"
+              className="w-full sm:w-auto"
               onClick={() => {
                 if (!formClientId) {
                   toast.error("لطفاً ابتدا مراجع را انتخاب یا ثبت کنید.")
@@ -913,9 +985,9 @@ export function CalendarClient({
       )}
 
       {wizardStep === 2 && (
-        <div className="space-y-4 rounded-xl border p-4">
-          <FieldGroup>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="space-y-3 rounded-xl border p-3 sm:space-y-4 sm:p-4">
+          <FieldGroup className="gap-3 sm:gap-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
               <Field>
                 <FieldLabel>خدمت *</FieldLabel>
                 <Select
@@ -969,7 +1041,7 @@ export function CalendarClient({
               </Field>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
               <Field>
                 <FieldLabel>
                   درمانگر مجاز این خدمت ({toFa(eligibleStaff.length)} نفر)
@@ -1026,7 +1098,7 @@ export function CalendarClient({
             </div>
           </FieldGroup>
 
-          <div className="flex items-center justify-between border-t pt-3">
+          <div className="flex items-center justify-between gap-2 border-t pt-2.5 sm:pt-3">
             <Button
               type="button"
               variant="outline"
@@ -1044,9 +1116,9 @@ export function CalendarClient({
       )}
 
       {wizardStep === 3 && (
-        <div className="space-y-4 rounded-xl border p-4">
+        <div className="space-y-3 rounded-xl border p-3 sm:space-y-4 sm:p-4">
           {dialogMode === "create" && (
-            <div className="grid grid-cols-2 gap-2 rounded-xl border bg-muted/30 p-1.5">
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border bg-muted/30 p-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -1084,8 +1156,8 @@ export function CalendarClient({
             </div>
           )}
 
-          <FieldGroup>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FieldGroup className="gap-3 sm:gap-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
               <Field>
                 <FieldLabel>تاریخ شمسی *</FieldLabel>
                 <DatePicker
@@ -1102,7 +1174,7 @@ export function CalendarClient({
 
               <Field>
                 <FieldLabel htmlFor="appt-keyboard-time">
-                  ساعت شروع نوبت (تایپ با کیبورد یا انتخابگر ساعت) *
+                  ساعت شروع نوبت *
                 </FieldLabel>
                 <div className="flex items-center gap-2">
                   <Input
@@ -1161,10 +1233,10 @@ export function CalendarClient({
             </div>
 
             {bookingSource === AppointmentBookingSource.AUTO && (
-              <div className="space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5">
+              <div className="space-y-2.5 rounded-xl border border-primary/30 bg-primary/5 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-primary">
-                    پیشنهاد خودکار زمان‌های آزاد و معتبر روز
+                    پیشنهاد خودکار زمان‌های آزاد روز
                   </span>
                   <Button
                     type="button"
@@ -1210,7 +1282,7 @@ export function CalendarClient({
               </div>
             )}
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
               <Field>
                 <FieldLabel>وضعیت نوبت</FieldLabel>
                 <Select
@@ -1250,7 +1322,7 @@ export function CalendarClient({
             </div>
 
             {errorReasons.length > 0 && (
-              <div className="space-y-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3.5 text-xs text-destructive">
+              <div className="space-y-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
                 <div className="font-bold">علت محدودیت یا تداخل:</div>
                 <ul className="space-y-1">
                   {errorReasons.map((reason, idx) => (
@@ -1295,7 +1367,7 @@ export function CalendarClient({
             )}
           </FieldGroup>
 
-          <div className="flex items-center justify-between border-t pt-3">
+          <div className="flex items-center justify-between gap-2 border-t pt-2.5 sm:pt-3">
             <Button
               type="button"
               variant="outline"
@@ -1316,48 +1388,54 @@ export function CalendarClient({
   )
 
   return (
-    <div className="space-y-4 p-4 md:p-0" dir="rtl">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
-            {activeTab === "daily" && "روزانه"}
-            {activeTab === "monthly" && "ماهانه"}
-            {activeTab === "table" && "جدولی"}
-            {activeTab === "logs" && "گزارش رخدادها"}
-          </h1>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            مدیریت نوبت‌دهی دستی و اتوماتیک ({clinicName})
-          </p>
-        </div>
+    <div
+      className="w-full max-w-full space-y-4 overflow-x-hidden p-3 pb-24 sm:p-4 md:p-0 md:pb-20"
+      dir="rtl"
+    >
+      <div className="flex min-w-0 flex-col gap-1">
+        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+          {activeTab === "daily" && "روزانه"}
+          {activeTab === "monthly" && "ماهانه"}
+          {activeTab === "table" && "جدولی"}
+          {activeTab === "logs" && "گزارش رخدادها"}
+        </h1>
+        <p className="text-xs text-muted-foreground">
+          مدیریت نوبت‌دهی دستی و اتوماتیک ({clinicName})
+        </p>
+      </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              openInlineWizard(selectedDate, getCurrentSystemTimeHHmm())
-            }
-          >
-            <LayoutPanelTop className="ml-1.5 size-4 text-primary" />
-            ویزارد در صفحه
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() =>
-              openModalWizard(selectedDate, getCurrentSystemTimeHHmm())
-            }
-          >
-            <Plus className="ml-1.5 size-4" />
-            رزرو نوبت دستی
-          </Button>
-        </div>
+      {/* دکمه‌های سریع تغییر تاریخ بالای فیلتر */}
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <span className="ml-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+          <CalendarDays className="size-3.5 text-primary" />
+          <span>دسترسی سریع:</span>
+        </span>
+        {quickDatePresets.map((preset) => {
+          const isCurrent =
+            normalizePersianDigits(selectedDate).trim() === preset.date
+          return (
+            <Button
+              key={preset.label}
+              type="button"
+              variant={isCurrent ? "default" : "outline"}
+              size="xs"
+              className="h-7 px-2.5 text-xs"
+              onClick={() => handleDateChange(preset.date)}
+            >
+              {preset.label}
+            </Button>
+          )
+        })}
       </div>
 
       {/* پنل فیلترها */}
-      <Card>
-        <div className="flex items-center justify-between border-b px-4 py-2.5">
+      <Card className="min-w-0 overflow-hidden">
+        <div
+          className={cn(
+            "flex items-center justify-between px-3 py-2.5 sm:px-4",
+            filtersOpen && "border-b"
+          )}
+        >
           <div className="flex items-center gap-2">
             <Filter className="size-4 text-primary" />
             <span className="text-sm font-bold">فیلترها</span>
@@ -1366,7 +1444,7 @@ export function CalendarClient({
             </Badge>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <Button
               type="button"
               variant="ghost"
@@ -1393,8 +1471,8 @@ export function CalendarClient({
         </div>
 
         {filtersOpen && (
-          <CardContent className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
-            <Field>
+          <CardContent className="grid min-w-0 grid-cols-1 gap-3 p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-5">
+            <Field className="min-w-0">
               <FieldLabel>تاریخ (شمسی)</FieldLabel>
               <DatePicker
                 calendarType="shamsi"
@@ -1406,7 +1484,7 @@ export function CalendarClient({
               />
             </Field>
 
-            <Field>
+            <Field className="min-w-0">
               <FieldLabel>خدمات</FieldLabel>
               <Select
                 value={filterServiceId}
@@ -1415,7 +1493,7 @@ export function CalendarClient({
                   setFilterSubServiceId("ALL")
                 }}
               >
-                <SelectTrigger className="bg-background">
+                <SelectTrigger className="w-full bg-background">
                   <SelectValue>
                     {filterServiceId === "ALL"
                       ? "انتخاب خدمات"
@@ -1433,14 +1511,14 @@ export function CalendarClient({
               </Select>
             </Field>
 
-            <Field>
+            <Field className="min-w-0">
               <FieldLabel>ریز خدمات‌ها</FieldLabel>
               <Select
                 value={filterSubServiceId}
                 disabled={filterServiceId === "ALL"}
                 onValueChange={(v) => setFilterSubServiceId(v || "ALL")}
               >
-                <SelectTrigger className="bg-background">
+                <SelectTrigger className="w-full bg-background">
                   <SelectValue>
                     {filterServiceId === "ALL"
                       ? "ابتدا خدمات را انتخاب کنید"
@@ -1462,13 +1540,13 @@ export function CalendarClient({
               </Select>
             </Field>
 
-            <Field>
+            <Field className="min-w-0">
               <FieldLabel>درمانگر</FieldLabel>
               <Select
                 value={filterTherapistId}
                 onValueChange={(v) => setFilterTherapistId(v || "ALL")}
               >
-                <SelectTrigger className="bg-background">
+                <SelectTrigger className="w-full bg-background">
                   <SelectValue>
                     {filterTherapistId === "ALL"
                       ? "انتخاب پرسنل‌ها"
@@ -1487,14 +1565,14 @@ export function CalendarClient({
               </Select>
             </Field>
 
-            <Field>
+            <Field className="min-w-0">
               <FieldLabel>وضعیت نوبت و جستجو</FieldLabel>
-              <div className="flex gap-2">
+              <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
                 <Select
                   value={filterStatus}
                   onValueChange={(v) => setFilterStatus(v || "ALL")}
                 >
-                  <SelectTrigger className="w-32 bg-background">
+                  <SelectTrigger className="w-full bg-background sm:w-28 sm:shrink-0">
                     <SelectValue>
                       {filterStatus === "ALL"
                         ? "وضعیت"
@@ -1514,13 +1592,13 @@ export function CalendarClient({
                   </SelectContent>
                 </Select>
 
-                <div className="relative flex-1">
+                <div className="relative min-w-0 flex-1">
                   <Search className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="جستجوی مراجع..."
-                    className="pr-8 text-xs"
+                    className="w-full pr-8 text-xs"
                   />
                 </div>
               </div>
@@ -1529,35 +1607,15 @@ export function CalendarClient({
         )}
       </Card>
 
-      {/* نمایش ویزارد در صفحه زیر فیلترها */}
-      {inlineWizardOpen && (
-        <Card className="border-primary/40 shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between border-b py-3">
-            <CardTitle className="text-sm font-bold">
-              ویزارد سه‌مرحله‌ای ثبت نوبت (در صفحه)
-            </CardTitle>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => setInlineWizardOpen(false)}
-            >
-              <X className="size-4" />
-            </Button>
-          </CardHeader>
-          <CardContent className="pt-4">{renderWizardBody()}</CardContent>
-        </Card>
-      )}
-
       <Tabs
         value={activeTab}
         onValueChange={(v) =>
           setActiveTab((v as "daily" | "monthly" | "table" | "logs") || "daily")
         }
         dir="rtl"
-        className="space-y-4"
+        className="min-w-0 space-y-4"
       >
-        <TabsList className="grid w-full max-w-2xl grid-cols-4 [&_[data-slot=tabs-indicator]]:hidden">
+        <TabsList className="grid h-auto w-full max-w-2xl grid-cols-2 gap-1 sm:grid-cols-4 [&_[data-slot=tabs-indicator]]:hidden">
           <TabsTrigger
             value="daily"
             className="data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
@@ -1584,8 +1642,8 @@ export function CalendarClient({
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="daily" className="space-y-2">
-          <Card>
+        <TabsContent value="daily" className="min-w-0 space-y-2">
+          <Card className="min-w-0 overflow-hidden">
             <CardContent className="divide-y p-0">
               {HOURS_LIST.map((hourLabel) => {
                 const hourPrefix = hourLabel.slice(0, 2)
@@ -1596,30 +1654,30 @@ export function CalendarClient({
                 return (
                   <div
                     key={hourLabel}
-                    className="grid min-h-20 grid-cols-12 items-start gap-2 p-3 transition-colors hover:bg-muted/20"
+                    className="grid min-h-20 min-w-0 grid-cols-[4rem_minmax(0,1fr)] items-start gap-2 p-2.5 transition-colors hover:bg-muted/20 sm:grid-cols-[4.5rem_minmax(0,1fr)] sm:p-3"
                   >
-                    <div className="col-span-2 sm:col-span-1">
+                    <div className="min-w-0">
                       <button
                         type="button"
                         onClick={() => openModalWizard(selectedDate, hourLabel)}
-                        className="w-full rounded-lg border bg-muted/50 px-2 py-1.5 text-center font-mono text-xs font-semibold hover:border-primary hover:text-primary"
+                        className="w-full rounded-lg border bg-muted/50 px-1.5 py-1.5 text-center font-mono text-xs font-semibold hover:border-primary hover:text-primary"
                         title={`ثبت نوبت در ساعت ${toFa(hourLabel)}`}
                       >
                         {toFa(hourLabel)}
                       </button>
                     </div>
 
-                    <div className="col-span-10 flex flex-wrap gap-2.5 sm:col-span-11">
+                    <div className="flex min-w-0 flex-wrap gap-2.5">
                       {hourItems.map((appt) => {
                         const stCfg = STATUS_CONFIG[appt.status]
                         return (
                           <div
                             key={appt.id}
-                            className="w-full max-w-sm rounded-xl border border-primary/30 bg-card p-3 shadow-xs"
+                            className="w-full min-w-0 max-w-sm rounded-xl border border-primary/30 bg-card p-3 shadow-xs"
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <div className="text-sm font-bold">
+                              <div className="min-w-0">
+                                <div className="truncate text-sm font-bold">
                                   {appt.clientName}
                                   {appt.fileNumber
                                     ? ` - ${toFa(appt.fileNumber)}`
@@ -1642,6 +1700,7 @@ export function CalendarClient({
                                       type="button"
                                       variant="ghost"
                                       size="icon-xs"
+                                      className="shrink-0"
                                     />
                                   }
                                 >
@@ -1717,7 +1776,7 @@ export function CalendarClient({
                               )}
                             </div>
 
-                            <div className="mt-2.5 flex items-center justify-between gap-2">
+                            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                               <Badge variant={stCfg.badgeVariant}>
                                 {stCfg.label}
                               </Badge>
@@ -1739,10 +1798,10 @@ export function CalendarClient({
           </Card>
         </TabsContent>
 
-        <TabsContent value="monthly" className="space-y-3">
-          <Card>
+        <TabsContent value="monthly" className="min-w-0 space-y-3">
+          <Card className="min-w-0 overflow-hidden">
             <CardContent className="p-3 sm:p-4">
-              <div className="mb-2 flex items-center justify-between">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-sm font-bold">
                   {JALALI_MONTH_NAMES[parsedSel.jm - 1]} {toFa(parsedSel.jy)}
                 </div>
@@ -1788,7 +1847,7 @@ export function CalendarClient({
                       type="button"
                       onClick={() => handleDateChange(cell.jalaliStr!)}
                       className={cn(
-                        "flex min-h-24 flex-col justify-between rounded-xl border bg-background p-2.5 text-right transition-colors hover:border-primary/50",
+                        "flex min-h-24 min-w-0 flex-col justify-between rounded-xl border bg-background p-2.5 text-right transition-colors hover:border-primary/50",
                         isSelectedDay && "border-primary ring-1 ring-primary",
                         (cell.isFriday || cell.holidayTitle) &&
                           "border-destructive/30 bg-destructive/5"
@@ -1818,7 +1877,7 @@ export function CalendarClient({
                         </div>
                       )}
 
-                      <div className="mt-2 space-y-1">
+                      <div className="mt-2 w-full space-y-1">
                         {cell.items.slice(0, 2).map((item) => (
                           <div
                             key={item.id}
@@ -1836,7 +1895,7 @@ export function CalendarClient({
           </Card>
         </TabsContent>
 
-        <TabsContent value="table" className="space-y-3">
+        <TabsContent value="table" className="min-w-0 space-y-3">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span>
               تعداد کل نوبت‌ها:{" "}
@@ -1846,7 +1905,7 @@ export function CalendarClient({
             </span>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border bg-card">
+          <div className="w-full max-w-full overflow-x-auto rounded-xl border bg-card">
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/40">
@@ -1979,8 +2038,8 @@ export function CalendarClient({
           </div>
         </TabsContent>
 
-        <TabsContent value="logs" className="space-y-3">
-          <div className="overflow-x-auto rounded-xl border bg-card">
+        <TabsContent value="logs" className="min-w-0 space-y-3">
+          <div className="w-full max-w-full overflow-x-auto rounded-xl border bg-card">
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/40">
@@ -2036,7 +2095,21 @@ export function CalendarClient({
         </TabsContent>
       </Tabs>
 
-      {/* ویزارد هم به‌صورت مودال برای ثبت سریع یا ویرایش/جابه‌جایی/جایگزینی مراجع */}
+      {/* دکمه شناور ثبت نوبت جدید پایین سمت چپ */}
+      {permissions.canCreate && (
+        <Button
+          type="button"
+          size="icon"
+          onClick={() => openModalWizard()}
+          title="ثبت نوبت جدید"
+          aria-label="ثبت نوبت جدید"
+          className="fixed bottom-5 left-5 z-40 size-14 rounded-full shadow-lg transition-transform hover:scale-105 active:scale-95"
+        >
+          <Plus className="size-6" />
+        </Button>
+      )}
+
+      {/* ویزارد سه‌مرحله‌ای ثبت/ویرایش نوبت (تمام‌صفحه در موبایل) */}
       <ResponsiveDialog
         open={dialogOpen}
         onOpenChange={(open) => !isSubmitting && setDialogOpen(open)}
@@ -2047,8 +2120,8 @@ export function CalendarClient({
           tabIndex={-1}
           aria-hidden="true"
         />
-        <ResponsiveDialogContent className="sm:max-w-2xl">
-          <ResponsiveDialogHeader>
+        <ResponsiveDialogContent className="h-dvh max-h-dvh rounded-none sm:h-auto sm:max-h-[90vh] sm:max-w-2xl sm:rounded-2xl">
+          <ResponsiveDialogHeader className="px-3 pt-3 pb-2 sm:px-5 sm:pt-4">
             <ResponsiveDialogTitle>
               {dialogMode === "create" && "رزرو نوبت (ویزارد سه‌مرحله‌ای)"}
               {dialogMode === "edit" && "ویرایش نوبت"}
@@ -2060,11 +2133,11 @@ export function CalendarClient({
             </ResponsiveDialogDescription>
           </ResponsiveDialogHeader>
 
-          <ResponsiveDialogPanel className="no-scrollbar max-h-[72vh] overflow-y-auto pt-2">
-            <div className="px-5">{renderWizardBody()}</div>
+          <ResponsiveDialogPanel className="no-scrollbar max-h-[calc(100dvh-7.5rem)] overflow-y-auto px-3 py-1 sm:max-h-[75vh] sm:px-5 sm:py-2">
+            {renderWizardBody()}
           </ResponsiveDialogPanel>
 
-          <ResponsiveDialogFooter className="gap-2">
+          <ResponsiveDialogFooter className="px-3 py-2 sm:px-5 sm:py-3">
             <ResponsiveDialogDesktopOnly>
               <Button
                 type="button"

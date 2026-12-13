@@ -18,6 +18,36 @@ export const metadata = {
   title: "تقویم نوبت‌دهی | پنل کلینیک",
 };
 
+function getTehranTodayJalali(): {
+  jy: number;
+  jm: number;
+  jd: number;
+  utcMidnight: Date;
+  jalaliStr: string;
+} {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tehran",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const gy = Number(parts.find((p) => p.type === "year")?.value || "2026");
+  const gm = Number(parts.find((p) => p.type === "month")?.value || "01");
+  const gd = Number(parts.find((p) => p.type === "day")?.value || "01");
+
+  const j = toJalali(new Date(gy, gm - 1, gd, 12, 0, 0));
+  return {
+    jy: j.jy,
+    jm: j.jm,
+    jd: j.jd,
+    utcMidnight: new Date(Date.UTC(gy, gm - 1, gd, 0, 0, 0, 0)),
+    jalaliStr: `${j.jy}/${String(j.jm).padStart(2, "0")}/${String(
+      j.jd
+    ).padStart(2, "0")}`,
+  };
+}
+
 function parseJalaliDateParam(raw?: string): {
   jy: number;
   jm: number;
@@ -25,7 +55,6 @@ function parseJalaliDateParam(raw?: string): {
   utcMidnight: Date;
   jalaliStr: string;
 } {
-  const nowJ = toJalali(new Date());
   const norm = normalizePersianDigits(String(raw || "")).trim();
   const match = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(norm);
 
@@ -52,18 +81,7 @@ function parseJalaliDateParam(raw?: string): {
     }
   }
 
-  const gNow = toGregorian(nowJ.jy, nowJ.jm, nowJ.jd);
-  return {
-    jy: nowJ.jy,
-    jm: nowJ.jm,
-    jd: nowJ.jd,
-    utcMidnight: new Date(
-      Date.UTC(gNow.getFullYear(), gNow.getMonth(), gNow.getDate(), 0, 0, 0, 0)
-    ),
-    jalaliStr: `${nowJ.jy}/${String(nowJ.jm).padStart(2, "0")}/${String(
-      nowJ.jd
-    ).padStart(2, "0")}`,
-  };
+  return getTehranTodayJalali();
 }
 
 function getJalaliMonthDaysCount(jy: number, jm: number): number {
@@ -78,7 +96,10 @@ function utcDateToJalaliStr(dt: Date): string {
   const localRef = new Date(
     dt.getUTCFullYear(),
     dt.getUTCMonth(),
-    dt.getUTCDate()
+    dt.getUTCDate(),
+    12,
+    0,
+    0
   );
   const j = toJalali(localRef);
   return `${j.jy}/${String(j.jm).padStart(2, "0")}/${String(j.jd).padStart(
@@ -107,6 +128,7 @@ export default async function CalendarPage({
   }
 
   const params = await searchParams;
+  const tehranToday = getTehranTodayJalali();
   const selected = parseJalaliDateParam(params.date);
 
   const monthDays = getJalaliMonthDaysCount(selected.jy, selected.jm);
@@ -328,6 +350,7 @@ export default async function CalendarPage({
   return (
     <CalendarClient
       clinicName={ctx.clinic.name}
+      todayJalaliDate={tehranToday.jalaliStr}
       initialJalaliDate={selected.jalaliStr}
       initialView={
         params.view === "monthly" ||
