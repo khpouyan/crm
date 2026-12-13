@@ -6,16 +6,14 @@ import { usePathname, useSearchParams } from "next/navigation"
 import {
   ArrowRight,
   Building2,
-  CalendarClock,
   CalendarDays,
   ChartColumn,
   ChevronRight,
   ChevronsUpDown,
-  Clock,
   CreditCard,
-  DoorOpen,
   FileText,
   FolderArchive,
+  Gift,
   Landmark,
   LifeBuoy,
   Mail,
@@ -325,6 +323,12 @@ const COLLAPSIBLE_GROUPS: NavGroupItem[] = [
 ]
 
 const SECONDARY_ITEMS: NavSingleItem[] = [
+  {
+    name: "تخفیف‌ها و جایزه‌ها",
+    icon: Gift,
+    href: "/clinic-dashboard/discounts",
+    requiredAnyPermissions: ["other.discounts"],
+  },
   {
     name: "پرسنل",
     icon: Users,

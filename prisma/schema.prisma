@@ -67,6 +67,11 @@ enum SmsTemplateApprovalStatus {
   Approved
 }
 
+enum RewardValueType {
+  PERCENT
+  FIXED_AMOUNT
+}
+
 // ==========================================
 // 1. هویت، احراز هویت و دسترسی‌های سراسری
 // ==========================================
@@ -246,10 +251,13 @@ model Clinic {
   smsLogs          SmsLog[]
   smsPackageOrders ClinicSmsPackageOrder[]
 
-  subscriptions   ClinicSubscription[]
-  supportTickets  SupportTicket[]
-  b2bOrders       B2BOrder[]
-  commissionRules CommissionRule[]
+  subscriptions       ClinicSubscription[]
+  supportTickets      SupportTicket[]
+  b2bOrders           B2BOrder[]
+  commissionRules     CommissionRule[]
+  discountCodes       DiscountCode[]
+  discountRedemptions DiscountRedemption[]
+  cashbackRules       CashbackRule[]
 }
 
 model ClinicWorkingDay {
@@ -399,6 +407,7 @@ model ClinicUser {
   exportLogs          DataExportLog[]
   createdTickets      SupportTicket[]
   commissionRules     CommissionRule[]
+  discountCodes       DiscountCode[]             @relation("DiscountCodeStaffs")
 
   @@unique([userId, clinicId])
   @@index([clinicId, deletedAt])
@@ -434,14 +443,16 @@ model Client {
   referredClients Client[]    @relation("ClientToClientReferral")
   referrerStaff   ClinicUser? @relation("StaffClientReferrer", fields: [referrerStaffId], references: [id], onDelete: SetNull)
 
-  appointments       Appointment[]
-  providedServices   ProvidedService[]
-  referredServices   ProvidedService[]       @relation("ServiceClientReferrer")
-  invoices           Invoice[]
-  ledgerEntries      AccountingLedgerEntry[]
-  smsLogs            SmsLog[]
-  attachments        ClientAttachment[]
-  walletTransactions WalletTransaction[]
+  appointments        Appointment[]
+  providedServices    ProvidedService[]
+  referredServices    ProvidedService[]       @relation("ServiceClientReferrer")
+  invoices            Invoice[]
+  ledgerEntries       AccountingLedgerEntry[]
+  smsLogs             SmsLog[]
+  attachments         ClientAttachment[]
+  walletTransactions  WalletTransaction[]
+  discountCodes       DiscountCode[]          @relation("DiscountCodeClients")
+  discountRedemptions DiscountRedemption[]
 
   @@unique([userId, clinicId])
   @@index([clinicId, fileNumber])
@@ -462,19 +473,26 @@ model ClientAttachment {
 }
 
 model WalletTransaction {
-  id            String   @id @default(uuid())
-  clientId      String
-  type          String
-  amount        Int
-  paymentMethod String?
-  terminalId    String?
-  description   String?  @db.Text
-  createdById   String?
-  createdAt     DateTime @default(now())
+  id             String   @id @default(uuid())
+  clientId       String
+  type           String // CREDIT | DEBIT | CASHBACK | CASHBACK_REVERSAL
+  source         String   @default("MANUAL") // MANUAL | DEPOSIT | INVOICE_PAYMENT | CASHBACK | CASHBACK_REVERSAL
+  amount         Int
+  paymentMethod  String?
+  terminalId     String?
+  invoiceId      String?
+  cashbackRuleId String?
+  description    String?  @db.Text
+  createdById    String?
+  createdAt      DateTime @default(now())
 
-  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client       Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  invoice      Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  cashbackRule CashbackRule? @relation(fields: [cashbackRuleId], references: [id], onDelete: SetNull)
 
   @@index([clientId, createdAt])
+  @@index([clientId, source])
+  @@index([invoiceId])
 }
 
 // ==========================================
@@ -623,6 +641,8 @@ model Service {
   ledgerEntries          AccountingLedgerEntry[]
   appointments           Appointment[]
   commissionRules        CommissionRule[]
+  discountCodes          DiscountCode[]                  @relation("DiscountCodeServices")
+  cashbackRules          CashbackRule[]                  @relation("CashbackRuleServices")
 }
 
 model SubService {
@@ -648,6 +668,8 @@ model SubService {
   careSmsTemplates CareSmsTemplate[]
   appointments     Appointment[]
   commissionRules  CommissionRule[]
+  discountCodes    DiscountCode[]          @relation("DiscountCodeSubServices")
+  cashbackRules    CashbackRule[]          @relation("CashbackRuleSubServices")
 }
 
 // ==========================================
@@ -801,6 +823,7 @@ model Invoice {
   subTotalAmount    Int     @default(0)
   discountAmount    Int     @default(0)
   discountReason    String? @db.Text
+  discountCodeId    String?
   extraChargeAmount Int     @default(0)
   extraChargeReason String? @db.Text
   taxAmount         Int     @default(0)
@@ -810,18 +833,25 @@ model Invoice {
   depositAmount       Int     @default(0)
   depositServiceTitle String?
 
+  cashbackAmount   Int     @default(0)
+  cashbackCredited Boolean @default(false)
+
   status     String
   paidAmount Int      @default(0)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
-  clinic           Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  client           Client               @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  providedServices ProvidedService[]
-  payments         Payment[]
-  installments     InvoiceInstallment[]
+  clinic              Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  client              Client               @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  discountCode        DiscountCode?        @relation(fields: [discountCodeId], references: [id], onDelete: SetNull)
+  providedServices    ProvidedService[]
+  payments            Payment[]
+  installments        InvoiceInstallment[]
+  discountRedemptions DiscountRedemption[]
+  walletTransactions  WalletTransaction[]
 
   @@index([clinicId, createdAt])
+  @@index([discountCodeId])
 }
 
 model InvoiceInstallment {
@@ -1040,6 +1070,103 @@ model CommissionRule {
   @@index([clinicId, serviceId])
   @@index([clinicId, subServiceId])
   @@index([clinicId, isActive])
+}
+
+// ==========================================
+// 11.2. تخفیف‌ها و جایزه‌ها (کد تخفیف و کش‌بک)
+// ==========================================
+model DiscountCode {
+  id          String  @id @default(uuid())
+  clinicId    String
+  code        String
+  title       String
+  description String? @db.Text
+
+  type              RewardValueType @default(PERCENT)
+  value             Float // درصد (۰-۱۰۰) یا مبلغ ثابت (تومان)
+  minDiscountAmount Int? // حداقل مبلغ تخفیف (تومان)
+  maxDiscountAmount Int? // سقف عددی / حداکثر مبلغ تخفیف (تومان)
+
+  validFrom       DateTime // شروع اعتبار تخفیف (الزامی)
+  validTo         DateTime // پایان اعتبار تخفیف (الزامی)
+  serviceDateFrom DateTime? // شروع بازه تاریخ سرویس (اختیاری)
+  serviceDateTo   DateTime? // پایان بازه تاریخ سرویس (اختیاری)
+
+  minInvoiceAmount  Int  @default(0) // حداقل هزینه فاکتور
+  maxUsageCount     Int? // محدودیت کل دفعات استفاده (null = نامحدود)
+  maxUsagePerClient Int? // محدودیت استفاده به ازای هر مراجع
+  usedCount         Int  @default(0)
+
+  minServicePrice Int? // حداقل قیمت سرویس
+  maxServicePrice Int? // حداکثر قیمت سرویس
+  minServiceCount Int? // حداقل تعداد سرویس
+  maxServiceCount Int? // حداکثر تعداد سرویس
+
+  allowWithCashback Boolean @default(false) // اجازه استفاده همزمان با کش‌بک
+  sendSmsOnCreate   Boolean @default(false) // ارسال پیامک به کاربران منتخب (فعلاً Placeholder)
+  isActive          Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  clinic      Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  services    Service[]            @relation("DiscountCodeServices")
+  subServices SubService[]         @relation("DiscountCodeSubServices")
+  clients     Client[]             @relation("DiscountCodeClients")
+  staffs      ClinicUser[]         @relation("DiscountCodeStaffs")
+  redemptions DiscountRedemption[]
+  invoices    Invoice[]
+
+  @@unique([clinicId, code])
+  @@index([clinicId, isActive])
+  @@index([clinicId, validFrom, validTo])
+}
+
+model DiscountRedemption {
+  id             String   @id @default(uuid())
+  clinicId       String
+  discountCodeId String
+  invoiceId      String
+  clientId       String
+  discountAmount Int
+  createdAt      DateTime @default(now())
+
+  clinic       Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  discountCode DiscountCode @relation(fields: [discountCodeId], references: [id], onDelete: Cascade)
+  invoice      Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  client       Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId, discountCodeId])
+  @@index([discountCodeId, clientId])
+  @@index([invoiceId])
+}
+
+model CashbackRule {
+  id          String  @id @default(uuid())
+  clinicId    String
+  title       String
+  description String? @db.Text
+
+  type              RewardValueType @default(PERCENT)
+  value             Float // درصد (۰-۱۰۰) یا مبلغ ثابت (تومان)
+  maxCashbackAmount Int? // سقف مبلغ کش‌بک (تومان)
+
+  validFrom DateTime // تاریخ شروع فعال بودن
+  validTo   DateTime // تاریخ پایان فعال بودن
+
+  allowWithDiscountCode Boolean @default(false) // اجازه استفاده همزمان با کد تخفیف
+  isActive              Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  clinic             Clinic              @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  services           Service[]           @relation("CashbackRuleServices")
+  subServices        SubService[]        @relation("CashbackRuleSubServices")
+  walletTransactions WalletTransaction[]
+
+  @@index([clinicId, isActive])
+  @@index([clinicId, validFrom, validTo])
 }
 
 // ==========================================
