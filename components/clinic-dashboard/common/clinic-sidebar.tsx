@@ -2,20 +2,28 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 import {
+  ArrowRight,
+  Building2,
+  CalendarClock,
   CalendarDays,
   ChartColumn,
   ChevronRight,
   ChevronsUpDown,
+  Clock,
   CreditCard,
+  DoorOpen,
+  FileText,
   FolderArchive,
+  Landmark,
   LifeBuoy,
   Mail,
   Package,
   Percent,
   Settings2,
-  Toolbox,
+  SlidersHorizontal,
+  Stethoscope,
   User,
   Users,
   Wallet,
@@ -105,49 +113,54 @@ interface NavGroupItem {
 }
 
 const ACTIVE_ITEM_CLASS =
-  "relative bg-primary/15 text-primary font-semibold hover:bg-primary/20 before:content-[''] before:absolute before:inset-y-1.5 before:start-0 before:w-1 before:rounded-full before:bg-primary dark:bg-primary/25 dark:text-foreground dark:hover:bg-primary/30"
+  "relative bg-primary/25 text-primary font-semibold hover:bg-primary/30 before:content-[''] before:absolute before:inset-y-1.5 before:start-0 before:w-1 before:rounded-full before:bg-primary dark:bg-primary/25 dark:text-foreground dark:hover:bg-primary/30"
 
 const INACTIVE_ITEM_CLASS =
   "relative bg-transparent text-sidebar-foreground/85 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground dark:text-sidebar-foreground/85 dark:hover:text-sidebar-foreground"
+
+function getCurrentFullPathWithQuery(
+  pathname: string,
+  searchParams: URLSearchParams | null
+): string {
+  const query = searchParams?.toString()
+  return query ? `${pathname}?${query}` : pathname
+}
+
+function isNavHrefActive(
+  targetHref: string,
+  pathname: string,
+  fullPath: string
+): boolean {
+  if (!targetHref || targetHref === "#") return false
+
+  if (targetHref.includes("?")) {
+    return fullPath === targetHref
+  }
+
+  if (pathname === "/clinic-dashboard/settings/panel" && fullPath.includes("?tab=files")) {
+    return false
+  }
+
+  if (targetHref === "/clinic-dashboard") {
+    return pathname === targetHref
+  }
+
+  return pathname === targetHref || pathname.startsWith(`${targetHref}/`)
+}
 
 function collectGroupHrefs(group: NavGroupItem): string[] {
   const hrefs: string[] = []
   for (const sub of group.items) {
     if (sub.href) {
-      hrefs.push(sub.href.split("?")[0])
+      hrefs.push(sub.href)
     }
     if (sub.items) {
       for (const leaf of sub.items) {
-        hrefs.push(leaf.href.split("?")[0])
+        hrefs.push(leaf.href)
       }
     }
   }
   return hrefs
-}
-
-function isLinkActiveInGroup(
-  targetHref: string,
-  pathname: string,
-  allGroupHrefs: string[]
-): boolean {
-  const cleanTarget = targetHref.split("?")[0]
-  if (!cleanTarget || cleanTarget === "#") return false
-
-  if (pathname === cleanTarget) return true
-
-  // اگر مسیر دیگری در همین گروه دقیق‌تر با pathname شروع می‌شود، این مسیر (مثلاً ریشه گروه) نباید فعال شود
-  const hasMoreSpecificSibling = allGroupHrefs.some(
-    (other) =>
-      other !== cleanTarget &&
-      other.startsWith(`${cleanTarget}/`) &&
-      (pathname === other || pathname.startsWith(`${other}/`))
-  )
-
-  if (hasMoreSpecificSibling) {
-    return false
-  }
-
-  return pathname.startsWith(`${cleanTarget}/`)
 }
 
 const SINGLE_TOP_ITEMS: NavSingleItem[] = [
@@ -309,57 +322,6 @@ const COLLAPSIBLE_GROUPS: NavGroupItem[] = [
       },
     ],
   },
-  {
-    title: "تنظیمات",
-    icon: Settings2,
-    requiredAnyPermissions: [
-      "management.settings",
-      "finance.accounting",
-      "appointments.settings",
-      "appointments.self_schedule",
-    ],
-    items: [
-      {
-        title: "تنظیمات پنل",
-        href: "/clinic-dashboard/settings/panel",
-        requiredAnyPermissions: ["management.settings"],
-      },
-      {
-        title: "مشخصات و اطلاعات مرکز",
-        href: "/clinic-dashboard/settings/clinic-profile",
-        requiredAnyPermissions: ["management.settings"],
-      },
-      {
-        title: "تنظیمات مالی و اعتباری",
-        href: "/clinic-dashboard/settings/financial",
-        requiredAnyPermissions: ["management.settings", "finance.accounting"],
-      },
-      {
-        title: "تنظیمات نوبت دهی",
-        items: [
-          {
-            title: "ساعت کاری",
-            href: "/clinic-dashboard/settings/appointments/working-hours",
-            requiredAnyPermissions: ["appointments.settings"],
-          },
-          {
-            title: "مکان‌ها",
-            href: "/clinic-dashboard/settings/appointments/spaces",
-            requiredAnyPermissions: ["appointments.settings", "management.settings"],
-          },
-          {
-            title: "زمان‌بندی پرسنل",
-            href: "/clinic-dashboard/settings/appointments/staff-schedule",
-            requiredAnyPermissions: [
-              "appointments.settings",
-              "management.settings",
-              "appointments.self_schedule",
-            ],
-          },
-        ],
-      },
-    ],
-  },
 ]
 
 const SECONDARY_ITEMS: NavSingleItem[] = [
@@ -370,16 +332,98 @@ const SECONDARY_ITEMS: NavSingleItem[] = [
     requiredAnyPermissions: ["management.settings"],
   },
   {
-    name: "ابزارها",
-    icon: Toolbox,
-    href: "/clinic-dashboard/tools",
-    requiredAnyPermissions: ["tools.inventory_view"],
-  },
-  {
     name: "پشتیبانی و تیکت",
     icon: LifeBuoy,
     href: "/clinic-dashboard/tickets",
     requiredAnyPermissions: ["other.messages"],
+  },
+]
+
+const SETTINGS_TOP_ITEMS: NavSingleItem[] = [
+  {
+    name: "تنظیمات ظاهری",
+    icon: SlidersHorizontal,
+    href: "/clinic-dashboard/settings/panel",
+    requiredAnyPermissions: ["management.settings"],
+  },
+  {
+    name: "تنظیمات پرونده‌ها",
+    icon: FileText,
+    href: "/clinic-dashboard/settings/panel?tab=files",
+    requiredAnyPermissions: ["management.settings"],
+  },
+  {
+    name: "تعریف سرویس و خدمات",
+    icon: Stethoscope,
+    href: "/clinic-dashboard/services",
+    requiredAnyPermissions: [
+      "services.view",
+      "services.create",
+      "services.edit",
+    ],
+  },
+  {
+    name: "پرسنل",
+    icon: Users,
+    href: "/clinic-dashboard/staffs",
+    requiredAnyPermissions: ["management.settings"],
+  },
+]
+
+const SETTINGS_APPOINTMENT_GROUPS: NavGroupItem[] = [
+  {
+    title: "تنظیمات نوبت دهی",
+    icon: CalendarDays,
+    defaultOpen: true,
+    requiredAnyPermissions: [
+      "appointments.settings",
+      "management.settings",
+      "appointments.self_schedule",
+    ],
+    items: [
+      {
+        title: "ساعات کاری کلینیک",
+        href: "/clinic-dashboard/settings/appointments/working-hours",
+        requiredAnyPermissions: ["appointments.settings"],
+      },
+      {
+        title: "مدیریت فضاها",
+        href: "/clinic-dashboard/settings/appointments/spaces",
+        requiredAnyPermissions: ["appointments.settings", "management.settings"],
+      },
+      {
+        title: "زمان‌بندی پرسنل",
+        href: "/clinic-dashboard/settings/appointments/staff-schedule",
+        requiredAnyPermissions: [
+          "appointments.settings",
+          "management.settings",
+          "appointments.self_schedule",
+        ],
+      },
+    ],
+  },
+]
+
+const SETTINGS_EXTRA_ITEMS: NavSingleItem[] = [
+  {
+    name: "مشخصات و اطلاعات مرکز",
+    icon: Building2,
+    href: "/clinic-dashboard/settings/clinic-profile",
+    requiredAnyPermissions: ["management.settings"],
+  },
+  {
+    name: "تنظیمات مالی و اعتباری",
+    icon: Landmark,
+    href: "/clinic-dashboard/settings/financial",
+    requiredAnyPermissions: ["management.settings", "finance.accounting"],
+  },
+]
+
+const BACK_TO_DASHBOARD_ITEMS: NavSingleItem[] = [
+  {
+    name: "بازگشت به داشبورد",
+    icon: ArrowRight,
+    href: "/clinic-dashboard",
   },
 ]
 
@@ -406,23 +450,35 @@ function hasAccessToItem(
   return requiredAnyPermissions.some((perm) => user.permissions.includes(perm))
 }
 
-function ClinicBrandHeader({ clinic }: { clinic: SidebarClinicProp }) {
+function ClinicBrandHeader({
+  clinic,
+  isSettingsMode,
+}: {
+  clinic: SidebarClinicProp
+  isSettingsMode?: boolean
+}) {
   return (
     <SidebarMenu>
       <SidebarMenuItem className="p-1">
         <div className="flex items-center gap-2.5 rounded-xl border border-sidebar-border bg-sidebar-accent/40 p-2 transition-colors">
           <div className="flex aspect-square size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
-            <User className="size-4" />
+            {isSettingsMode ? (
+              <Settings2 className="size-4" />
+            ) : (
+              <User className="size-4" />
+            )}
           </div>
           <div className="grid min-w-0 flex-1 text-start leading-tight">
             <span className="truncate text-sm font-bold text-sidebar-foreground">
-              {clinic.name}
+              {isSettingsMode ? "تنظیمات کلینیک" : clinic.name}
             </span>
             <div className="mt-0.5 flex items-center gap-1.5">
               <span className="truncate text-[11px] text-muted-foreground">
-                {clinic.planName || "پنل کلینیک"}
+                {isSettingsMode ? clinic.name : clinic.planName || "پنل کلینیک"}
               </span>
-              {typeof clinic.daysRemaining === "number" && clinic.daysRemaining > 0 ? (
+              {!isSettingsMode &&
+              typeof clinic.daysRemaining === "number" &&
+              clinic.daysRemaining > 0 ? (
                 <Badge
                   variant="secondary"
                   className="h-4 px-1.5 text-[10px] font-normal tabular-nums"
@@ -450,6 +506,8 @@ function NavSingleList({
   enabledModules?: string[]
 }) {
   const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const fullPath = getCurrentFullPathWithQuery(pathname, searchParams)
   const { isMobile, setOpenMobile } = useSidebar()
 
   const visibleItems = items.filter((item) =>
@@ -472,10 +530,7 @@ function NavSingleList({
       ) : null}
       <SidebarMenu className="gap-1">
         {visibleItems.map((item) => {
-          const isActive =
-            item.href === "/clinic-dashboard"
-              ? pathname === item.href
-              : pathname === item.href || pathname.startsWith(`${item.href}/`)
+          const isActive = isNavHrefActive(item.href, pathname, fullPath)
 
           return (
             <SidebarMenuItem className="px-2" key={item.name}>
@@ -509,11 +564,13 @@ function NavSingleList({
 function NavCollapsibleGroupRow({
   group,
   pathname,
+  fullPath,
   isMobile,
   setOpenMobile,
 }: {
   group: NavGroupItem & { items: NavSubItem[] }
   pathname: string
+  fullPath: string
   isMobile: boolean
   setOpenMobile: (open: boolean) => void
 }) {
@@ -521,10 +578,8 @@ function NavCollapsibleGroupRow({
 
   const hasActiveChild = React.useMemo(
     () =>
-      allGroupHrefs.some(
-        (href) => pathname === href || pathname.startsWith(`${href}/`)
-      ),
-    [allGroupHrefs, pathname]
+      allGroupHrefs.some((href) => isNavHrefActive(href, pathname, fullPath)),
+    [allGroupHrefs, pathname, fullPath]
   )
 
   const [isOpen, setIsOpen] = React.useState<boolean>(
@@ -575,10 +630,10 @@ function NavCollapsibleGroupRow({
                     </div>
                     <div className="space-y-1 pe-2">
                       {sub.items.map((leaf) => {
-                        const isLeafActive = isLinkActiveInGroup(
+                        const isLeafActive = isNavHrefActive(
                           leaf.href,
                           pathname,
-                          allGroupHrefs
+                          fullPath
                         )
                         return (
                           <SidebarMenuSubButton
@@ -606,10 +661,10 @@ function NavCollapsibleGroupRow({
                 )
               }
 
-              const isSubActive = isLinkActiveInGroup(
+              const isSubActive = isNavHrefActive(
                 sub.href || "#",
                 pathname,
-                allGroupHrefs
+                fullPath
               )
 
               return (
@@ -643,14 +698,18 @@ function NavCollapsibleGroupRow({
 
 function NavCollapsibleGroups({
   groups,
+  label = "مدیریت و عملیات",
   user,
   enabledModules,
 }: {
   groups: NavGroupItem[]
+  label?: string
   user: SidebarUserProp
   enabledModules?: string[]
 }) {
   const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const fullPath = getCurrentFullPathWithQuery(pathname, searchParams)
   const { isMobile, setOpenMobile } = useSidebar()
 
   const visibleGroups = groups
@@ -696,15 +755,18 @@ function NavCollapsibleGroups({
 
   return (
     <SidebarGroup className="py-1">
-      <SidebarGroupLabel className="px-3 text-[11px] font-semibold text-muted-foreground">
-        مدیریت و عملیات
-      </SidebarGroupLabel>
+      {label ? (
+        <SidebarGroupLabel className="px-3 text-[11px] font-semibold text-muted-foreground">
+          {label}
+        </SidebarGroupLabel>
+      ) : null}
       <SidebarMenu className="gap-1">
         {visibleGroups.map((group) => (
           <NavCollapsibleGroupRow
             key={group.title}
             group={group}
             pathname={pathname}
+            fullPath={fullPath}
             isMobile={isMobile}
             setOpenMobile={setOpenMobile}
           />
@@ -715,7 +777,11 @@ function NavCollapsibleGroups({
 }
 
 function NavFooterUser({ user }: { user: SidebarUserProp }) {
-  const { isMobile } = useSidebar()
+  const { isMobile, setOpenMobile } = useSidebar()
+
+  const closeMobileIfNeeded = () => {
+    if (isMobile) setOpenMobile(false)
+  }
 
   return (
     <SidebarMenu>
@@ -750,11 +816,30 @@ function NavFooterUser({ user }: { user: SidebarUserProp }) {
             sideOffset={4}
           >
             <DropdownMenuGroup>
-              <DropdownMenuItem render={<Link href="/clinic-dashboard/settings/panel" />}>
+              <DropdownMenuItem
+                render={
+                  <Link href="/clinic-dashboard/settings/panel" onClick={closeMobileIfNeeded} />
+                }
+              >
+                <Settings2 className="size-4" />
+                تنظیمات
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                render={
+                  <Link href="/clinic-dashboard/settings/panel" onClick={closeMobileIfNeeded} />
+                }
+              >
                 <CreditCard className="size-4" />
                 وضعیت اشتراک
               </DropdownMenuItem>
-              <DropdownMenuItem render={<Link href="/clinic-dashboard/settings/clinic-profile" />}>
+              <DropdownMenuItem
+                render={
+                  <Link
+                    href="/clinic-dashboard/settings/clinic-profile"
+                    onClick={closeMobileIfNeeded}
+                  />
+                }
+              >
                 <Settings2 className="size-4" />
                 اطلاعات مرکز
               </DropdownMenuItem>
@@ -776,29 +861,66 @@ export function ClinicSidebar({
   clinic: SidebarClinicProp
   user: SidebarUserProp
 }) {
+  const pathname = usePathname()
+  const isSettingsMode =
+    pathname.startsWith("/clinic-dashboard/settings") ||
+    pathname === "/clinic-dashboard/services" ||
+    pathname.startsWith("/clinic-dashboard/services/") ||
+    pathname === "/clinic-dashboard/staffs" ||
+    pathname.startsWith("/clinic-dashboard/staffs/")
+
   return (
     <Sidebar side="right" dir="rtl" collapsible="icon" {...props}>
       <SidebarHeader className="border-b border-sidebar-border pb-2">
-        <ClinicBrandHeader clinic={clinic} />
+        <ClinicBrandHeader clinic={clinic} isSettingsMode={isSettingsMode} />
       </SidebarHeader>
       <SidebarContent className="no-scrollbar space-y-1 py-2">
-        <NavSingleList
-          items={SINGLE_TOP_ITEMS}
-          label="دسترسی سریع"
-          user={user}
-          enabledModules={clinic.enabledModules}
-        />
-        <NavCollapsibleGroups
-          groups={COLLAPSIBLE_GROUPS}
-          user={user}
-          enabledModules={clinic.enabledModules}
-        />
-        <NavSingleList
-          items={SECONDARY_ITEMS}
-          label="تیم و پشتیبانی"
-          user={user}
-          enabledModules={clinic.enabledModules}
-        />
+        {isSettingsMode ? (
+          <>
+            <NavSingleList
+              items={SETTINGS_TOP_ITEMS}
+              label="تنظیمات کلینیک"
+              user={user}
+              enabledModules={clinic.enabledModules}
+            />
+            <NavCollapsibleGroups
+              groups={SETTINGS_APPOINTMENT_GROUPS}
+              label=""
+              user={user}
+              enabledModules={clinic.enabledModules}
+            />
+            <NavSingleList
+              items={SETTINGS_EXTRA_ITEMS}
+              user={user}
+              enabledModules={clinic.enabledModules}
+            />
+            <NavSingleList
+              items={BACK_TO_DASHBOARD_ITEMS}
+              user={user}
+              enabledModules={clinic.enabledModules}
+            />
+          </>
+        ) : (
+          <>
+            <NavSingleList
+              items={SINGLE_TOP_ITEMS}
+              label="دسترسی سریع"
+              user={user}
+              enabledModules={clinic.enabledModules}
+            />
+            <NavCollapsibleGroups
+              groups={COLLAPSIBLE_GROUPS}
+              user={user}
+              enabledModules={clinic.enabledModules}
+            />
+            <NavSingleList
+              items={SECONDARY_ITEMS}
+              label="تیم و پشتیبانی"
+              user={user}
+              enabledModules={clinic.enabledModules}
+            />
+          </>
+        )}
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border pt-2">
         <NavFooterUser user={user} />

@@ -64,7 +64,7 @@ export default async function ClinicLayout({
     <SidebarProvider>
       <UserAppearanceSync userId={ctx.clinicUserId} />
       <DashboardScrollStyle />
-      {/* سایدبار سراسری کلینیک */}
+      {/* سایدبار سراسری یا تنظیمات کلینیک */}
       <ClinicSidebar clinic={sidebarClinic} user={sidebarUser} />
       {/* ناحیه محتوای متغیر صفحات */}
       <SidebarInset className="flex h-dvh min-w-0 flex-col overflow-hidden">
