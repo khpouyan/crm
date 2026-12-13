@@ -32,11 +32,10 @@ import {
   X,
 } from "lucide-react"
 import { toast } from "sonner"
-
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Card, CardContent } from "@/components/ui/card"
 import {
@@ -421,8 +420,15 @@ export function CalendarClient({
   const [activeTab, setActiveTab] = React.useState<
     "daily" | "monthly" | "table" | "logs"
   >(initialView)
-  const [filtersOpen, setFiltersOpen] = React.useState(true)
 
+  // در موبایل هنگام لود صفحه بسته است و در دسکتاپ باز است
+const [filtersOpen, setFiltersOpen] = React.useState(false)
+
+React.useEffect(() => {
+  if (window.innerWidth >= 768) {
+    setFiltersOpen(true)
+  }
+}, [])
   const [dialogOpen, setDialogOpen] = React.useState(false)
   const [wizardStep, setWizardStep] = React.useState<1 | 2 | 3>(1)
 
@@ -496,6 +502,11 @@ export function CalendarClient({
       { label: "ماه بعد", date: addOneJalaliMonth(baseToday) },
     ]
   }, [todayJalaliDate])
+
+  const parsedSel = parseJalaliParts(selectedDate)
+  const selectedDayAndMonthLabel = `${toFa(parsedSel.jd)} ${
+    JALALI_MONTH_NAMES[parsedSel.jm - 1] || ""
+  }`.trim()
 
   const activeFilterService = React.useMemo(
     () => services.find((s) => s.id === filterServiceId) || null,
@@ -840,7 +851,6 @@ export function CalendarClient({
     router.refresh()
   }
 
-  const parsedSel = parseJalaliParts(selectedDate)
   const monthDaysCount = getMonthDaysCount(parsedSel.jy, parsedSel.jm)
   const firstGregorian = toGregorian(parsedSel.jy, parsedSel.jm, 1)
   const firstWeekday = (firstGregorian.getDay() + 1) % 7
@@ -1432,28 +1442,30 @@ export function CalendarClient({
       <Card className="min-w-0 overflow-hidden">
         <div
           className={cn(
-            "flex items-center justify-between px-3 py-2.5 sm:px-4",
+            "flex items-center justify-between gap-2 px-3 py-2.5 sm:px-4",
             filtersOpen && "border-b"
           )}
         >
-          <div className="flex items-center gap-2">
-            <Filter className="size-4 text-primary" />
-            <span className="text-sm font-bold">فیلترها</span>
-            <Badge variant="secondary" className="text-[11px]">
-              فعال
-            </Badge>
+          <div className="flex min-w-0 items-center gap-2">
+            <Filter className="size-4 shrink-0 text-primary" />
+            <span className="shrink-0 text-sm font-bold">فیلترها</span>
+            <span className="truncate rounded-md bg-muted px-2 py-0.5 text-xs font-semibold text-foreground">
+              {selectedDayAndMonthLabel}
+            </span>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={handleResetFilters}
-            >
-              <X className="ml-1 size-3.5" />
-              پاک کردن
-            </Button>
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            {filtersOpen && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={handleResetFilters}
+              >
+                <X className="ml-1 size-3.5" />
+                پاک کردن
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"
@@ -1615,32 +1627,34 @@ export function CalendarClient({
         dir="rtl"
         className="min-w-0 space-y-4"
       >
-        <TabsList className="grid h-auto w-full max-w-2xl grid-cols-2 gap-1 sm:grid-cols-4 [&_[data-slot=tabs-indicator]]:hidden">
-          <TabsTrigger
-            value="daily"
-            className="data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
-          >
-            روزانه
-          </TabsTrigger>
-          <TabsTrigger
-            value="monthly"
-            className="data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
-          >
-            ماهانه
-          </TabsTrigger>
-          <TabsTrigger
-            value="table"
-            className="data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
-          >
-            جدولی
-          </TabsTrigger>
-          <TabsTrigger
-            value="logs"
-            className="data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
-          >
-            گزارش رخدادها
-          </TabsTrigger>
-        </TabsList>
+        <div className="no-scrollbar w-full max-w-full overflow-x-auto">
+          <TabsList className="flex h-auto w-max min-w-full flex-nowrap gap-1.5 sm:grid sm:w-full sm:max-w-2xl sm:grid-cols-4 sm:gap-1 [&_[data-slot=tabs-indicator]]:hidden">
+            <TabsTrigger
+              value="daily"
+              className="shrink-0 whitespace-nowrap px-4 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs sm:px-2"
+            >
+              روزانه
+            </TabsTrigger>
+            <TabsTrigger
+              value="monthly"
+              className="shrink-0 whitespace-nowrap px-4 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs sm:px-2"
+            >
+              ماهانه
+            </TabsTrigger>
+            <TabsTrigger
+              value="table"
+              className="shrink-0 whitespace-nowrap px-4 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs sm:px-2"
+            >
+              جدولی
+            </TabsTrigger>
+            <TabsTrigger
+              value="logs"
+              className="shrink-0 whitespace-nowrap px-4 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs sm:px-2"
+            >
+              گزارش رخداد
+            </TabsTrigger>
+          </TabsList>
+        </div>
 
         <TabsContent value="daily" className="min-w-0 space-y-2">
           <Card className="min-w-0 overflow-hidden">
@@ -1667,13 +1681,13 @@ export function CalendarClient({
                       </button>
                     </div>
 
-                    <div className="flex min-w-0 flex-wrap gap-2.5">
+                    <div className="no-scrollbar flex min-w-0 flex-nowrap gap-2.5 overflow-x-auto sm:flex-wrap sm:overflow-visible">
                       {hourItems.map((appt) => {
                         const stCfg = STATUS_CONFIG[appt.status]
                         return (
                           <div
                             key={appt.id}
-                            className="w-full min-w-0 max-w-sm rounded-xl border border-primary/30 bg-card p-3 shadow-xs"
+                            className="w-72 shrink-0 rounded-xl border border-primary/30 bg-card p-3 shadow-xs sm:w-full sm:max-w-sm sm:shrink"
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
@@ -1813,83 +1827,92 @@ export function CalendarClient({
                 </div>
               </div>
 
-              <div className="mb-2 hidden grid-cols-7 gap-2 text-center text-xs font-bold text-muted-foreground md:grid">
-                {WEEKDAYS.map((w, idx) => (
-                  <div
-                    key={w}
-                    className={cn(
-                      "rounded-lg bg-muted/50 py-2",
-                      idx === 6 && "text-destructive"
-                    )}
-                  >
-                    {w}
-                  </div>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-7">
-                {monthlyCells.map((cell, idx) => {
-                  if (!cell.day || !cell.jalaliStr) {
-                    return (
+              <div className="no-scrollbar w-full overflow-x-auto">
+                <div className="min-w-[640px] md:min-w-0">
+                  <div className="mb-2 grid grid-cols-7 gap-2 text-center text-xs font-bold text-muted-foreground">
+                    {WEEKDAYS.map((w, idx) => (
                       <div
-                        key={`empty-${idx}`}
-                        className="hidden min-h-24 rounded-xl border border-dashed bg-muted/10 md:block"
-                      />
-                    )
-                  }
+                        key={w}
+                        className={cn(
+                          "rounded-lg bg-muted/50 py-2",
+                          idx === 6 && "text-destructive"
+                        )}
+                      >
+                        {w}
+                      </div>
+                    ))}
+                  </div>
 
-                  const isSelectedDay =
-                    normalizePersianDigits(selectedDate).trim() === cell.jalaliStr
+                  <div className="grid grid-cols-7 gap-2">
+                    {monthlyCells.map((cell, idx) => {
+                      if (!cell.day || !cell.jalaliStr) {
+                        return (
+                          <div
+                            key={`empty-${idx}`}
+                            className="min-h-24 rounded-xl border border-dashed bg-muted/10"
+                          />
+                        )
+                      }
 
-                  return (
-                    <button
-                      key={cell.jalaliStr}
-                      type="button"
-                      onClick={() => handleDateChange(cell.jalaliStr!)}
-                      className={cn(
-                        "flex min-h-24 min-w-0 flex-col justify-between rounded-xl border bg-background p-2.5 text-right transition-colors hover:border-primary/50",
-                        isSelectedDay && "border-primary ring-1 ring-primary",
-                        (cell.isFriday || cell.holidayTitle) &&
-                          "border-destructive/30 bg-destructive/5"
-                      )}
-                    >
-                      <div className="flex w-full items-center justify-between">
-                        <span
+                      const isSelectedDay =
+                        normalizePersianDigits(selectedDate).trim() ===
+                        cell.jalaliStr
+
+                      return (
+                        <button
+                          key={cell.jalaliStr}
+                          type="button"
+                          onClick={() => handleDateChange(cell.jalaliStr!)}
                           className={cn(
-                            "text-xs font-bold",
-                            cell.isFriday || cell.holidayTitle
-                              ? "text-destructive"
-                              : "text-foreground"
+                            "flex min-h-24 min-w-0 flex-col justify-between rounded-xl border bg-background p-2 text-right transition-colors hover:border-primary/50 sm:p-2.5",
+                            isSelectedDay &&
+                              "border-primary ring-1 ring-primary",
+                            (cell.isFriday || cell.holidayTitle) &&
+                              "border-destructive/30 bg-destructive/5"
                           )}
                         >
-                          {toFa(cell.day)}
-                        </span>
-                        {cell.items.length > 0 && (
-                          <Badge variant="default" className="h-5 text-[10px]">
-                            {toFa(cell.items.length)} نوبت
-                          </Badge>
-                        )}
-                      </div>
-
-                      {cell.holidayTitle && (
-                        <div className="mt-1 truncate text-[10px] font-medium text-destructive">
-                          {cell.holidayTitle}
-                        </div>
-                      )}
-
-                      <div className="mt-2 w-full space-y-1">
-                        {cell.items.slice(0, 2).map((item) => (
-                          <div
-                            key={item.id}
-                            className="truncate rounded bg-muted/60 px-1.5 py-0.5 text-[10px]"
-                          >
-                            {toFa(item.startTime)} — {item.clientName}
+                          <div className="flex w-full items-center justify-between">
+                            <span
+                              className={cn(
+                                "text-xs font-bold",
+                                cell.isFriday || cell.holidayTitle
+                                  ? "text-destructive"
+                                  : "text-foreground"
+                              )}
+                            >
+                              {toFa(cell.day)}
+                            </span>
+                            {cell.items.length > 0 && (
+                              <Badge
+                                variant="default"
+                                className="h-5 text-[10px]"
+                              >
+                                {toFa(cell.items.length)} نوبت
+                              </Badge>
+                            )}
                           </div>
-                        ))}
-                      </div>
-                    </button>
-                  )
-                })}
+
+                          {cell.holidayTitle && (
+                            <div className="mt-1 truncate text-[10px] font-medium text-destructive">
+                              {cell.holidayTitle}
+                            </div>
+                          )}
+
+                          <div className="mt-2 w-full space-y-1">
+                            {cell.items.slice(0, 2).map((item) => (
+                              <div
+                                key={item.id}
+                                className="truncate rounded bg-muted/60 px-1.5 py-0.5 text-[10px]"
+                              >
+                                {toFa(item.startTime)} — {item.clientName}
+                              </div>
+                            ))}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
               </div>
             </CardContent>
           </Card>
@@ -1905,8 +1928,8 @@ export function CalendarClient({
             </span>
           </div>
 
-          <div className="w-full max-w-full overflow-x-auto rounded-xl border bg-card">
-            <Table>
+          <div className="no-scrollbar w-full max-w-full overflow-x-auto rounded-xl border bg-card">
+            <Table className="whitespace-nowrap">
               <TableHeader>
                 <TableRow className="bg-muted/40">
                   <TableHead className="text-right">ردیف</TableHead>
@@ -2039,8 +2062,8 @@ export function CalendarClient({
         </TabsContent>
 
         <TabsContent value="logs" className="min-w-0 space-y-3">
-          <div className="w-full max-w-full overflow-x-auto rounded-xl border bg-card">
-            <Table>
+          <div className="no-scrollbar w-full max-w-full overflow-x-auto rounded-xl border bg-card">
+            <Table className="whitespace-nowrap">
               <TableHeader>
                 <TableRow className="bg-muted/40">
                   <TableHead className="text-right">تاریخ</TableHead>
@@ -2109,7 +2132,7 @@ export function CalendarClient({
         </Button>
       )}
 
-      {/* ویزارد سه‌مرحله‌ای ثبت/ویرایش نوبت (تمام‌صفحه در موبایل) */}
+      {/* ویزارد سه‌مرحله‌ای ثبت/ویرایش نوبت */}
       <ResponsiveDialog
         open={dialogOpen}
         onOpenChange={(open) => !isSubmitting && setDialogOpen(open)}
@@ -2120,7 +2143,7 @@ export function CalendarClient({
           tabIndex={-1}
           aria-hidden="true"
         />
-        <ResponsiveDialogContent className="h-dvh max-h-dvh rounded-none sm:h-auto sm:max-h-[90vh] sm:max-w-2xl sm:rounded-2xl">
+        <ResponsiveDialogContent className="w-full max-w-full rounded-t-2xl sm:max-w-2xl sm:rounded-2xl sm:max-h-[90vh]">
           <ResponsiveDialogHeader className="px-3 pt-3 pb-2 sm:px-5 sm:pt-4">
             <ResponsiveDialogTitle>
               {dialogMode === "create" && "رزرو نوبت (ویزارد سه‌مرحله‌ای)"}
@@ -2133,7 +2156,7 @@ export function CalendarClient({
             </ResponsiveDialogDescription>
           </ResponsiveDialogHeader>
 
-          <ResponsiveDialogPanel className="no-scrollbar max-h-[calc(100dvh-7.5rem)] overflow-y-auto px-3 py-1 sm:max-h-[75vh] sm:px-5 sm:py-2">
+          <ResponsiveDialogPanel className="no-scrollbar max-h-[70vh] overflow-y-auto px-3 py-1 sm:max-h-[75vh] sm:px-5 sm:py-2">
             {renderWizardBody()}
           </ResponsiveDialogPanel>
 
