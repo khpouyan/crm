@@ -404,6 +404,11 @@ const SETTINGS_APPOINTMENT_GROUPS: NavGroupItem[] = [
           "appointments.self_schedule",
         ],
       },
+      {
+        title: "نوبت‌دهی آنلاین",
+        href: "/clinic-dashboard/settings/appointments/online-booking",
+        requiredAnyPermissions: ["appointments.settings", "management.settings"],
+      },
     ],
   },
 ]

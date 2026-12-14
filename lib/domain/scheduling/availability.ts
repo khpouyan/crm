@@ -955,7 +955,7 @@ export async function evaluateAppointmentSlot(
 
 /**
  * یافتن اسلات‌های معتبر و آزاد در یک روز مشخص برای نوبت‌دهی اتوماتیک یا پیشنهاد سریع
- * زمان‌های گذشته نسبت به ساعت سیستم در روز جاری یا روزهای گذشته نمایش داده نمی‌شوند.
+ * اگر stepMinutes ارسال نشود، گام حرکت به‌صورت خودکار برابر با زمان‌بندی اختصاصی همان پرسنل/سرویس محاسبه می‌شود.
  */
 export async function findAvailableSlotsForDate(params: {
   clinicId: string;
@@ -970,7 +970,6 @@ export async function findAvailableSlotsForDate(params: {
   slots: AvailableSlotSuggestion[];
   blockingReasons: string[];
 }> {
-  const step = Math.max(5, Math.min(120, params.stepMinutes ?? 15));
   const resolvedDate = resolveCalendarDate(params.dateInput);
 
   if (!resolvedDate) {
@@ -979,6 +978,46 @@ export async function findAvailableSlotsForDate(params: {
       blockingReasons: ["تاریخ واردشده برای جستجوی نوبت معتبر نیست."],
     };
   }
+
+  // محاسبه گام حرکت: اگر صراحتاً ارسال نشد، از زمان‌بندی مؤثر پرسنل/زیرخدمت/خدمت خوانده می‌شود
+  let step = params.stepMinutes;
+  if (typeof step !== "number" || !Number.isFinite(step) || step <= 0) {
+    const [srv, subSrv, staffTiming] = await Promise.all([
+      prisma.service.findFirst({
+        where: { id: params.serviceId, clinicId: params.clinicId },
+      }),
+      params.subServiceId
+        ? prisma.subService.findFirst({
+            where: { id: params.subServiceId, serviceId: params.serviceId },
+          })
+        : Promise.resolve(null),
+      params.therapistId
+        ? prisma.clinicStaffServiceTiming.findUnique({
+            where: {
+              clinicUserId_serviceId: {
+                clinicUserId: params.therapistId,
+                serviceId: params.serviceId,
+              },
+            },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    if (srv) {
+      const effective = resolveEffectiveTiming({
+        service: srv,
+        subService: subSrv,
+        staffTiming,
+      });
+      step =
+        effective.timingMode === ServiceTimingMode.SPLIT_STAGE
+          ? effective.stage1Minutes
+          : effective.durationMinutes + effective.restAfterMinutes;
+    } else {
+      step = 15;
+    }
+  }
+  step = Math.max(5, Math.min(180, Math.floor(step)));
 
   const { todayUtcMidnightMs, nowMinutes } = getTehranNowDateAndMinutes();
   const targetUtcMs = resolvedDate.utcMidnight.getTime();
@@ -1037,9 +1076,13 @@ export async function findAvailableSlotsForDate(params: {
 
     const startMin = timeToMinutes(st);
     const endMin = timeToMinutes(en);
-    const effectiveStartMin = isToday
-      ? Math.max(startMin, nowMinutes)
-      : startMin;
+
+    // حفظ هم‌ترازی اسلات‌ها با ابتدای شیفت کلینیک در روز جاری
+    let effectiveStartMin = startMin;
+    if (isToday && nowMinutes > startMin) {
+      const stepsPassed = Math.ceil((nowMinutes - startMin) / step);
+      effectiveStartMin = startMin + stepsPassed * step;
+    }
 
     for (let cursor = effectiveStartMin; cursor < endMin; cursor += step) {
       const candidateTime = minutesToTime(cursor);

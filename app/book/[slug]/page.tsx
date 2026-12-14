@@ -1,0 +1,167 @@
+import { notFound } from "next/navigation";
+import { prisma } from "@/lib/core/prisma";
+import { toJalali } from "@/lib/localization/jalali";
+import {
+  OnlineBookingClient,
+  type PublicBookingClinic,
+  type PublicBookingService,
+  type PublicBookingStaff,
+  type PublicBookingSettings,
+} from "@/components/public-booking/online-booking-client";
+import type { StaffDepositRuleItem } from "@/app/clinic-dashboard/(dashboard)/settings/appointments/online-booking/actions";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const setting = await prisma.onlineBookingSetting.findUnique({
+    where: { slug },
+    include: { clinic: { select: { name: true } } },
+  });
+
+  if (!setting) {
+    return { title: "نوبت‌دهی آنلاین" };
+  }
+
+  return {
+    title: `رزرو نوبت آنلاین | ${setting.clinic.name}`,
+    description: `رزرو اینترنتی نوبت در ${setting.clinic.name}`,
+  };
+}
+
+function getTehranTodayJalali(): { jy: number; jm: number; jd: number } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tehran",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const gy = Number(parts.find((p) => p.type === "year")?.value || "2026");
+  const gm = Number(parts.find((p) => p.type === "month")?.value || "01");
+  const gd = Number(parts.find((p) => p.type === "day")?.value || "01");
+
+  return toJalali(new Date(gy, gm - 1, gd, 12, 0, 0));
+}
+
+export default async function PublicOnlineBookingPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+
+  const setting = await prisma.onlineBookingSetting.findUnique({
+    where: { slug },
+    include: {
+      clinic: {
+        select: {
+          id: true,
+          name: true,
+          logoUrl: true,
+          address: true,
+          landlinePhone: true,
+          secondaryPhone: true,
+        },
+      },
+    },
+  });
+
+  if (!setting || !setting.isEnabled) {
+    notFound();
+  }
+
+  const [servicesRows, staffRows] = await Promise.all([
+    prisma.service.findMany({
+      where: { clinicId: setting.clinicId },
+      orderBy: { title: "asc" },
+      select: {
+        id: true,
+        title: true,
+        durationMinutes: true,
+        subServices: {
+          orderBy: { title: "asc" },
+          select: {
+            id: true,
+            title: true,
+            price: true,
+            durationMinutes: true,
+          },
+        },
+      },
+    }),
+    prisma.clinicUser.findMany({
+      where: {
+        clinicId: setting.clinicId,
+        deletedAt: null,
+        isActive: true,
+      },
+      orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }],
+      include: {
+        user: { select: { fullName: true } },
+        assignedServices: { select: { id: true } },
+      },
+    }),
+  ]);
+
+  const clinic: PublicBookingClinic = {
+    name: setting.clinic.name,
+    logoUrl: setting.clinic.logoUrl,
+    address: setting.clinic.address,
+    phone: setting.clinic.landlinePhone || setting.clinic.secondaryPhone,
+  };
+
+  const bookingSettings: PublicBookingSettings = {
+    slug: setting.slug,
+    requireOtp: setting.requireOtp,
+    genderFieldMode: setting.genderFieldMode as "HIDDEN" | "OPTIONAL" | "REQUIRED",
+    birthDateFieldMode: setting.birthDateFieldMode as
+      | "HIDDEN"
+      | "OPTIONAL"
+      | "REQUIRED",
+    nationalIdFieldMode: setting.nationalIdFieldMode as
+      | "HIDDEN"
+      | "OPTIONAL"
+      | "REQUIRED",
+    paymentMode: setting.paymentMode as
+      | "NONE"
+      | "DEPOSIT_FIXED"
+      | "DEPOSIT_PERCENT"
+      | "FULL",
+    depositAmount: setting.depositAmount,
+    noShowPolicy: setting.noShowPolicy as "FORFEIT" | "WALLET_CREDIT" | "REFUND",
+    staffDepositRules: Array.isArray(setting.staffDepositRules)
+      ? (setting.staffDepositRules as unknown as StaffDepositRuleItem[])
+      : [],
+    welcomeMessage: setting.welcomeMessage,
+  };
+
+  const services: PublicBookingService[] = servicesRows.map((s) => ({
+    id: s.id,
+    title: s.title,
+    durationMinutes: s.durationMinutes,
+    subServices: s.subServices,
+  }));
+
+  const staff: PublicBookingStaff[] = staffRows.map((st) => ({
+    id: st.id,
+    fullName: st.user.fullName || st.jobTitle,
+    jobTitle: st.jobTitle,
+    specialty: st.specialty,
+    avatarUrl: st.avatarUrl,
+    hasAllServicesAccess: st.isOwner || st.hasAllServicesAccess,
+    assignedServiceIds: st.assignedServices.map((a) => a.id),
+  }));
+
+  return (
+    <OnlineBookingClient
+      clinic={clinic}
+      settings={bookingSettings}
+      services={services}
+      staff={staff}
+      todayJalali={getTehranTodayJalali()}
+    />
+  );
+}

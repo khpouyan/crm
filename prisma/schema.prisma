@@ -223,27 +223,28 @@ model Clinic {
 
   createdAt DateTime @default(now())
 
-  activePlan          Plan?                       @relation("ActiveClinicPlan", fields: [activePlanId], references: [id], onDelete: SetNull)
-  moduleAccesses      ClinicModuleAccess[]
-  roles               ClinicRole[]
-  users               ClinicUser[]
-  clients             Client[]
-  services            Service[]
-  spaces              ClinicSpace[]
-  staffSchedules      ClinicStaffSchedule[]
-  staffServiceTimings ClinicStaffServiceTiming[]
-  appointments        Appointment[]
-  products            ClinicProduct[]
-  stockOuts           InventoryStockOut[]
-  bankAccounts        ClinicBankAccount[]
-  terminals           PaymentTerminal[]
-  creditProviders     ClinicCreditProvider[]
-  invoices            Invoice[]
-  beneficiaries       AccountingBeneficiary[]
-  descriptionItems    AccountingDescriptionItem[]
-  ledgerEntries       AccountingLedgerEntry[]
-  exportLogs          DataExportLog[]
-  workingDays         ClinicWorkingDay[]
+  activePlan           Plan?                       @relation("ActiveClinicPlan", fields: [activePlanId], references: [id], onDelete: SetNull)
+  moduleAccesses       ClinicModuleAccess[]
+  roles                ClinicRole[]
+  users                ClinicUser[]
+  clients              Client[]
+  services             Service[]
+  spaces               ClinicSpace[]
+  staffSchedules       ClinicStaffSchedule[]
+  staffServiceTimings  ClinicStaffServiceTiming[]
+  appointments         Appointment[]
+  products             ClinicProduct[]
+  stockOuts            InventoryStockOut[]
+  bankAccounts         ClinicBankAccount[]
+  terminals            PaymentTerminal[]
+  creditProviders      ClinicCreditProvider[]
+  invoices             Invoice[]
+  beneficiaries        AccountingBeneficiary[]
+  descriptionItems     AccountingDescriptionItem[]
+  ledgerEntries        AccountingLedgerEntry[]
+  exportLogs           DataExportLog[]
+  workingDays          ClinicWorkingDay[]
+  onlineBookingSetting OnlineBookingSetting?
 
   smsSetting       ClinicSmsSetting?
   careSmsTemplates CareSmsTemplate[]
@@ -258,6 +259,29 @@ model Clinic {
   discountCodes       DiscountCode[]
   discountRedemptions DiscountRedemption[]
   cashbackRules       CashbackRule[]
+}
+
+model OnlineBookingSetting {
+  id                  String   @id @default(uuid())
+  clinicId            String   @unique
+  isEnabled           Boolean  @default(false)
+  slug                String   @unique
+  requireOtp          Boolean  @default(false)
+  genderFieldMode     String   @default("OPTIONAL") // HIDDEN | OPTIONAL | REQUIRED
+  birthDateFieldMode  String   @default("OPTIONAL") // HIDDEN | OPTIONAL | REQUIRED
+  nationalIdFieldMode String   @default("OPTIONAL") // HIDDEN | OPTIONAL | REQUIRED
+  paymentMode         String   @default("NONE") // NONE | DEPOSIT_FIXED | DEPOSIT_PERCENT | FULL
+  depositAmount       Int      @default(0)
+  noShowPolicy        String   @default("FORFEIT") // FORFEIT | WALLET_CREDIT | REFUND
+  staffDepositRules   Json     @default("[]")
+  maxPendingPerClient Int      @default(2)
+  welcomeMessage      String?  @db.Text
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @default(now()) @updatedAt
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@index([slug, isEnabled])
 }
 
 model ClinicWorkingDay {
@@ -702,6 +726,10 @@ model Appointment {
   stage2Minutes     Int               @default(15)
   restAfterMinutes  Int               @default(0)
   requiresPrivacy   Boolean           @default(false)
+
+  depositAmount Int     @default(0)
+  depositPolicy String? // FORFEIT | WALLET_CREDIT | REFUND
+  depositStatus String? // PAID | CREDITED_TO_WALLET | REFUND_PENDING | REFUNDED | FORFEITED
 
   isManualOverride   Boolean @default(false)
   overrideReason     String? @db.Text

@@ -145,10 +145,6 @@ export async function searchClientsAction(
   }
 }
 
-/**
- * ثبت سریع پرونده مراجع جدید در کلینیک از داخل ویزارد نوبت‌دهی
- * بررسی تکراری بودن صرفاً در مدل Client همین کلینیک انجام می‌شود.
- */
 export async function quickCreateClientAction(
   input: QuickCreateClientInput
 ): Promise<{
@@ -581,7 +577,7 @@ export async function getAvailableAppointmentSlotsAction(params: {
       spaceId:
         params.spaceId && params.spaceId !== "NONE" ? params.spaceId : null,
       dateInput: normalizePersianDigits(params.dateInput),
-      stepMinutes: params.stepMinutes ?? 15,
+      stepMinutes: params.stepMinutes,
       includeConditionalOnCall: params.includeConditionalOnCall ?? true,
     });
 
@@ -635,7 +631,14 @@ export async function updateAppointmentStatusAction(params: {
 
     const existing = await prisma.appointment.findFirst({
       where: { id: params.appointmentId, clinicId: ctx.clinicId },
-      select: { id: true, serviceId: true },
+      select: {
+        id: true,
+        serviceId: true,
+        clientId: true,
+        depositAmount: true,
+        depositPolicy: true,
+        depositStatus: true,
+      },
     });
 
     if (!existing) {
@@ -655,19 +658,62 @@ export async function updateAppointmentStatusAction(params: {
       };
     }
 
-    await prisma.appointment.update({
-      where: { id: existing.id },
-      data: {
-        status: params.status,
-        cancellationReason:
-          params.status === AppointmentStatus.CANCELED
-            ? params.cancellationReason?.trim() || "لغو توسط کلینیک"
-            : null,
-      },
+    const isNoShowOrCanceled =
+      params.status === AppointmentStatus.CANCELED ||
+      params.status === AppointmentStatus.NO_SHOW;
+
+    await prisma.$transaction(async (tx) => {
+      let nextDepositStatus = existing.depositStatus;
+
+      if (
+        isNoShowOrCanceled &&
+        existing.depositAmount > 0 &&
+        existing.depositStatus === "PAID"
+      ) {
+        if (existing.depositPolicy === "WALLET_CREDIT") {
+          await tx.client.update({
+            where: { id: existing.clientId },
+            data: {
+              walletBalance: { increment: existing.depositAmount },
+            },
+          });
+          await tx.walletTransaction.create({
+            data: {
+              clientId: existing.clientId,
+              type: "CREDIT",
+              source: "DEPOSIT",
+              amount: existing.depositAmount,
+              description:
+                params.status === AppointmentStatus.NO_SHOW
+                  ? "انتقال بیعانه نوبت آنلاین به کیف پول (عدم مراجعه)"
+                  : "انتقال بیعانه نوبت آنلاین به کیف پول (لغو نوبت)",
+              createdById: ctx.clinicUserId,
+            },
+          });
+          nextDepositStatus = "CREDITED_TO_WALLET";
+        } else if (existing.depositPolicy === "REFUND") {
+          nextDepositStatus = "REFUND_PENDING";
+        } else {
+          nextDepositStatus = "FORFEITED";
+        }
+      }
+
+      await tx.appointment.update({
+        where: { id: existing.id },
+        data: {
+          status: params.status,
+          depositStatus: nextDepositStatus,
+          cancellationReason:
+            params.status === AppointmentStatus.CANCELED
+              ? params.cancellationReason?.trim() || "لغو توسط کلینیک"
+              : null,
+        },
+      });
     });
 
     revalidatePath(CALENDAR_PATH);
     revalidatePath("/clinic-dashboard");
+    revalidatePath("/clinic-dashboard/clients");
     return { success: true };
   } catch (err: unknown) {
     return {
