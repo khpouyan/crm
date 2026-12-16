@@ -4,6 +4,7 @@ export type ProfileFieldKey =
   | "gender"
   | "birthDate"
   | "location"
+  | "postalCode"
   | "address"
   | "socialProfiles"
   | "refundBank"
@@ -22,6 +23,7 @@ export const ALL_PROFILE_FIELDS: ProfileFieldDefinition[] = [
   { key: "gender", label: "جنسیت" },
   { key: "birthDate", label: "تاریخ تولد" },
   { key: "location", label: "استان و شهر" },
+  { key: "postalCode", label: "کد پستی" },
   { key: "address", label: "آدرس" },
   { key: "socialProfiles", label: "شبکه‌های اجتماعی" },
   { key: "refundBank", label: "شماره کارت / شبا بازگشت وجه" },
@@ -36,6 +38,7 @@ export const DEFAULT_PROFILE_FIELDS: ProfileFieldKey[] = [
   "gender",
   "birthDate",
   "location",
+  "postalCode",
   "socialProfiles",
   "refundBank",
 ];
@@ -47,6 +50,7 @@ export interface ClientProfileSnapshot {
   birthDate?: Date | string | null;
   province?: string | null;
   city?: string | null;
+  postalCode?: string | null;
   address?: string | null;
   socialProfiles?: unknown;
   refundCardNumber?: string | null;
@@ -83,6 +87,8 @@ export function isProfileFieldCompleted(
       return Boolean(profile.birthDate);
     case "location":
       return hasNonEmptyString(profile.province) && hasNonEmptyString(profile.city);
+    case "postalCode":
+      return hasNonEmptyString(profile.postalCode);
     case "address":
       return hasNonEmptyString(profile.address);
     case "socialProfiles":
@@ -99,11 +105,17 @@ export function isProfileFieldCompleted(
         hasNonEmptyString(profile.refundIban)
       );
     case "medications":
-      return hasNonEmptyString(medical.medications);
+      return hasNonEmptyString(medical.medications) || medical.hasMedications === false;
     case "allergies":
-      return hasNonEmptyString(medical.allergies);
+      return hasNonEmptyString(medical.allergies) || medical.hasAllergies === false;
     case "medicalHistory":
-      return hasNonEmptyString(medical.medicalHistory);
+      return (
+        (Array.isArray(medical.conditions) && medical.conditions.length > 0) ||
+        hasNonEmptyString(medical.specialDisease) ||
+        hasNonEmptyString(medical.surgeryCount) ||
+        hasNonEmptyString(medical.notes) ||
+        medical.hasSpecialDisease === false
+      );
     default:
       return false;
   }
