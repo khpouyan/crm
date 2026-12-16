@@ -1,0 +1,1108 @@
+<files>
+<file path="app/dashboard/(portal)/clinics/page.tsx"><![CDATA[import Link from "next/link";
+import { redirect } from "next/navigation";
+import { ArrowLeft, Building2, MapPin, Stethoscope, Wallet } from "lucide-react";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClientUser } from "@/lib/auth/client-session";
+import { Card, CardContent } from "@/components/ui/card";
+import { TomanIcon } from "@/components/ui/toman-icon";
+import { toPersianDigits } from "@/lib/localization/persian-date";
+
+export const dynamic = "force-dynamic";
+
+export default async function ClientClinicsListPage() {
+  const user = await getCurrentClientUser();
+  if (!user) {
+    redirect("/dashboard/login");
+  }
+
+  const clientRecords = await prisma.client.findMany({
+    where: { userId: user.id },
+    select: {
+      id: true,
+      clinicId: true,
+      walletBalance: true,
+      clinic: {
+        select: {
+          id: true,
+          name: true,
+          province: true,
+          city: true,
+          address: true,
+        },
+      },
+      providedServices: {
+        select: { finalPrice: true },
+      },
+    },
+    orderBy: { updatedAt: "desc" },
+  });
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+          کلینیک‌های من
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          لیست کلینیک‌ها و مطب‌هایی که در آن‌ها پرونده یا سابقه خدمات دارید
+        </p>
+      </div>
+
+      {clientRecords.length === 0 ? (
+        <Card className="border-dashed border-border shadow-none">
+          <CardContent className="flex flex-col items-center justify-center gap-3 py-14 text-center">
+            <div className="flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+              <Building2 className="size-6" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-semibold">
+                هنوز پرونده‌ای در کلینیک‌ها ثبت نشده است
+              </p>
+              <p className="text-xs text-muted-foreground">
+                پس از اولین مراجعه یا ثبت نوبت با شماره موبایل شما، کلینیک مربوطه در اینجا نمایش داده می‌شود.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {clientRecords.map((item) => {
+            const totalSpent = item.providedServices.reduce(
+              (sum, s) => sum + (s.finalPrice || 0),
+              0
+            );
+            const locationText = [item.clinic.province, item.clinic.city]
+              .filter(Boolean)
+              .join("، ");
+
+            return (
+              <Link
+                key={item.id}
+                href={`/dashboard/clinics/${item.clinicId}`}
+                className="group block"
+              >
+                <Card className="h-full border-border/80 shadow-none transition-colors hover:border-primary/40 hover:bg-card/80">
+                  <CardContent className="flex h-full flex-col justify-between gap-4 p-4 sm:p-5">
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                            <Building2 className="size-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <h2 className="truncate text-base font-bold group-hover:text-primary">
+                              {item.clinic.name}
+                            </h2>
+                            {locationText && (
+                              <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                                <MapPin className="size-3 shrink-0" />
+                                <span className="truncate">{locationText}</span>
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <ArrowLeft className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-x-0.5 group-hover:text-primary" />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 rounded-xl bg-muted/50 p-3 text-xs">
+                      <div>
+                        <p className="flex items-center gap-1 text-muted-foreground">
+                          <Stethoscope className="size-3.5" />
+                          خدمات و هزینه
+                        </p>
+                        <p className="mt-1 font-semibold tabular-nums">
+                          {toPersianDigits(String(item.providedServices.length))} خدمت
+                        </p>
+                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
+                          {toPersianDigits(totalSpent.toLocaleString("en-US"))}
+                          <TomanIcon className="size-3" />
+                        </p>
+                      </div>
+
+                      <div className="border-s border-border/70 ps-2.5">
+                        <p className="flex items-center gap-1 text-muted-foreground">
+                          <Wallet className="size-3.5" />
+                          کیف پول کلینیک
+                        </p>
+                        <p className="mt-1 flex items-center gap-1 font-bold text-primary tabular-nums">
+                          {toPersianDigits(
+                            item.walletBalance.toLocaleString("en-US")
+                          )}
+                          <TomanIcon className="size-3.5" />
+                        </p>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+]]></file>
+
+<file path="app/dashboard/(portal)/clinics/loading.tsx"><![CDATA[import { Skeleton } from "@/components/ui/skeleton";
+
+export default function ClientClinicsListLoading() {
+  return (
+    <div className="space-y-6">
+      <div className="space-y-2">
+        <Skeleton className="h-7 w-40" />
+        <Skeleton className="h-4 w-72" />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Skeleton className="h-40 rounded-2xl" />
+        <Skeleton className="h-40 rounded-2xl" />
+        <Skeleton className="h-40 rounded-2xl" />
+        <Skeleton className="h-40 rounded-2xl" />
+      </div>
+    </div>
+  );
+}
+]]></file>
+
+<file path="app/dashboard/(portal)/clinics/[clinicId]/actions.ts"><![CDATA["use server";
+
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClientUser } from "@/lib/auth/client-session";
+import { toPersianDigits } from "@/lib/localization/persian-date";
+
+const MIN_TOPUP_TOMAN = 10_000;
+const MAX_TOPUP_TOMAN = 100_000_000;
+
+export async function sandboxTopupClinicWalletAction(params: {
+  clinicId: string;
+  amount: number;
+  outcome: "SUCCESS" | "FAILED";
+}): Promise<{
+  success: boolean;
+  error?: string;
+  newBalance?: number;
+}> {
+  try {
+    const user = await getCurrentClientUser();
+    if (!user) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
+
+    const amount = Math.floor(Number(params.amount));
+    if (!Number.isFinite(amount) || amount < MIN_TOPUP_TOMAN) {
+      return {
+        success: false,
+        error: `حداقل مبلغ شارژ کیف پول ${toPersianDigits(
+          MIN_TOPUP_TOMAN.toLocaleString("en-US")
+        )} تومان است.`,
+      };
+    }
+
+    if (amount > MAX_TOPUP_TOMAN) {
+      return {
+        success: false,
+        error: `حداکثر مبلغ شارژ در هر تراکنش ${toPersianDigits(
+          MAX_TOPUP_TOMAN.toLocaleString("en-US")
+        )} تومان است.`,
+      };
+    }
+
+    const client = await prisma.client.findUnique({
+      where: {
+        userId_clinicId: {
+          userId: user.id,
+          clinicId: params.clinicId,
+        },
+      },
+      select: {
+        id: true,
+        clinicId: true,
+        walletBalance: true,
+        clinic: { select: { name: true } },
+      },
+    });
+
+    if (!client) {
+      return { success: false, error: "پرونده شما در این کلینیک یافت نشد." };
+    }
+
+    if (params.outcome === "FAILED") {
+      return {
+        success: false,
+        error: "پرداخت در درگاه آزمایشی (Sandbox) ناموفق بود. مبلغی به کیف پول اضافه نشد.",
+      };
+    }
+
+    const updatedClient = await prisma.$transaction(async (tx) => {
+      const updated = await tx.client.update({
+        where: { id: client.id },
+        data: {
+          walletBalance: { increment: amount },
+        },
+        select: { walletBalance: true },
+      });
+
+      await tx.walletTransaction.create({
+        data: {
+          clientId: client.id,
+          type: "CREDIT",
+          source: "PORTAL_TOPUP",
+          amount,
+          paymentMethod: "ONLINE_SANDBOX",
+          description: "شارژ آنلاین کیف پول از پرتال مراجعین (درگاه آزمایشی)",
+        },
+      });
+
+      await tx.clientNotification.create({
+        data: {
+          clinicId: client.clinicId,
+          clientId: client.id,
+          userId: user.id,
+          type: "WALLET",
+          title: "کیف پول شما شارژ شد",
+          body: `مبلغ ${toPersianDigits(
+            amount.toLocaleString("en-US")
+          )} تومان به کیف پول شما در «${client.clinic.name}» اضافه شد.`,
+        },
+      });
+
+      return updated;
+    });
+
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/clinics");
+    revalidatePath(`/dashboard/clinics/${params.clinicId}`);
+
+    return {
+      success: true,
+      newBalance: updatedClient.walletBalance,
+    };
+  } catch (err) {
+    console.error("sandboxTopupClinicWalletAction error:", err);
+    return {
+      success: false,
+      error: "خطا در شارژ کیف پول. لطفاً دوباره تلاش کنید.",
+    };
+  }
+}
+]]></file>
+
+<file path="components/client-portal/clinics/clinic-services-tab.tsx"><![CDATA["use client";
+
+import { Calendar, ReceiptText, Stethoscope } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { TomanIcon } from "@/components/ui/toman-icon";
+import { formatJalali } from "@/lib/localization/jalali";
+import { toPersianDigits } from "@/lib/localization/persian-date";
+
+export interface ClinicServiceRecordItem {
+  id: string;
+  serviceTitle: string;
+  subServiceTitle: string;
+  therapistName: string | null;
+  performedAtIso: string;
+  finalPrice: number;
+  description: string | null;
+}
+
+export function ClinicServicesTab({
+  services,
+}: {
+  services: ClinicServiceRecordItem[];
+}) {
+  const totalSpent = services.reduce((sum, s) => sum + (s.finalPrice || 0), 0);
+
+  return (
+    <div className="space-y-4">
+      <Card className="border-border/80 bg-muted/40 shadow-none">
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <ReceiptText className="size-4" />
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">مجموع هزینه خدمات در این کلینیک</p>
+              <p className="mt-0.5 flex items-center gap-1 text-base font-bold tabular-nums">
+                {toPersianDigits(totalSpent.toLocaleString("en-US"))}
+                <TomanIcon className="size-4 text-muted-foreground" />
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-medium text-muted-foreground">
+            تعداد کل: {toPersianDigits(String(services.length))} خدمت
+          </span>
+        </CardContent>
+      </Card>
+
+      {services.length === 0 ? (
+        <Card className="border-dashed border-border shadow-none">
+          <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+            <Stethoscope className="size-8 text-muted-foreground/60" />
+            <p className="text-sm text-muted-foreground">
+              هنوز خدمتی در این کلینیک برای شما ثبت نشده است.
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-2.5">
+          {services.map((item) => (
+            <Card key={item.id} className="border-border/80 shadow-none">
+              <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <p className="text-sm font-bold">
+                    {item.serviceTitle}
+                    {item.subServiceTitle ? ` — ${item.subServiceTitle}` : ""}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span className="flex items-center gap-1">
+                      <Calendar className="size-3.5" />
+                      {formatJalali(new Date(item.performedAtIso))}
+                    </span>
+                    {item.therapistName && (
+                      <span className="flex items-center gap-1">
+                        <Stethoscope className="size-3.5" />
+                        {item.therapistName}
+                      </span>
+                    )}
+                  </div>
+                  {item.description && (
+                    <p className="pt-1 text-xs text-muted-foreground">
+                      {item.description}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1 self-end rounded-lg bg-muted/60 px-3 py-1.5 text-sm font-bold tabular-nums sm:self-center">
+                  {toPersianDigits(item.finalPrice.toLocaleString("en-US"))}
+                  <TomanIcon className="size-3.5 text-muted-foreground" />
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+]]></file>
+
+<file path="components/client-portal/clinics/clinic-wallet-tab.tsx"><![CDATA["use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  CheckCircle2,
+  Plus,
+  Wallet,
+  XCircle,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  ResponsiveDialog,
+  ResponsiveDialogContent,
+  ResponsiveDialogDescription,
+  ResponsiveDialogDesktopOnly,
+  ResponsiveDialogFooter,
+  ResponsiveDialogHeader,
+  ResponsiveDialogPanel,
+  ResponsiveDialogTitle,
+} from "@/components/ui/responsive-dialog";
+import { TomanIcon } from "@/components/ui/toman-icon";
+import { toastManager } from "@/components/ui/toast";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import { formatJalali } from "@/lib/localization/jalali";
+import { toPersianDigits } from "@/lib/localization/persian-date";
+import { sandboxTopupClinicWalletAction } from "@/app/dashboard/(portal)/clinics/[clinicId]/actions";
+
+export interface ClinicWalletTxItem {
+  id: string;
+  type: string;
+  source: string;
+  amount: number;
+  description: string | null;
+  createdAtIso: string;
+}
+
+const PRESET_AMOUNTS = [100_000, 250_000, 500_000, 1_000_000];
+
+const SOURCE_LABELS: Record<string, string> = {
+  PORTAL_TOPUP: "شارژ آنلاین",
+  PROFILE_REWARD: "پاداش تکمیل پروفایل",
+  CASHBACK: "کش‌بک",
+  INVOICE_PAYMENT: "پرداخت فاکتور",
+  DEPOSIT: "بیعانه نوبت",
+  MANUAL: "تراکنش دستی کلینیک",
+};
+
+export function ClinicWalletTab({
+  clinicId,
+  clinicName,
+  balance,
+  transactions,
+}: {
+  clinicId: string;
+  clinicName: string;
+  balance: number;
+  transactions: ClinicWalletTxItem[];
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [amountRaw, setAmountRaw] = useState("250000");
+  const [isPending, startTransition] = useTransition();
+
+  const numericAmount = Number(
+    normalizePersianDigits(amountRaw).replace(/\D/g, "") || "0"
+  );
+
+  const handleSandboxPayment = (outcome: "SUCCESS" | "FAILED") => {
+    startTransition(async () => {
+      const res = await sandboxTopupClinicWalletAction({
+        clinicId,
+        amount: numericAmount,
+        outcome,
+      });
+
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "شارژ کیف پول انجام نشد",
+          description: res.error,
+        });
+        return;
+      }
+
+      toastManager.add({
+        type: "success",
+        title: "کیف پول شارژ شد",
+        description: `مبلغ ${toPersianDigits(
+          numericAmount.toLocaleString("en-US")
+        )} تومان به کیف پول «${clinicName}» اضافه شد.`,
+      });
+      setOpen(false);
+      router.refresh();
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      <Card className="border-primary/25 bg-primary/5 shadow-none">
+        <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="flex items-center gap-3">
+            <div className="flex size-11 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
+              <Wallet className="size-5" />
+            </div>
+            <div>
+              <p className="text-xs text-muted-foreground">
+                موجودی کیف پول شما در {clinicName}
+              </p>
+              <p className="mt-0.5 flex items-center gap-1.5 text-2xl font-bold tabular-nums">
+                {toPersianDigits(balance.toLocaleString("en-US"))}
+                <TomanIcon className="size-5 text-muted-foreground" />
+              </p>
+            </div>
+          </div>
+
+          <Button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="w-full gap-1.5 sm:w-auto"
+          >
+            <Plus className="size-4" />
+            شارژ کیف پول
+          </Button>
+        </CardContent>
+      </Card>
+
+      {transactions.length === 0 ? (
+        <Card className="border-dashed border-border shadow-none">
+          <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+            <Wallet className="size-8 text-muted-foreground/60" />
+            <p className="text-sm text-muted-foreground">
+              هنوز تراکنشی برای کیف پول این کلینیک ثبت نشده است.
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-2.5">
+          {transactions.map((tx) => {
+            const isCredit = tx.type === "CREDIT" || tx.type === "CASHBACK";
+            return (
+              <Card key={tx.id} className="border-border/80 shadow-none">
+                <CardContent className="flex items-center justify-between gap-3 p-3.5">
+                  <div className="flex items-center gap-3">
+                    <div
+                      className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${
+                        isCredit
+                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                          : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                      }`}
+                    >
+                      {isCredit ? (
+                        <ArrowDownLeft className="size-4" />
+                      ) : (
+                        <ArrowUpRight className="size-4" />
+                      )}
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold">
+                        {SOURCE_LABELS[tx.source] ?? "تراکنش کیف پول"}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {tx.description || formatJalali(new Date(tx.createdAtIso))}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="text-end">
+                    <p
+                      className={`flex items-center justify-end gap-1 text-sm font-bold tabular-nums ${
+                        isCredit
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-rose-600 dark:text-rose-400"
+                      }`}
+                    >
+                      <span>{isCredit ? "+" : "-"}</span>
+                      {toPersianDigits(tx.amount.toLocaleString("en-US"))}
+                      <TomanIcon className="size-3.5" />
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {formatJalali(new Date(tx.createdAtIso))}
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      <ResponsiveDialog open={open} onOpenChange={setOpen} drawerPosition="bottom">
+        <ResponsiveDialogContent>
+          <ResponsiveDialogHeader>
+            <ResponsiveDialogTitle>شارژ کیف پول {clinicName}</ResponsiveDialogTitle>
+            <ResponsiveDialogDescription>
+              مبلغ دلخواه خود را انتخاب کنید. در حال حاضر درگاه پرداخت در حالت آزمایشی (Sandbox) فعال است.
+            </ResponsiveDialogDescription>
+          </ResponsiveDialogHeader>
+
+          <ResponsiveDialogPanel className="no-scrollbar max-h-[70vh] overflow-y-auto">
+            <FieldGroup className="space-y-4">
+              <div className="grid grid-cols-2 gap-2">
+                {PRESET_AMOUNTS.map((preset) => (
+                  <Button
+                    key={preset}
+                    type="button"
+                    variant={numericAmount === preset ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setAmountRaw(String(preset))}
+                    className="gap-1 tabular-nums"
+                  >
+                    {toPersianDigits(preset.toLocaleString("en-US"))}
+                    <TomanIcon className="size-3.5" />
+                  </Button>
+                ))}
+              </div>
+
+              <Field>
+                <FieldLabel htmlFor="wallet-topup-amount">مبلغ شارژ (تومان)</FieldLabel>
+                <Input
+                  id="wallet-topup-amount"
+                  dir="ltr"
+                  inputMode="numeric"
+                  value={
+                    numericAmount > 0
+                      ? toPersianDigits(numericAmount.toLocaleString("en-US"))
+                      : ""
+                  }
+                  onChange={(e) =>
+                    setAmountRaw(
+                      normalizePersianDigits(e.target.value).replace(/\D/g, "")
+                    )
+                  }
+                  placeholder="۲۵۰,۰۰۰"
+                  className="font-mono text-base"
+                  disabled={isPending}
+                />
+                <FieldDescription>
+                  حداقل مبلغ شارژ ۱۰,۰۰۰ تومان است.
+                </FieldDescription>
+              </Field>
+            </FieldGroup>
+          </ResponsiveDialogPanel>
+
+          <ResponsiveDialogFooter className="flex-col gap-2 sm:flex-row">
+            <ResponsiveDialogDesktopOnly>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setOpen(false)}
+                disabled={isPending}
+              >
+                انصراف
+              </Button>
+            </ResponsiveDialogDesktopOnly>
+
+            <Button
+              type="button"
+              variant="destructive"
+              className="w-full gap-1.5 sm:w-auto"
+              onClick={() => handleSandboxPayment("FAILED")}
+              disabled={isPending || numericAmount < 10_000}
+            >
+              <XCircle className="size-4" />
+              شبیه‌سازی ناموفق
+            </Button>
+
+            <Button
+              type="button"
+              className="w-full gap-1.5 sm:w-auto"
+              onClick={() => handleSandboxPayment("SUCCESS")}
+              disabled={isPending || numericAmount < 10_000}
+            >
+              <CheckCircle2 className="size-4" />
+              {isPending ? "در حال پردازش..." : "پرداخت موفق (تست)"}
+            </Button>
+          </ResponsiveDialogFooter>
+        </ResponsiveDialogContent>
+      </ResponsiveDialog>
+    </div>
+  );
+}
+]]></file>
+
+<file path="components/client-portal/clinics/clinic-attachments-tab.tsx"><![CDATA["use client";
+
+import { ExternalLink, FileText, Image as ImageIcon } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { formatJalali } from "@/lib/localization/jalali";
+
+export interface ClinicAttachmentItem {
+  id: string;
+  title: string;
+  fileUrl: string;
+  fileType: string | null;
+  createdAtIso: string;
+}
+
+function isImageAttachment(fileType: string | null, fileUrl: string): boolean {
+  if (fileType?.toLowerCase().startsWith("image/")) return true;
+  return /\.(png|jpe?g|webp|gif|avif)(\?.*)?$/i.test(fileUrl);
+}
+
+export function ClinicAttachmentsTab({
+  attachments,
+}: {
+  attachments: ClinicAttachmentItem[];
+}) {
+  if (attachments.length === 0) {
+    return (
+      <Card className="border-dashed border-border shadow-none">
+        <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+          <ImageIcon className="size-8 text-muted-foreground/60" />
+          <p className="text-sm text-muted-foreground">
+            هنوز تصویر یا مدرکی برای نمایش در این کلینیک ثبت نشده است.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {attachments.map((att) => {
+        const isImg = isImageAttachment(att.fileType, att.fileUrl);
+        return (
+          <Card key={att.id} className="overflow-hidden border-border/80 shadow-none">
+            {isImg ? (
+              <div className="aspect-video w-full overflow-hidden bg-muted">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={att.fileUrl}
+                  alt={att.title}
+                  className="size-full object-cover"
+                />
+              </div>
+            ) : (
+              <div className="flex aspect-video w-full items-center justify-center bg-muted/60 text-muted-foreground">
+                <FileText className="size-10" />
+              </div>
+            )}
+
+            <CardContent className="flex items-center justify-between gap-2 p-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{att.title}</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {formatJalali(new Date(att.createdAtIso))}
+                </p>
+              </div>
+              <a
+                href={att.fileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                aria-label={`مشاهده ${att.title}`}
+              >
+                <ExternalLink className="size-4" />
+              </a>
+            </CardContent>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+]]></file>
+
+<file path="components/client-portal/clinics/clinic-detail-client.tsx"><![CDATA["use client";
+
+import Link from "next/link";
+import {
+  ArrowRight,
+  Building2,
+  CalendarClock,
+  Image as ImageIcon,
+  MapPin,
+  Phone,
+  Stethoscope,
+  Wallet,
+} from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Card, CardContent } from "@/components/ui/card";
+import { toPersianDigits } from "@/lib/localization/persian-date";
+import {
+  ClinicServicesTab,
+  type ClinicServiceRecordItem,
+} from "./clinic-services-tab";
+import { ClinicWalletTab, type ClinicWalletTxItem } from "./clinic-wallet-tab";
+import {
+  ClinicAttachmentsTab,
+  type ClinicAttachmentItem,
+} from "./clinic-attachments-tab";
+
+interface ClinicDetailClientProps {
+  clinic: {
+    id: string;
+    name: string;
+    province: string | null;
+    city: string | null;
+    address: string | null;
+    landlinePhone: string | null;
+  };
+  walletBalance: number;
+  allowAttachmentsView: boolean;
+  initialTab: string;
+  services: ClinicServiceRecordItem[];
+  walletTransactions: ClinicWalletTxItem[];
+  attachments: ClinicAttachmentItem[];
+}
+
+export function ClinicDetailClient({
+  clinic,
+  walletBalance,
+  allowAttachmentsView,
+  initialTab,
+  services,
+  walletTransactions,
+  attachments,
+}: ClinicDetailClientProps) {
+  const validTabs = [
+    "services",
+    "wallet",
+    "appointments",
+    ...(allowAttachmentsView ? ["attachments"] : []),
+  ];
+  const defaultTab = validTabs.includes(initialTab) ? initialTab : "services";
+
+  const locationText = [clinic.province, clinic.city].filter(Boolean).join("، ");
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-2">
+        <Link
+          href="/dashboard/clinics"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowRight className="size-4" />
+          بازگشت به لیست کلینیک‌ها
+        </Link>
+      </div>
+
+      <Card className="border-border/80 shadow-none">
+        <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="flex items-start gap-3">
+            <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+              <Building2 className="size-6" />
+            </div>
+            <div>
+              <h1 className="text-lg font-bold sm:text-xl">{clinic.name}</h1>
+              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                {locationText && (
+                  <span className="flex items-center gap-1">
+                    <MapPin className="size-3.5" />
+                    {locationText}
+                  </span>
+                )}
+                {clinic.landlinePhone && (
+                  <span className="flex items-center gap-1 font-mono" dir="ltr">
+                    <Phone className="size-3.5" />
+                    {toPersianDigits(clinic.landlinePhone)}
+                  </span>
+                )}
+              </div>
+              {clinic.address && (
+                <p className="mt-1 text-xs text-muted-foreground">{clinic.address}</p>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Tabs defaultValue={defaultTab} dir="rtl" className="space-y-4">
+        <TabsList className="h-auto w-full flex-wrap justify-start gap-1 bg-muted/60 p-1 [&_[data-slot=tabs-indicator]]:hidden">
+          <TabsTrigger
+            value="services"
+            className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
+          >
+            <Stethoscope className="size-4" />
+            خدمات و هزینه‌ها
+          </TabsTrigger>
+
+          <TabsTrigger
+            value="wallet"
+            className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
+          >
+            <Wallet className="size-4" />
+            کیف پول
+          </TabsTrigger>
+
+          {allowAttachmentsView && (
+            <TabsTrigger
+              value="attachments"
+              className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
+            >
+              <ImageIcon className="size-4" />
+              مدارک و تصاویر
+            </TabsTrigger>
+          )}
+
+          <TabsTrigger
+            value="appointments"
+            className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
+          >
+            <CalendarClock className="size-4" />
+            نوبت‌ها
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="services">
+          <ClinicServicesTab services={services} />
+        </TabsContent>
+
+        <TabsContent value="wallet">
+          <ClinicWalletTab
+            clinicId={clinic.id}
+            clinicName={clinic.name}
+            balance={walletBalance}
+            transactions={walletTransactions}
+          />
+        </TabsContent>
+
+        {allowAttachmentsView && (
+          <TabsContent value="attachments">
+            <ClinicAttachmentsTab attachments={attachments} />
+          </TabsContent>
+        )}
+
+        <TabsContent value="appointments">
+          <Card className="border-dashed border-border shadow-none">
+            <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+              <CalendarClock className="size-8 text-muted-foreground/60" />
+              <p className="text-sm font-medium text-muted-foreground">
+                بخش رزرو آنلاین، مشاهده نوبت‌ها و درخواست جابه‌جایی در فاز ۵ فعال می‌شود.
+              </p>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+]]></file>
+
+<file path="app/dashboard/(portal)/clinics/[clinicId]/page.tsx"><![CDATA[import { notFound, redirect } from "next/navigation";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClientUser } from "@/lib/auth/client-session";
+import { ClinicDetailClient } from "@/components/client-portal/clinics/clinic-detail-client";
+
+export const dynamic = "force-dynamic";
+
+export default async function ClientClinicDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ clinicId: string }>;
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const user = await getCurrentClientUser();
+  if (!user) {
+    redirect("/dashboard/login");
+  }
+
+  const { clinicId } = await params;
+  const { tab } = await searchParams;
+
+  const client = await prisma.client.findUnique({
+    where: {
+      userId_clinicId: {
+        userId: user.id,
+        clinicId,
+      },
+    },
+    select: {
+      id: true,
+      walletBalance: true,
+      clinic: {
+        select: {
+          id: true,
+          name: true,
+          province: true,
+          city: true,
+          address: true,
+          landlinePhone: true,
+          clientPortalConfig: true,
+        },
+      },
+      providedServices: {
+        orderBy: { performedAt: "desc" },
+        select: {
+          id: true,
+          performedAt: true,
+          finalPrice: true,
+          description: true,
+          therapistNameSnapshot: true,
+          subService: {
+            select: {
+              title: true,
+              service: { select: { title: true } },
+            },
+          },
+          therapist: {
+            select: {
+              jobTitle: true,
+              user: { select: { fullName: true } },
+            },
+          },
+        },
+      },
+      walletTransactions: {
+        orderBy: { createdAt: "desc" },
+        take: 50,
+        select: {
+          id: true,
+          type: true,
+          source: true,
+          amount: true,
+          description: true,
+          createdAt: true,
+        },
+      },
+      attachments: {
+        where: { isVisibleToClient: true },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          title: true,
+          fileUrl: true,
+          fileType: true,
+          createdAt: true,
+        },
+      },
+    },
+  });
+
+  if (!client) {
+    notFound();
+  }
+
+  const portalCfg =
+    client.clinic.clientPortalConfig &&
+    typeof client.clinic.clientPortalConfig === "object" &&
+    !Array.isArray(client.clinic.clientPortalConfig)
+      ? (client.clinic.clientPortalConfig as Record<string, unknown>)
+      : {};
+
+  const allowAttachmentsView = Boolean(portalCfg.allowAttachmentsView);
+
+  return (
+    <ClinicDetailClient
+      clinic={{
+        id: client.clinic.id,
+        name: client.clinic.name,
+        province: client.clinic.province,
+        city: client.clinic.city,
+        address: client.clinic.address,
+        landlinePhone: client.clinic.landlinePhone,
+      }}
+      walletBalance={client.walletBalance}
+      allowAttachmentsView={allowAttachmentsView}
+      initialTab={tab ?? "services"}
+      services={client.providedServices.map((s) => ({
+        id: s.id,
+        serviceTitle: s.subService.service.title,
+        subServiceTitle: s.subService.title,
+        therapistName:
+          s.therapist?.user.fullName ||
+          s.therapistNameSnapshot ||
+          s.therapist?.jobTitle ||
+          null,
+        performedAtIso: s.performedAt.toISOString(),
+        finalPrice: s.finalPrice,
+        description: s.description,
+      }))}
+      walletTransactions={client.walletTransactions.map((tx) => ({
+        id: tx.id,
+        type: tx.type,
+        source: tx.source,
+        amount: tx.amount,
+        description: tx.description,
+        createdAtIso: tx.createdAt.toISOString(),
+      }))}
+      attachments={
+        allowAttachmentsView
+          ? client.attachments.map((a) => ({
+              id: a.id,
+              title: a.title,
+              fileUrl: a.fileUrl,
+              fileType: a.fileType,
+              createdAtIso: a.createdAt.toISOString(),
+            }))
+          : []
+      }
+    />
+  );
+}
+]]></file>
+
+<file path="app/dashboard/(portal)/clinics/[clinicId]/loading.tsx"><![CDATA[import { Skeleton } from "@/components/ui/skeleton";
+
+export default function ClientClinicDetailLoading() {
+  return (
+    <div className="space-y-5">
+      <Skeleton className="h-5 w-36" />
+      <Skeleton className="h-24 w-full rounded-2xl" />
+      <Skeleton className="h-10 w-full rounded-xl" />
+      <Skeleton className="h-28 w-full rounded-2xl" />
+      <Skeleton className="h-24 w-full rounded-2xl" />
+    </div>
+  );
+}
+]]></file>
+</files>
