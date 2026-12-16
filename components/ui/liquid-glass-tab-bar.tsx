@@ -30,36 +30,34 @@ const LENS_H = 410;
 const LENS_TOP = 40; // PILL_TOP - 57
 
 const CSS = `
-/* Light Mode: نوار روشن + شیشه شفاف + Glow تیره زیر لنز */
+/* Light Mode: نوار روشن بدون بوردر + لنز با حاشیه خیلی ملایم */
 .lgt-root {
   --lgt-pill-bg: #f8fafc;
-  --lgt-pill-border: rgba(15, 23, 42, 0.12);
   --lgt-pill-shadow: 0 40px 120px 4px rgba(28, 34, 42, 0.16), 0 8px 24px -8px rgba(0, 0, 0, 0.1);
   --lgt-lens-shadow: 0 18px 34px -16px rgba(10, 14, 20, 0.22);
   --lgt-glass-bg: linear-gradient(rgba(15, 23, 42, 0.08) 0, rgba(15, 23, 42, 0.03) 57px, rgba(15, 23, 42, 0.03) 349px, rgba(255, 255, 255, 0.22) 410px);
   --lgt-fringe: rgba(59, 130, 246, 0.35);
   --lgt-glow: rgba(15, 23, 42, 0.28);
-  --lgt-rim-border: rgba(15, 23, 42, 0.22);
-  --lgt-rim-top: rgba(255, 255, 255, 0.96);
-  --lgt-rim-bottom: rgba(15, 23, 42, 0.24);
+  --lgt-rim-border: rgba(15, 23, 42, 0.08);
+  --lgt-rim-top: rgba(255, 255, 255, 0.65);
+  --lgt-rim-bottom: rgba(15, 23, 42, 0.1);
   --lgt-icon-off: #94a3b8;
   --lgt-icon-on: #0f172a;
   --lgt-icon-glow: drop-shadow(0 0 6px rgba(15, 23, 42, 0.18));
   --lgt-sides: linear-gradient(90deg, #000 0 92px, transparent 142px calc(100% - 142px), #000 calc(100% - 92px));
 }
 
-/* Dark Mode: دقیقاً مشابه نمونه اصلی */
+/* Dark Mode: نوار مشکی بدون بوردر + لنز با حاشیه خیلی ملایم */
 .dark .lgt-root {
   --lgt-pill-bg: #0a0a0a;
-  --lgt-pill-border: rgba(255, 255, 255, 0.14);
   --lgt-pill-shadow: 0 40px 120px 4px rgba(0, 0, 0, 0.58), 0 8px 24px -8px rgba(0, 0, 0, 0.42);
   --lgt-lens-shadow: 0 18px 34px -16px rgba(0, 0, 0, 0.55);
   --lgt-glass-bg: linear-gradient(rgba(0, 0, 0, 0.16) 0, rgba(0, 0, 0, 0.1) 57px, rgba(0, 0, 0, 0.1) 349px, rgba(255, 255, 255, 0.14) 410px);
   --lgt-fringe: rgba(70, 120, 255, 0.55);
   --lgt-glow: rgba(165, 170, 175, 0.55);
-  --lgt-rim-border: rgba(236, 240, 242, 0.55);
-  --lgt-rim-top: rgba(255, 255, 255, 0.92);
-  --lgt-rim-bottom: rgba(255, 255, 255, 0.65);
+  --lgt-rim-border: rgba(236, 240, 242, 0.2);
+  --lgt-rim-top: rgba(255, 255, 255, 0.45);
+  --lgt-rim-bottom: rgba(255, 255, 255, 0.25);
   --lgt-icon-off: #52525b;
   --lgt-icon-on: #ffffff;
   --lgt-icon-glow: drop-shadow(0 0 3px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 10px rgba(255, 255, 255, 0.45));
@@ -86,7 +84,7 @@ const CSS = `
   height: ${PILL_H}px;
   border-radius: 146px;
   background: var(--lgt-pill-bg);
-  border: 4px solid var(--lgt-pill-border);
+  border: none;
   z-index: 1;
   box-shadow: var(--lgt-pill-shadow);
 }
@@ -178,7 +176,7 @@ const CSS = `
   height: ${PILL_H}px;
   border-radius: 146px;
   background: var(--lgt-pill-bg);
-  border: 4px solid var(--lgt-pill-border);
+  border: none;
 }
 
 .lgt-root .lgt-lc {
@@ -233,9 +231,9 @@ const CSS = `
   z-index: 4;
   pointer-events: none;
   box-shadow:
-    inset 0 0 0 4px var(--lgt-rim-border),
-    inset 0 5px 3px -2px var(--lgt-rim-top),
-    inset 0 -5px 3px -2px var(--lgt-rim-bottom);
+    inset 0 0 0 2.5px var(--lgt-rim-border),
+    inset 0 3.5px 2px -1.5px var(--lgt-rim-top),
+    inset 0 -3.5px 2px -1.5px var(--lgt-rim-bottom);
 }
 
 .lgt-root .lgt-item {
@@ -493,7 +491,7 @@ export function LiquidGlassTabBar({
                 </div>
               </div>
 
-              {/* Pill body inside the lens with intact border */}
+              {/* Pill body inside the lens without border */}
               <div ref={refrBodyRef} className="lgt-refr">
                 <div className="lgt-body" />
               </div>
