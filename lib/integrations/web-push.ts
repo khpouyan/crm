@@ -1,0 +1,94 @@
+import { sendNotification, setVapidDetails } from "web-push";
+import { prisma } from "@/lib/core/prisma";
+
+let vapidConfigured = false;
+
+function ensureVapidConfigured(): boolean {
+  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
+  const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
+  const subject =
+    process.env.VAPID_SUBJECT?.trim() || "mailto:support@clinito.ir";
+
+  if (!publicKey || !privateKey) {
+    return false;
+  }
+
+  if (!vapidConfigured) {
+    setVapidDetails(subject, publicKey, privateKey);
+    vapidConfigured = true;
+  }
+
+  return true;
+}
+
+export interface WebPushPayload {
+  title: string;
+  body: string;
+  url?: string;
+}
+
+/**
+ * ارسال پوش نوتیفیکیشن به تمام دستگاه‌های ثبت‌شده یک کاربر
+ */
+export async function sendWebPushToUser(
+  userId: string,
+  payload: WebPushPayload
+): Promise<{ sent: number; failed: number; configured: boolean }> {
+  if (!ensureVapidConfigured()) {
+    return { sent: 0, failed: 0, configured: false };
+  }
+
+  const subscriptions = await prisma.clientPushSubscription.findMany({
+    where: { userId },
+    select: {
+      id: true,
+      endpoint: true,
+      p256dh: true,
+      auth: true,
+    },
+  });
+
+  if (subscriptions.length === 0) {
+    return { sent: 0, failed: 0, configured: true };
+  }
+
+  let sent = 0;
+  let failed = 0;
+
+  await Promise.all(
+    subscriptions.map(async (sub) => {
+      try {
+        await sendNotification(
+          {
+            endpoint: sub.endpoint,
+            keys: {
+              p256dh: sub.p256dh,
+              auth: sub.auth,
+            },
+          },
+          JSON.stringify({
+            title: payload.title,
+            body: payload.body,
+            url: payload.url ?? "/dashboard/inbox",
+          })
+        );
+        sent += 1;
+      } catch (err: unknown) {
+        failed += 1;
+        const statusCode =
+          err && typeof err === "object" && "statusCode" in err
+            ? Number((err as { statusCode?: number }).statusCode)
+            : 0;
+
+        // پاک‌سازی خودکار اشتراک‌های منقضی یا لغوشده توسط مرورگر
+        if (statusCode === 404 || statusCode === 410) {
+          await prisma.clientPushSubscription
+            .delete({ where: { id: sub.id } })
+            .catch(() => {});
+        }
+      }
+    })
+  );
+
+  return { sent, failed, configured: true };
+}
