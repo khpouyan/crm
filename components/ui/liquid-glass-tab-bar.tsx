@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { cn } from "@/lib/core/utils";
 
 export interface LiquidGlassTabItem {
@@ -18,227 +18,337 @@ export interface LiquidGlassTabBarProps {
   className?: string;
 }
 
+// Stage coordinates matching the original LiquidGlassTabBar geometry
+const STAGE_W = 1800;
+const STAGE_H = 490;
+const PL = 120;
+const PILL_W = 1560;
+const PILL_H = 292;
+const PILL_TOP = 97;
+const LENS_W = 490;
+const LENS_H = 410;
+const LENS_TOP = 40; // PILL_TOP - 57
+
 const CSS = `
-/* Light Mode: نوار روشن + Glow تیره فقط روی بخش هم‌پوشان با نوار */
-.lgt-bar {
+/* Light Mode: نوار روشن + شیشه شفاف + Glow تیره زیر لنز */
+.lgt-root {
   --lgt-pill-bg: #f8fafc;
-  --lgt-pill-border: rgba(15, 23, 42, 0.09);
-  --lgt-pill-shadow: 0 18px 42px -8px rgba(15, 23, 42, 0.16), 0 4px 14px -2px rgba(15, 23, 42, 0.08);
-  --lgt-lens-shadow: 0 12px 24px -10px rgba(15, 23, 42, 0.24);
-  --lgt-glass-tint: linear-gradient(180deg, rgba(15, 23, 42, 0.08) 0%, rgba(15, 23, 42, 0.03) 20%, rgba(15, 23, 42, 0.03) 80%, rgba(255, 255, 255, 0.18) 100%);
-  --lgt-band-bg: rgba(241, 245, 249, 0.72);
-  --lgt-fringe: rgba(37, 99, 235, 0.65);
-  --lgt-glow: rgba(15, 23, 42, 0.34);
+  --lgt-pill-border: rgba(15, 23, 42, 0.12);
+  --lgt-pill-shadow: 0 40px 120px 4px rgba(28, 34, 42, 0.16), 0 8px 24px -8px rgba(0, 0, 0, 0.1);
+  --lgt-lens-shadow: 0 18px 34px -16px rgba(10, 14, 20, 0.22);
+  --lgt-glass-bg: linear-gradient(rgba(15, 23, 42, 0.08) 0, rgba(15, 23, 42, 0.03) 57px, rgba(15, 23, 42, 0.03) 349px, rgba(255, 255, 255, 0.22) 410px);
+  --lgt-fringe: rgba(59, 130, 246, 0.35);
+  --lgt-glow: rgba(15, 23, 42, 0.28);
   --lgt-rim-border: rgba(15, 23, 42, 0.22);
-  --lgt-rim-top: rgba(255, 255, 255, 0.95);
+  --lgt-rim-top: rgba(255, 255, 255, 0.96);
   --lgt-rim-bottom: rgba(15, 23, 42, 0.24);
-  --lgt-icon-inactive: #94a3b8;
-  --lgt-icon-hover: #475569;
-  --lgt-icon-active: #0f172a;
-  --lgt-icon-glow: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.2));
+  --lgt-icon-off: #94a3b8;
+  --lgt-icon-on: #0f172a;
+  --lgt-icon-glow: drop-shadow(0 0 6px rgba(15, 23, 42, 0.18));
+  --lgt-sides: linear-gradient(90deg, #000 0 92px, transparent 142px calc(100% - 142px), #000 calc(100% - 92px));
 }
 
-/* Dark Mode: نوار مشکی + Glow سفید ظریف فقط روی بخش هم‌پوشان با نوار */
-.dark .lgt-bar {
+/* Dark Mode: دقیقاً مشابه نمونه اصلی */
+.dark .lgt-root {
   --lgt-pill-bg: #0a0a0a;
-  --lgt-pill-border: rgba(255, 255, 255, 0.1);
-  --lgt-pill-shadow: 0 20px 48px -6px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.05);
-  --lgt-lens-shadow: 0 14px 28px -8px rgba(0, 0, 0, 0.7);
-  --lgt-glass-tint: linear-gradient(180deg, rgba(0, 0, 0, 0.16) 0%, rgba(0, 0, 0, 0.07) 20%, rgba(0, 0, 0, 0.08) 80%, rgba(255, 255, 255, 0.12) 100%);
-  --lgt-band-bg: rgba(24, 24, 27, 0.65);
-  --lgt-fringe: rgba(70, 120, 255, 0.85);
-  --lgt-glow: rgba(190, 198, 206, 0.55);
-  --lgt-rim-border: rgba(236, 240, 242, 0.48);
-  --lgt-rim-top: rgba(255, 255, 255, 0.9);
-  --lgt-rim-bottom: rgba(255, 255, 255, 0.58);
-  --lgt-icon-inactive: #52525b;
-  --lgt-icon-hover: #a1a1aa;
-  --lgt-icon-active: #ffffff;
-  --lgt-icon-glow: drop-shadow(0 0 3px rgba(255, 255, 255, 0.88)) drop-shadow(0 0 8px rgba(255, 255, 255, 0.35));
+  --lgt-pill-border: rgba(255, 255, 255, 0.14);
+  --lgt-pill-shadow: 0 40px 120px 4px rgba(0, 0, 0, 0.58), 0 8px 24px -8px rgba(0, 0, 0, 0.42);
+  --lgt-lens-shadow: 0 18px 34px -16px rgba(0, 0, 0, 0.55);
+  --lgt-glass-bg: linear-gradient(rgba(0, 0, 0, 0.16) 0, rgba(0, 0, 0, 0.1) 57px, rgba(0, 0, 0, 0.1) 349px, rgba(255, 255, 255, 0.14) 410px);
+  --lgt-fringe: rgba(70, 120, 255, 0.55);
+  --lgt-glow: rgba(165, 170, 175, 0.55);
+  --lgt-rim-border: rgba(236, 240, 242, 0.55);
+  --lgt-rim-top: rgba(255, 255, 255, 0.92);
+  --lgt-rim-bottom: rgba(255, 255, 255, 0.65);
+  --lgt-icon-off: #52525b;
+  --lgt-icon-on: #ffffff;
+  --lgt-icon-glow: drop-shadow(0 0 3px rgba(255, 255, 255, 0.9)) drop-shadow(0 0 10px rgba(255, 255, 255, 0.45));
 }
 
-.lgt-pill {
-  position: relative;
-  height: 54px;
-  border-radius: 9999px;
+.lgt-root * {
+  box-sizing: border-box;
+}
+
+.lgt-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: ${STAGE_W}px;
+  height: ${STAGE_H}px;
+  transform-origin: 0 0;
+}
+
+.lgt-root .lgt-pill {
+  position: absolute;
+  left: ${PL}px;
+  top: ${PILL_TOP}px;
+  width: ${PILL_W}px;
+  height: ${PILL_H}px;
+  border-radius: 146px;
   background: var(--lgt-pill-bg);
-  border: 1px solid var(--lgt-pill-border);
+  border: 4px solid var(--lgt-pill-border);
+  z-index: 1;
   box-shadow: var(--lgt-pill-shadow);
 }
 
-/* لنز بلندتر از نوار (86px در برابر 54px) */
-.lgt-lens,
-.lgt-rim {
+.lgt-root .lgt-lens {
   position: absolute;
-  top: -16px;
-  left: 0;
-  height: 86px;
-  border-radius: 32px;
+  top: ${LENS_TOP}px;
+  left: 65px;
+  width: ${LENS_W}px;
+  height: ${LENS_H}px;
+  border-radius: 150px;
+  z-index: 2;
   pointer-events: none;
-  will-change: transform, width;
-}
-
-.lgt-lens {
-  z-index: 10;
   box-shadow: var(--lgt-lens-shadow);
 }
 
-.lgt-clip {
+.lgt-root .lgt-clip {
   position: absolute;
   inset: 0;
-  border-radius: 32px;
+  border-radius: 150px;
   overflow: hidden;
-  box-shadow: inset 0 0 10px 1px rgba(0, 0, 0, 0.06);
+  box-shadow: inset 0 0 14px 1px rgba(0, 0, 0, 0.06);
 }
 
-.lgt-glass {
+.lgt-root .lgt-glass {
   position: absolute;
   inset: 0;
-  background: var(--lgt-glass-tint);
-  backdrop-filter: blur(10px) saturate(150%);
-  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  background: var(--lgt-glass-bg);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
 }
 
-/* لایه برش هم‌شکل با نوار اصلی (refr و refr2) */
-.lgt-refr {
+/* Pure CSS mask: keeps only the outer liquid meniscus corners while center stays 100% transparent */
+.lgt-root .lgt-wing-mask {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    #000 0px,
+    #000 84px,
+    transparent 112px,
+    transparent calc(100% - 112px),
+    #000 calc(100% - 84px),
+    #000 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    #000 0px,
+    #000 84px,
+    transparent 112px,
+    transparent calc(100% - 112px),
+    #000 calc(100% - 84px),
+    #000 100%
+  );
+}
+
+.lgt-root .lgt-refr {
   position: absolute;
   top: 0;
-  left: 0;
-  height: 86px;
-  border-radius: 27px / 43px;
+  left: 55px;
+  width: ${PILL_W}px;
+  height: ${LENS_H}px;
+  border-radius: 146px / 205px;
   overflow: hidden;
-  will-change: transform, width;
 }
 
-.lgt-refr-wing {
+.lgt-root .lgt-wing {
   position: absolute;
-  left: 27px;
-  right: 27px;
+  left: 146px;
+  right: 146px;
   background: var(--lgt-pill-bg);
 }
 
-.lgt-refr-wing-t {
+.lgt-root .lgt-wing.t {
   top: 0;
-  height: 17px;
+  height: 58px;
 }
 
-.lgt-refr-wing-b {
+.lgt-root .lgt-wing.b {
+  top: 348px;
   bottom: 0;
-  height: 17px;
 }
 
-.lgt-refr-body {
+.lgt-root .lgt-body {
   position: absolute;
   left: 0;
   right: 0;
-  top: 15px;
-  height: 56px;
-  border-radius: 9999px;
+  top: 57px;
+  height: ${PILL_H}px;
+  border-radius: 146px;
   background: var(--lgt-pill-bg);
+  border: 4px solid var(--lgt-pill-border);
 }
 
-/* نوارهای شیشه‌ای بالا و پایین که فقط وسط wing را می‌برند تا انحنای ذره‌بینی بماند */
-.lgt-band {
-  position: absolute;
-  left: 17px;
-  right: 17px;
-  pointer-events: none;
-  background: var(--lgt-band-bg);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-}
-
-.lgt-band-t {
-  top: 0;
-  height: 16px;
-  border-radius: 15px 15px 10px 10px / 11px 11px 8px 8px;
-}
-
-.lgt-band-b {
-  left: 15px;
-  right: 15px;
-  bottom: 0;
-  height: 16px;
-  border-radius: 10px 10px 0 0 / 8px 8px 0 0;
-}
-
-/* مختصات معکوس داخل refr2 تا fr و glow فقط روی بدنه نوار نمایش داده شوند و روی شیشه آزاد نیفتند */
-.lgt-lc {
+.lgt-root .lgt-lc {
   position: absolute;
   top: 0;
-  left: 0;
-  height: 86px;
-  will-change: transform, width;
+  left: -55px;
+  width: ${LENS_W}px;
+  height: ${LENS_H}px;
 }
 
-/* حاشیه کروماتیک آبی فقط در لبه‌های هم‌پوشان با نوار */
-.lgt-fr {
+.lgt-root .lgt-fr {
   position: absolute;
-  left: 17px;
-  right: 17px;
-  box-shadow: inset 2px 0 2px -1px var(--lgt-fringe), inset -2px 0 2px -1px var(--lgt-fringe);
-  -webkit-mask: linear-gradient(90deg, #000 0 14px, transparent 22px calc(100% - 22px), #000 calc(100% - 14px));
-  mask: linear-gradient(90deg, #000 0 14px, transparent 22px calc(100% - 22px), #000 calc(100% - 14px));
+  left: 87px;
+  right: 87px;
+  box-shadow:
+    inset 2px 0 2px -1px var(--lgt-fringe),
+    inset -2px 0 2px -1px var(--lgt-fringe);
+  -webkit-mask: linear-gradient(90deg, #000 0 22px, transparent 38px calc(100% - 38px), #000 calc(100% - 22px));
+  mask: linear-gradient(90deg, #000 0 22px, transparent 38px calc(100% - 38px), #000 calc(100% - 22px));
 }
 
-.lgt-fr-t {
+.lgt-root .lgt-fr.t {
   top: 0;
-  height: 16px;
-  border-radius: 15px 15px 10px 10px / 11px 11px 8px 8px;
+  height: 57px;
+  border-radius: 46px 46px 30px 30px / 31px 31px 26px 26px;
 }
 
-.lgt-fr-b {
-  left: 15px;
-  right: 15px;
-  bottom: 0;
-  height: 16px;
-  border-radius: 10px 10px 0 0 / 8px 8px 0 0;
+.lgt-root .lgt-fr.b {
+  left: 78px;
+  right: 78px;
+  top: 349px;
+  height: 61px;
+  border-radius: 26px 26px 0 0 / 22px 22px 0 0;
 }
 
-/* درخشش داخلی فقط در لبه‌ی هم‌پوشان با نوار (تیره در روز، روشن در شب) */
-.lgt-glow {
+.lgt-root .lgt-glow {
   position: absolute;
   inset: 0;
-  border-radius: 32px;
-  box-shadow: inset 0 0 18px 5px var(--lgt-glow);
-  -webkit-mask: linear-gradient(90deg, #000 0 22px, transparent 36px calc(100% - 36px), #000 calc(100% - 22px));
-  mask: linear-gradient(90deg, #000 0 22px, transparent 36px calc(100% - 36px), #000 calc(100% - 22px));
+  border-radius: 150px;
+  box-shadow: inset 0 0 26px 4px var(--lgt-glow);
+  -webkit-mask: var(--lgt-sides);
+  mask: var(--lgt-sides);
 }
 
-/* رینگ براق روی لنز */
-.lgt-rim {
-  z-index: 30;
+.lgt-root .lgt-rim {
+  position: absolute;
+  top: ${LENS_TOP}px;
+  left: 65px;
+  width: ${LENS_W}px;
+  height: ${LENS_H}px;
+  border-radius: 150px;
+  z-index: 4;
+  pointer-events: none;
   box-shadow:
-    inset 0 0 0 1.1px var(--lgt-rim-border),
-    inset 0 1.5px 1px -0.5px var(--lgt-rim-top),
-    inset 0 -1.5px 1px -0.5px var(--lgt-rim-bottom);
+    inset 0 0 0 4px var(--lgt-rim-border),
+    inset 0 5px 3px -2px var(--lgt-rim-top),
+    inset 0 -5px 3px -2px var(--lgt-rim-bottom);
 }
 
-.lgt-icon {
-  color: var(--lgt-icon-inactive);
-  transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), color 0.24s ease, filter 0.24s ease;
+.lgt-root .lgt-item {
+  all: unset;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  position: absolute;
+  top: ${PILL_TOP + 96}px;
+  width: 280px;
+  margin-left: -140px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.lgt-item:hover .lgt-icon {
-  color: var(--lgt-icon-hover);
+.lgt-root .lgt-ic {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--lgt-icon-off);
+  transition: color 0.24s ease, filter 0.24s ease;
 }
 
-.lgt-item[data-active="true"] .lgt-icon {
-  transform: translateY(-9px) scale(1.08);
-  color: var(--lgt-icon-active);
+.lgt-root .lgt-ic svg {
+  width: 96px;
+  height: 96px;
+  stroke-width: 2;
+}
+
+.lgt-root .lgt-badge {
+  position: absolute;
+  top: -22px;
+  right: -28px;
+  min-width: 72px;
+  height: 72px;
+  padding: 0 18px;
+  border-radius: 9999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 72px;
+  text-align: center;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28);
+}
+
+.lgt-root .lgt-lbl {
+  margin-top: 24px;
+  font-size: 46px;
+  line-height: 48px;
+  font-weight: 600;
+  color: var(--lgt-icon-on);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.24s ease;
+}
+
+.lgt-root .lgt-item:focus-visible .lgt-ic {
+  outline: 6px solid rgba(70, 120, 255, 0.9);
+  outline-offset: 14px;
+  border-radius: 20px;
+}
+
+.lgt-root .lgt-item.on {
+  transform: translateY(-38px);
+}
+
+.lgt-root .lgt-item.on .lgt-ic {
+  color: var(--lgt-icon-on);
   filter: var(--lgt-icon-glow);
 }
 
-.lgt-label {
-  color: var(--lgt-icon-active);
-  transition: opacity 0.24s ease, transform 0.24s ease;
+.lgt-root .lgt-item.on .lgt-lbl {
+  opacity: 1;
 }
 `;
 
-interface LensMeasure {
-  x: number;
-  w: number;
-  pillW: number;
+interface TabState {
+  lens: number;
+  x: number[];
+}
+
+function buildStates(count: number): TabState[] {
+  const n = Math.max(1, count);
+  const leftEdgeCenter = PL + 190; // 310 -> lens left = 65 (55px overhang)
+  const rightEdgeCenter = PL + PILL_W - 190; // 1490 -> lens right = 1735 (55px overhang)
+
+  // RTL order: index 0 ("خانه") is rightmost, index n-1 ("پروفایل") is leftmost
+  const baseCenters = Array.from({ length: n }, (_, idx) => {
+    if (n === 1) return (leftEdgeCenter + rightEdgeCenter) / 2;
+    const t = idx / (n - 1);
+    return rightEdgeCenter - t * (rightEdgeCenter - leftEdgeCenter);
+  });
+
+  return baseCenters.map((lensCenter, activeIdx) => {
+    const x = baseCenters.map((bx, j) => {
+      if (j === activeIdx) {
+        if (j === 0) return bx - 16;
+        if (j === n - 1) return bx + 16;
+        return bx;
+      }
+      const diff = bx - lensCenter;
+      const dir = diff === 0 ? 0 : Math.sign(diff);
+      const dist = Math.abs(diff);
+      const nudge = dist < 500 ? 22 : 10;
+      return bx + dir * nudge;
+    });
+
+    return { lens: lensCenter, x };
+  });
 }
 
 export function LiquidGlassTabBar({
@@ -247,96 +357,89 @@ export function LiquidGlassTabBar({
   onChange,
   className,
 }: LiquidGlassTabBarProps) {
-  const pillRef = useRef<HTMLDivElement>(null);
+  const states = useMemo(() => buildStates(items.length), [items.length]);
+  const safeIndex = Math.max(0, Math.min(items.length - 1, activeIndex));
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const lensRef = useRef<HTMLDivElement>(null);
   const rimRef = useRef<HTMLDivElement>(null);
-  const refrRef = useRef<HTMLDivElement>(null);
+  const refrWingsRef = useRef<HTMLDivElement>(null);
+  const refrBodyRef = useRef<HTMLDivElement>(null);
   const refr2Ref = useRef<HTMLDivElement>(null);
   const lcRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-  const curPosRef = useRef<LensMeasure | null>(null);
+  const curRef = useRef<TabState | null>(null);
   const rafRef = useRef<number>(0);
-  const [ready, setReady] = useState(false);
 
-  const measureTarget = (idx: number): LensMeasure | null => {
-    const pill = pillRef.current;
-    const btn = itemRefs.current[idx];
-    if (!pill || !btn) return null;
-
-    const pillRect = pill.getBoundingClientRect();
-    const btnRect = btn.getBoundingClientRect();
-    const w = Math.max(106, Math.min(124, btnRect.width + 26));
-    const centerX = btnRect.left - pillRect.left + btnRect.width / 2;
-
-    const overhang = 20;
-    let x = centerX - w / 2;
-
-    if (idx === 0 || idx === items.length - 1) {
-      if (centerX < pillRect.width / 2) {
-        x = -overhang;
-      } else {
-        x = pillRect.width - w + overhang;
-      }
-    } else {
-      x = Math.max(2, Math.min(pillRect.width - w - 2, x));
-    }
-
-    return { x, w, pillW: pillRect.width };
-  };
-
-  const paintLens = (pos: LensMeasure) => {
+  const paint = (st: TabState) => {
     const lens = lensRef.current;
     const rim = rimRef.current;
-    const refr = refrRef.current;
+    const refrWings = refrWingsRef.current;
+    const refrBody = refrBodyRef.current;
     const refr2 = refr2Ref.current;
     const lc = lcRef.current;
-    if (!lens || !rim || !refr || !refr2 || !lc) return;
+    if (!lens || !rim || !refrWings || !refrBody || !refr2 || !lc) return;
 
-    const transform = `translate3d(${pos.x}px, 0, 0)`;
-    const width = `${pos.w}px`;
-    lens.style.transform = transform;
-    lens.style.width = width;
-    rim.style.transform = transform;
-    rim.style.width = width;
-
-    const refrTransform = `translate3d(${-pos.x}px, 0, 0)`;
-    const refrWidth = `${pos.pillW}px`;
-    refr.style.width = refrWidth;
-    refr.style.transform = refrTransform;
-    refr2.style.width = refrWidth;
-    refr2.style.transform = refrTransform;
-
-    // معکوس کردن جابه‌جایی داخل refr2 تا fr و glow روی مختصات لنز بنشینند ولی توسط refr2 برش بخورند
-    lc.style.width = width;
-    lc.style.transform = transform;
+    const L = st.lens - LENS_W / 2;
+    lens.style.left = `${L}px`;
+    rim.style.left = `${L}px`;
+    const refrLeft = `${PL - L}px`;
+    refrWings.style.left = refrLeft;
+    refrBody.style.left = refrLeft;
+    refr2.style.left = refrLeft;
+    lc.style.left = `${L - PL}px`;
+    itemRefs.current.forEach((el, j) => {
+      if (el && st.x[j] !== undefined) {
+        el.style.left = `${st.x[j]}px`;
+      }
+    });
   };
 
   useEffect(() => {
-    const safeIdx = Math.max(0, Math.min(items.length - 1, activeIndex));
-    const target = measureTarget(safeIdx);
+    const root = rootRef.current;
+    const stage = stageRef.current;
+    if (!root || !stage) return;
+
+    const fit = () => {
+      const s = root.clientWidth / STAGE_W;
+      stage.style.transform = `scale(${s})`;
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(root);
+    fit();
+
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const target = states[safeIndex];
     if (!target) return;
 
-    const reduceMotion = window.matchMedia(
+    const reduce = window.matchMedia(
       "(prefers-reduced-motion: reduce)"
     ).matches;
 
-    if (!curPosRef.current || reduceMotion) {
-      curPosRef.current = target;
-      paintLens(target);
-      setReady(true);
+    if (
+      !curRef.current ||
+      curRef.current.x.length !== target.x.length ||
+      reduce
+    ) {
+      curRef.current = { lens: target.lens, x: [...target.x] };
+      paint(curRef.current);
       return;
     }
 
-    const from = { ...curPosRef.current };
+    const from = { lens: curRef.current.lens, x: [...curRef.current.x] };
     cancelAnimationFrame(rafRef.current);
 
-    // Damped spring (~14% overshoot, peak ~0.33s)
+    // Damped spring: ~14% overshoot, peak at 0.33s (exact original curve)
     const z = 0.53;
     const wn = 11.1;
     const wd = wn * Math.sqrt(1 - z * z);
     const k = z / Math.sqrt(1 - z * z);
-    const spring = (t: number) =>
+    const sp = (t: number) =>
       t <= 0
         ? 0
         : 1 - Math.exp(-z * wn * t) * (Math.cos(wd * t) + k * Math.sin(wd * t));
@@ -344,140 +447,101 @@ export function LiquidGlassTabBar({
     const t0 = performance.now();
     const tick = (now: number) => {
       const t = (now - t0) / 1000;
-      const p = t > 1.2 ? 1 : spring(t);
-      const next: LensMeasure = {
-        x: from.x + (target.x - from.x) * p,
-        w: from.w + (target.w - from.w) * p,
-        pillW: target.pillW,
+      const p = t > 1.2 ? 1 : sp(t);
+      const next: TabState = {
+        lens: from.lens + (target.lens - from.lens) * p,
+        x: from.x.map((v, j) => v + (target.x[j] - v) * p),
       };
-      curPosRef.current = next;
-      paintLens(next);
+      curRef.current = next;
+      paint(next);
       if (p !== 1) {
         rafRef.current = requestAnimationFrame(tick);
       }
     };
 
     rafRef.current = requestAnimationFrame(tick);
-    setReady(true);
-
     return () => cancelAnimationFrame(rafRef.current);
-  }, [activeIndex, items.length]);
-
-  useEffect(() => {
-    const pill = pillRef.current;
-    if (!pill) return;
-
-    const handleResize = () => {
-      const safeIdx = Math.max(0, Math.min(items.length - 1, activeIndex));
-      const target = measureTarget(safeIdx);
-      if (!target) return;
-      curPosRef.current = target;
-      paintLens(target);
-    };
-
-    const ro = new ResizeObserver(handleResize);
-    ro.observe(pill);
-    return () => ro.disconnect();
-  }, [activeIndex, items.length]);
+  }, [safeIndex, states]);
 
   return (
     <div
       className={cn(
-        "lgt-bar pointer-events-none flex w-full justify-center px-8 pb-3 pt-4",
+        "pointer-events-none flex w-full justify-center px-3",
         className
       )}
     >
-      <style>{CSS}</style>
-
       <div
-        ref={pillRef}
-        className="lgt-pill pointer-events-auto flex w-full max-w-[360px] items-center px-2"
+        ref={rootRef}
+        dir="ltr"
+        className="lgt-root pointer-events-auto relative w-full max-w-[390px]"
+        style={{ aspectRatio: `${STAGE_W} / ${STAGE_H}` }}
       >
-        {/* Liquid Glass Magnifying Lens */}
-        <div
-          ref={lensRef}
-          aria-hidden="true"
-          className={cn(
-            "lgt-lens transition-opacity duration-200",
-            ready ? "opacity-100" : "opacity-0"
-          )}
-        >
-          <div className="lgt-clip">
-            <div className="lgt-glass" />
-            <div ref={refrRef} className="lgt-refr">
-              <div className="lgt-refr-wing lgt-refr-wing-t" />
-              <div className="lgt-refr-body" />
-              <div className="lgt-refr-wing lgt-refr-wing-b" />
-            </div>
-            <div className="lgt-band lgt-band-t" />
-            <div className="lgt-band lgt-band-b" />
-            <div ref={refr2Ref} className="lgt-refr">
-              <div ref={lcRef} className="lgt-lc">
-                <div className="lgt-fr lgt-fr-t" />
-                <div className="lgt-fr lgt-fr-b" />
-                <div className="lgt-glow" />
+        <style>{CSS}</style>
+
+        <div ref={stageRef} className="lgt-stage">
+          <div className="lgt-pill" />
+
+          <div ref={lensRef} className="lgt-lens">
+            <div className="lgt-clip">
+              <div className="lgt-glass" />
+
+              {/* Pure CSS masked wings: keeps only outer meniscus corners */}
+              <div className="lgt-wing-mask">
+                <div ref={refrWingsRef} className="lgt-refr">
+                  <div className="lgt-wing t" />
+                  <div className="lgt-wing b" />
+                </div>
+              </div>
+
+              {/* Pill body inside the lens with intact border */}
+              <div ref={refrBodyRef} className="lgt-refr">
+                <div className="lgt-body" />
+              </div>
+
+              {/* Chromatic fringe & side glow strictly clipped to the pill */}
+              <div ref={refr2Ref} className="lgt-refr">
+                <div ref={lcRef} className="lgt-lc">
+                  <div className="lgt-fr t" />
+                  <div className="lgt-fr b" />
+                  <div className="lgt-glow" />
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        {/* Tab Buttons */}
-        <div
-          className="relative z-20 grid h-full w-full items-center"
-          style={{
-            gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`,
-          }}
-        >
           {items.map((item, idx) => {
-            const isActive = idx === activeIndex;
+            const isActive = idx === safeIndex;
+            const initialX = states[safeIndex]?.x[idx] ?? PL + PILL_W / 2;
             return (
               <button
                 key={item.id}
+                type="button"
                 ref={(el) => {
                   itemRefs.current[idx] = el;
                 }}
-                type="button"
-                data-active={isActive ? "true" : "false"}
+                className={`lgt-item${isActive ? " on" : ""}`}
                 aria-label={item.label}
                 aria-current={isActive ? "page" : undefined}
+                style={{ left: `${initialX}px` }}
                 onClick={() => onChange(idx)}
-                className="lgt-item relative flex h-full min-h-[44px] cursor-pointer flex-col items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-blue-400/80"
               >
-                <div className="lgt-icon relative flex items-center justify-center">
+                <span className="lgt-ic">
                   {item.icon}
                   {item.badge !== undefined &&
                     item.badge !== null &&
                     item.badge !== "" && (
-                      <span className="absolute -end-2 -top-1.5 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold leading-4 text-destructive-foreground shadow-xs">
-                        {item.badge}
-                      </span>
+                      <span className="lgt-badge">{item.badge}</span>
                     )}
-                </div>
-
-                <span
-                  className={cn(
-                    "lgt-label pointer-events-none absolute bottom-1 text-[10px] font-medium whitespace-nowrap",
-                    isActive
-                      ? "translate-y-0 opacity-100"
-                      : "translate-y-1 opacity-0"
-                  )}
-                >
+                </span>
+                <span dir="rtl" className="lgt-lbl">
                   {item.label}
                 </span>
               </button>
             );
           })}
-        </div>
 
-        {/* Specular Rim Overlay */}
-        <div
-          ref={rimRef}
-          aria-hidden="true"
-          className={cn(
-            "lgt-rim transition-opacity duration-200",
-            ready ? "opacity-100" : "opacity-0"
-          )}
-        />
+          <div ref={rimRef} className="lgt-rim" />
+        </div>
       </div>
     </div>
   );
