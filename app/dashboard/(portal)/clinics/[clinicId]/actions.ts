@@ -1,9 +1,19 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import {
+  AppointmentBookingSource,
+  AppointmentStatus,
+} from "@prisma/client";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClientUser } from "@/lib/auth/client-session";
 import { toPersianDigits } from "@/lib/localization/persian-date";
+import {
+  evaluateAppointmentSlot,
+  findAvailableSlotsForDate,
+  resolveCalendarDate,
+  type AvailableSlotSuggestion,
+} from "@/lib/domain/scheduling/availability";
 
 const MIN_TOPUP_TOMAN = 10_000;
 const MAX_TOPUP_TOMAN = 100_000_000;
@@ -64,7 +74,8 @@ export async function sandboxTopupClinicWalletAction(params: {
     if (params.outcome === "FAILED") {
       return {
         success: false,
-        error: "پرداخت در درگاه آزمایشی (Sandbox) ناموفق بود. مبلغی به کیف پول اضافه نشد.",
+        error:
+          "پرداخت در درگاه آزمایشی (Sandbox) ناموفق بود. مبلغی به کیف پول اضافه نشد.",
       };
     }
 
@@ -117,6 +128,311 @@ export async function sandboxTopupClinicWalletAction(params: {
     return {
       success: false,
       error: "خطا در شارژ کیف پول. لطفاً دوباره تلاش کنید.",
+    };
+  }
+}
+
+export async function getClientAvailableSlotsAction(params: {
+  clinicId: string;
+  serviceId: string;
+  subServiceId?: string | null;
+  therapistId?: string | null;
+  dateIso: string;
+}): Promise<{
+  success: boolean;
+  slots?: AvailableSlotSuggestion[];
+  blockingReasons?: string[];
+  error?: string;
+}> {
+  try {
+    const user = await getCurrentClientUser();
+    if (!user) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
+
+    const client = await prisma.client.findUnique({
+      where: {
+        userId_clinicId: { userId: user.id, clinicId: params.clinicId },
+      },
+      select: { id: true },
+    });
+
+    if (!client) {
+      return { success: false, error: "دسترسی به این کلینیک مجاز نیست." };
+    }
+
+    const result = await findAvailableSlotsForDate({
+      clinicId: params.clinicId,
+      serviceId: params.serviceId,
+      subServiceId:
+        params.subServiceId && params.subServiceId !== "NONE"
+          ? params.subServiceId
+          : null,
+      therapistId:
+        params.therapistId && params.therapistId !== "NONE"
+          ? params.therapistId
+          : null,
+      dateInput: new Date(params.dateIso),
+      includeConditionalOnCall: true,
+    });
+
+    return {
+      success: true,
+      slots: result.slots,
+      blockingReasons: result.blockingReasons,
+    };
+  } catch (err) {
+    console.error("getClientAvailableSlotsAction error:", err);
+    return {
+      success: false,
+      error: "خطا در دریافت زمان‌های خالی. لطفاً دوباره تلاش کنید.",
+    };
+  }
+}
+
+export async function bookClientAppointmentAction(params: {
+  clinicId: string;
+  serviceId: string;
+  subServiceId?: string | null;
+  therapistId?: string | null;
+  spaceId?: string | null;
+  dateIso: string;
+  startTime: string;
+  notes?: string;
+}): Promise<{
+  success: boolean;
+  error?: string;
+}> {
+  try {
+    const user = await getCurrentClientUser();
+    if (!user) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
+
+    const client = await prisma.client.findUnique({
+      where: {
+        userId_clinicId: { userId: user.id, clinicId: params.clinicId },
+      },
+      select: {
+        id: true,
+        clinicId: true,
+        clinic: { select: { name: true } },
+      },
+    });
+
+    if (!client) {
+      return { success: false, error: "پرونده شما در این کلینیک یافت نشد." };
+    }
+
+    const resolvedDate = resolveCalendarDate(new Date(params.dateIso));
+    if (!resolvedDate) {
+      return { success: false, error: "تاریخ انتخاب‌شده معتبر نیست." };
+    }
+
+    const cleanSubServiceId =
+      params.subServiceId && params.subServiceId !== "NONE"
+        ? params.subServiceId
+        : null;
+    const cleanTherapistId =
+      params.therapistId && params.therapistId !== "NONE"
+        ? params.therapistId
+        : null;
+    const cleanSpaceId =
+      params.spaceId && params.spaceId !== "NONE" ? params.spaceId : null;
+
+    const evalRes = await evaluateAppointmentSlot({
+      clinicId: params.clinicId,
+      clientId: client.id,
+      serviceId: params.serviceId,
+      subServiceId: cleanSubServiceId,
+      therapistId: cleanTherapistId,
+      spaceId: cleanSpaceId,
+      dateInput: resolvedDate.utcMidnight,
+      startTime: params.startTime,
+      bookingSource: AppointmentBookingSource.AUTO,
+    });
+
+    if (!evalRes.valid || !evalRes.computed || !evalRes.timing) {
+      return {
+        success: false,
+        error:
+          evalRes.reasons[0] ||
+          "زمان انتخاب‌شده دیگر در دسترس نیست. لطفاً ساعت دیگری انتخاب کنید.",
+      };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.appointment.create({
+        data: {
+          clinicId: params.clinicId,
+          clientId: client.id,
+          serviceId: params.serviceId,
+          subServiceId: cleanSubServiceId,
+          therapistId: cleanTherapistId,
+          spaceId: evalRes.resolvedSpaceId,
+          bookingSource: AppointmentBookingSource.AUTO,
+          status: AppointmentStatus.PENDING,
+          date: resolvedDate.utcMidnight,
+          arrivalTime: evalRes.computed!.arrivalTime,
+          startTime: evalRes.computed!.startTime,
+          endTime: evalRes.computed!.endTime,
+          blockEndTime: evalRes.computed!.blockEndTime,
+          timingMode: evalRes.timing!.timingMode,
+          prepBeforeMinutes: evalRes.timing!.prepBeforeMinutes,
+          durationMinutes: evalRes.timing!.durationMinutes,
+          stage1Minutes: evalRes.timing!.stage1Minutes,
+          freeGapMinutes: evalRes.timing!.freeGapMinutes,
+          stage2Minutes: evalRes.timing!.stage2Minutes,
+          restAfterMinutes: evalRes.timing!.restAfterMinutes,
+          requiresPrivacy: evalRes.timing!.requiresPrivacy,
+          notes: params.notes?.trim() || null,
+        },
+      });
+
+      await tx.clientNotification.create({
+        data: {
+          clinicId: params.clinicId,
+          clientId: client.id,
+          userId: user.id,
+          type: "APPOINTMENT",
+          title: "درخواست نوبت شما ثبت شد",
+          body: `نوبت شما برای تاریخ ${toPersianDigits(
+            resolvedDate.jalaliDisplay
+          )} ساعت ${toPersianDigits(
+            evalRes.computed!.startTime
+          )} در «${client.clinic.name}» ثبت شد و در انتظار تایید کلینیک است.`,
+        },
+      });
+    });
+
+    revalidatePath("/dashboard");
+    revalidatePath(`/dashboard/clinics/${params.clinicId}`);
+
+    return { success: true };
+  } catch (err) {
+    console.error("bookClientAppointmentAction error:", err);
+    return {
+      success: false,
+      error: "خطا در ثبت نوبت. لطفاً دوباره تلاش کنید.",
+    };
+  }
+}
+
+export async function requestAppointmentRescheduleAction(params: {
+  clinicId: string;
+  appointmentId: string;
+  requestedDateIso: string;
+  requestedStartTime: string;
+  reason?: string;
+}): Promise<{
+  success: boolean;
+  error?: string;
+}> {
+  try {
+    const user = await getCurrentClientUser();
+    if (!user) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
+
+    const appointment = await prisma.appointment.findFirst({
+      where: {
+        id: params.appointmentId,
+        clinicId: params.clinicId,
+        client: { userId: user.id },
+      },
+      select: {
+        id: true,
+        clientId: true,
+        clinicId: true,
+        serviceId: true,
+        subServiceId: true,
+        therapistId: true,
+        spaceId: true,
+        status: true,
+        clinic: { select: { name: true } },
+      },
+    });
+
+    if (!appointment) {
+      return { success: false, error: "نوبت موردنظر یافت نشد." };
+    }
+
+    if (
+      appointment.status !== AppointmentStatus.PENDING &&
+      appointment.status !== AppointmentStatus.CONFIRMED
+    ) {
+      return {
+        success: false,
+        error: "امکان درخواست جابه‌جایی برای این وضعیت نوبت وجود ندارد.",
+      };
+    }
+
+    const resolvedDate = resolveCalendarDate(new Date(params.requestedDateIso));
+    if (!resolvedDate) {
+      return { success: false, error: "تاریخ پیشنهادی معتبر نیست." };
+    }
+
+    const evalRes = await evaluateAppointmentSlot({
+      clinicId: appointment.clinicId,
+      clientId: appointment.clientId,
+      serviceId: appointment.serviceId,
+      subServiceId: appointment.subServiceId,
+      therapistId: appointment.therapistId,
+      spaceId: appointment.spaceId,
+      dateInput: resolvedDate.utcMidnight,
+      startTime: params.requestedStartTime,
+      bookingSource: AppointmentBookingSource.AUTO,
+      excludeAppointmentId: appointment.id,
+    });
+
+    if (!evalRes.valid) {
+      return {
+        success: false,
+        error:
+          evalRes.reasons[0] ||
+          "زمان پیشنهادی در دسترس نیست. لطفاً ساعت دیگری انتخاب کنید.",
+      };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.appointmentRescheduleRequest.create({
+        data: {
+          clinicId: appointment.clinicId,
+          clientId: appointment.clientId,
+          userId: user.id,
+          appointmentId: appointment.id,
+          requestedDate: resolvedDate.utcMidnight,
+          requestedStartTime: params.requestedStartTime,
+          reason: params.reason?.trim() || null,
+          status: "PENDING",
+        },
+      });
+
+      await tx.clientNotification.create({
+        data: {
+          clinicId: appointment.clinicId,
+          clientId: appointment.clientId,
+          userId: user.id,
+          type: "APPOINTMENT",
+          title: "درخواست جابه‌جایی نوبت ثبت شد",
+          body: `درخواست تغییر نوبت شما به تاریخ ${toPersianDigits(
+            resolvedDate.jalaliDisplay
+          )} ساعت ${toPersianDigits(params.requestedStartTime)} برای «${
+            appointment.clinic.name
+          }» ارسال شد.`,
+        },
+      });
+    });
+
+    revalidatePath("/dashboard");
+    revalidatePath(`/dashboard/clinics/${params.clinicId}`);
+
+    return { success: true };
+  } catch (err) {
+    console.error("requestAppointmentRescheduleAction error:", err);
+    return {
+      success: false,
+      error: "خطا در ثبت درخواست جابه‌جایی. لطفاً دوباره تلاش کنید.",
     };
   }
 }

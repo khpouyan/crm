@@ -20,74 +20,147 @@ export default async function ClientClinicDetailPage({
   const { clinicId } = await params;
   const { tab } = await searchParams;
 
-  const client = await prisma.client.findUnique({
-    where: {
-      userId_clinicId: {
-        userId: user.id,
+  const [client, bookableServices, bookableTherapists] = await Promise.all([
+    prisma.client.findUnique({
+      where: {
+        userId_clinicId: {
+          userId: user.id,
+          clinicId,
+        },
+      },
+      select: {
+        id: true,
+        walletBalance: true,
+        clinic: {
+          select: {
+            id: true,
+            name: true,
+            province: true,
+            city: true,
+            address: true,
+            landlinePhone: true,
+            clientPortalConfig: true,
+          },
+        },
+        providedServices: {
+          orderBy: { performedAt: "desc" },
+          select: {
+            id: true,
+            performedAt: true,
+            finalPrice: true,
+            description: true,
+            therapistNameSnapshot: true,
+            subService: {
+              select: {
+                title: true,
+                service: { select: { title: true } },
+              },
+            },
+            therapist: {
+              select: {
+                jobTitle: true,
+                user: { select: { fullName: true } },
+              },
+            },
+          },
+        },
+        walletTransactions: {
+          orderBy: { createdAt: "desc" },
+          take: 50,
+          select: {
+            id: true,
+            type: true,
+            source: true,
+            amount: true,
+            description: true,
+            createdAt: true,
+          },
+        },
+        attachments: {
+          where: { isVisibleToClient: true },
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            title: true,
+            fileUrl: true,
+            fileType: true,
+            createdAt: true,
+          },
+        },
+        appointments: {
+          orderBy: [{ date: "desc" }, { startTime: "desc" }],
+          take: 50,
+          select: {
+            id: true,
+            serviceId: true,
+            subServiceId: true,
+            therapistId: true,
+            date: true,
+            startTime: true,
+            endTime: true,
+            status: true,
+            service: { select: { title: true } },
+            subService: { select: { title: true } },
+            therapist: {
+              select: {
+                jobTitle: true,
+                user: { select: { fullName: true } },
+              },
+            },
+            rescheduleRequests: {
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: {
+                requestedDate: true,
+                requestedStartTime: true,
+                status: true,
+                clinicResponse: true,
+              },
+            },
+          },
+        },
+        callCenterLogs: {
+          orderBy: { calledAt: "desc" },
+          take: 50,
+          select: {
+            id: true,
+            direction: true,
+            phoneNumber: true,
+            durationSeconds: true,
+            status: true,
+            summary: true,
+            recordingUrl: true,
+            calledAt: true,
+          },
+        },
+      },
+    }),
+    prisma.service.findMany({
+      where: { clinicId },
+      orderBy: { title: "asc" },
+      select: {
+        id: true,
+        title: true,
+        subServices: {
+          orderBy: { title: "asc" },
+          select: { id: true, title: true, price: true },
+        },
+      },
+    }),
+    prisma.clinicUser.findMany({
+      where: {
         clinicId,
+        deletedAt: null,
+        isActive: true,
+        canBeTherapist: true,
       },
-    },
-    select: {
-      id: true,
-      walletBalance: true,
-      clinic: {
-        select: {
-          id: true,
-          name: true,
-          province: true,
-          city: true,
-          address: true,
-          landlinePhone: true,
-          clientPortalConfig: true,
-        },
+      select: {
+        id: true,
+        jobTitle: true,
+        user: { select: { fullName: true } },
       },
-      providedServices: {
-        orderBy: { performedAt: "desc" },
-        select: {
-          id: true,
-          performedAt: true,
-          finalPrice: true,
-          description: true,
-          therapistNameSnapshot: true,
-          subService: {
-            select: {
-              title: true,
-              service: { select: { title: true } },
-            },
-          },
-          therapist: {
-            select: {
-              jobTitle: true,
-              user: { select: { fullName: true } },
-            },
-          },
-        },
-      },
-      walletTransactions: {
-        orderBy: { createdAt: "desc" },
-        take: 50,
-        select: {
-          id: true,
-          type: true,
-          source: true,
-          amount: true,
-          description: true,
-          createdAt: true,
-        },
-      },
-      attachments: {
-        where: { isVisibleToClient: true },
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          title: true,
-          fileUrl: true,
-          fileType: true,
-          createdAt: true,
-        },
-      },
-    },
-  });
+    }),
+  ]);
 
   if (!client) {
     notFound();
@@ -101,6 +174,8 @@ export default async function ClientClinicDetailPage({
       : {};
 
   const allowAttachmentsView = Boolean(portalCfg.allowAttachmentsView);
+  const showCallCenterTab =
+    Boolean(portalCfg.callCenterEnabled) || client.callCenterLogs.length > 0;
 
   return (
     <ClinicDetailClient
@@ -114,6 +189,7 @@ export default async function ClientClinicDetailPage({
       }}
       walletBalance={client.walletBalance}
       allowAttachmentsView={allowAttachmentsView}
+      showCallCenterTab={showCallCenterTab}
       initialTab={tab ?? "services"}
       services={client.providedServices.map((s) => ({
         id: s.id,
@@ -147,6 +223,46 @@ export default async function ClientClinicDetailPage({
             }))
           : []
       }
+      appointments={client.appointments.map((a) => {
+        const latestReq = a.rescheduleRequests[0] ?? null;
+        return {
+          id: a.id,
+          serviceId: a.serviceId,
+          subServiceId: a.subServiceId,
+          therapistId: a.therapistId,
+          serviceTitle: a.service.title,
+          subServiceTitle: a.subService?.title ?? null,
+          therapistName:
+            a.therapist?.user.fullName || a.therapist?.jobTitle || null,
+          dateIso: a.date.toISOString(),
+          startTime: a.startTime,
+          endTime: a.endTime,
+          status: a.status,
+          latestReschedule: latestReq
+            ? {
+                requestedDateIso: latestReq.requestedDate.toISOString(),
+                requestedStartTime: latestReq.requestedStartTime,
+                status: latestReq.status,
+                clinicResponse: latestReq.clinicResponse,
+              }
+            : null,
+        };
+      })}
+      bookableServices={bookableServices}
+      bookableTherapists={bookableTherapists.map((t) => ({
+        id: t.id,
+        name: t.user.fullName || t.jobTitle,
+      }))}
+      callCenterLogs={client.callCenterLogs.map((c) => ({
+        id: c.id,
+        direction: c.direction,
+        phoneNumber: c.phoneNumber,
+        durationSeconds: c.durationSeconds,
+        status: c.status,
+        summary: c.summary,
+        recordingUrl: c.recordingUrl,
+        calledAtIso: c.calledAt.toISOString(),
+      }))}
     />
   );
 }

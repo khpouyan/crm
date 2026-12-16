@@ -1,177 +1,20 @@
 <files>
-<file path="app/dashboard/(portal)/clinics/page.tsx"><![CDATA[import Link from "next/link";
-import { redirect } from "next/navigation";
-import { ArrowLeft, Building2, MapPin, Stethoscope, Wallet } from "lucide-react";
-import { prisma } from "@/lib/core/prisma";
-import { getCurrentClientUser } from "@/lib/auth/client-session";
-import { Card, CardContent } from "@/components/ui/card";
-import { TomanIcon } from "@/components/ui/toman-icon";
-import { toPersianDigits } from "@/lib/localization/persian-date";
-
-export const dynamic = "force-dynamic";
-
-export default async function ClientClinicsListPage() {
-  const user = await getCurrentClientUser();
-  if (!user) {
-    redirect("/dashboard/login");
-  }
-
-  const clientRecords = await prisma.client.findMany({
-    where: { userId: user.id },
-    select: {
-      id: true,
-      clinicId: true,
-      walletBalance: true,
-      clinic: {
-        select: {
-          id: true,
-          name: true,
-          province: true,
-          city: true,
-          address: true,
-        },
-      },
-      providedServices: {
-        select: { finalPrice: true },
-      },
-    },
-    orderBy: { updatedAt: "desc" },
-  });
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
-          کلینیک‌های من
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          لیست کلینیک‌ها و مطب‌هایی که در آن‌ها پرونده یا سابقه خدمات دارید
-        </p>
-      </div>
-
-      {clientRecords.length === 0 ? (
-        <Card className="border-dashed border-border shadow-none">
-          <CardContent className="flex flex-col items-center justify-center gap-3 py-14 text-center">
-            <div className="flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
-              <Building2 className="size-6" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-semibold">
-                هنوز پرونده‌ای در کلینیک‌ها ثبت نشده است
-              </p>
-              <p className="text-xs text-muted-foreground">
-                پس از اولین مراجعه یا ثبت نوبت با شماره موبایل شما، کلینیک مربوطه در اینجا نمایش داده می‌شود.
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {clientRecords.map((item) => {
-            const totalSpent = item.providedServices.reduce(
-              (sum, s) => sum + (s.finalPrice || 0),
-              0
-            );
-            const locationText = [item.clinic.province, item.clinic.city]
-              .filter(Boolean)
-              .join("، ");
-
-            return (
-              <Link
-                key={item.id}
-                href={`/dashboard/clinics/${item.clinicId}`}
-                className="group block"
-              >
-                <Card className="h-full border-border/80 shadow-none transition-colors hover:border-primary/40 hover:bg-card/80">
-                  <CardContent className="flex h-full flex-col justify-between gap-4 p-4 sm:p-5">
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2.5">
-                          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                            <Building2 className="size-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <h2 className="truncate text-base font-bold group-hover:text-primary">
-                              {item.clinic.name}
-                            </h2>
-                            {locationText && (
-                              <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                                <MapPin className="size-3 shrink-0" />
-                                <span className="truncate">{locationText}</span>
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                        <ArrowLeft className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-x-0.5 group-hover:text-primary" />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2.5 rounded-xl bg-muted/50 p-3 text-xs">
-                      <div>
-                        <p className="flex items-center gap-1 text-muted-foreground">
-                          <Stethoscope className="size-3.5" />
-                          خدمات و هزینه
-                        </p>
-                        <p className="mt-1 font-semibold tabular-nums">
-                          {toPersianDigits(String(item.providedServices.length))} خدمت
-                        </p>
-                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
-                          {toPersianDigits(totalSpent.toLocaleString("en-US"))}
-                          <TomanIcon className="size-3" />
-                        </p>
-                      </div>
-
-                      <div className="border-s border-border/70 ps-2.5">
-                        <p className="flex items-center gap-1 text-muted-foreground">
-                          <Wallet className="size-3.5" />
-                          کیف پول کلینیک
-                        </p>
-                        <p className="mt-1 flex items-center gap-1 font-bold text-primary tabular-nums">
-                          {toPersianDigits(
-                            item.walletBalance.toLocaleString("en-US")
-                          )}
-                          <TomanIcon className="size-3.5" />
-                        </p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </Link>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-]]></file>
-
-<file path="app/dashboard/(portal)/clinics/loading.tsx"><![CDATA[import { Skeleton } from "@/components/ui/skeleton";
-
-export default function ClientClinicsListLoading() {
-  return (
-    <div className="space-y-6">
-      <div className="space-y-2">
-        <Skeleton className="h-7 w-40" />
-        <Skeleton className="h-4 w-72" />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Skeleton className="h-40 rounded-2xl" />
-        <Skeleton className="h-40 rounded-2xl" />
-        <Skeleton className="h-40 rounded-2xl" />
-        <Skeleton className="h-40 rounded-2xl" />
-      </div>
-    </div>
-  );
-}
-]]></file>
-
 <file path="app/dashboard/(portal)/clinics/[clinicId]/actions.ts"><![CDATA["use server";
 
 import { revalidatePath } from "next/cache";
+import {
+  AppointmentBookingSource,
+  AppointmentStatus,
+} from "@prisma/client";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClientUser } from "@/lib/auth/client-session";
 import { toPersianDigits } from "@/lib/localization/persian-date";
+import {
+  evaluateAppointmentSlot,
+  findAvailableSlotsForDate,
+  resolveCalendarDate,
+  type AvailableSlotSuggestion,
+} from "@/lib/domain/scheduling/availability";
 
 const MIN_TOPUP_TOMAN = 10_000;
 const MAX_TOPUP_TOMAN = 100_000_000;
@@ -232,7 +75,8 @@ export async function sandboxTopupClinicWalletAction(params: {
     if (params.outcome === "FAILED") {
       return {
         success: false,
-        error: "پرداخت در درگاه آزمایشی (Sandbox) ناموفق بود. مبلغی به کیف پول اضافه نشد.",
+        error:
+          "پرداخت در درگاه آزمایشی (Sandbox) ناموفق بود. مبلغی به کیف پول اضافه نشد.",
       };
     }
 
@@ -288,123 +132,329 @@ export async function sandboxTopupClinicWalletAction(params: {
     };
   }
 }
-]]></file>
 
-<file path="components/client-portal/clinics/clinic-services-tab.tsx"><![CDATA["use client";
+export async function getClientAvailableSlotsAction(params: {
+  clinicId: string;
+  serviceId: string;
+  subServiceId?: string | null;
+  therapistId?: string | null;
+  dateIso: string;
+}): Promise<{
+  success: boolean;
+  slots?: AvailableSlotSuggestion[];
+  blockingReasons?: string[];
+  error?: string;
+}> {
+  try {
+    const user = await getCurrentClientUser();
+    if (!user) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
 
-import { Calendar, ReceiptText, Stethoscope } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
-import { TomanIcon } from "@/components/ui/toman-icon";
-import { formatJalali } from "@/lib/localization/jalali";
-import { toPersianDigits } from "@/lib/localization/persian-date";
+    const client = await prisma.client.findUnique({
+      where: {
+        userId_clinicId: { userId: user.id, clinicId: params.clinicId },
+      },
+      select: { id: true },
+    });
 
-export interface ClinicServiceRecordItem {
-  id: string;
-  serviceTitle: string;
-  subServiceTitle: string;
-  therapistName: string | null;
-  performedAtIso: string;
-  finalPrice: number;
-  description: string | null;
+    if (!client) {
+      return { success: false, error: "دسترسی به این کلینیک مجاز نیست." };
+    }
+
+    const result = await findAvailableSlotsForDate({
+      clinicId: params.clinicId,
+      serviceId: params.serviceId,
+      subServiceId:
+        params.subServiceId && params.subServiceId !== "NONE"
+          ? params.subServiceId
+          : null,
+      therapistId:
+        params.therapistId && params.therapistId !== "NONE"
+          ? params.therapistId
+          : null,
+      dateInput: new Date(params.dateIso),
+      includeConditionalOnCall: true,
+    });
+
+    return {
+      success: true,
+      slots: result.slots,
+      blockingReasons: result.blockingReasons,
+    };
+  } catch (err) {
+    console.error("getClientAvailableSlotsAction error:", err);
+    return {
+      success: false,
+      error: "خطا در دریافت زمان‌های خالی. لطفاً دوباره تلاش کنید.",
+    };
+  }
 }
 
-export function ClinicServicesTab({
-  services,
-}: {
-  services: ClinicServiceRecordItem[];
-}) {
-  const totalSpent = services.reduce((sum, s) => sum + (s.finalPrice || 0), 0);
+export async function bookClientAppointmentAction(params: {
+  clinicId: string;
+  serviceId: string;
+  subServiceId?: string | null;
+  therapistId?: string | null;
+  spaceId?: string | null;
+  dateIso: string;
+  startTime: string;
+  notes?: string;
+}): Promise<{
+  success: boolean;
+  error?: string;
+}> {
+  try {
+    const user = await getCurrentClientUser();
+    if (!user) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
 
-  return (
-    <div className="space-y-4">
-      <Card className="border-border/80 bg-muted/40 shadow-none">
-        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <ReceiptText className="size-4" />
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">مجموع هزینه خدمات در این کلینیک</p>
-              <p className="mt-0.5 flex items-center gap-1 text-base font-bold tabular-nums">
-                {toPersianDigits(totalSpent.toLocaleString("en-US"))}
-                <TomanIcon className="size-4 text-muted-foreground" />
-              </p>
-            </div>
-          </div>
-          <span className="text-xs font-medium text-muted-foreground">
-            تعداد کل: {toPersianDigits(String(services.length))} خدمت
-          </span>
-        </CardContent>
-      </Card>
+    const client = await prisma.client.findUnique({
+      where: {
+        userId_clinicId: { userId: user.id, clinicId: params.clinicId },
+      },
+      select: {
+        id: true,
+        clinicId: true,
+        clinic: { select: { name: true } },
+      },
+    });
 
-      {services.length === 0 ? (
-        <Card className="border-dashed border-border shadow-none">
-          <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-            <Stethoscope className="size-8 text-muted-foreground/60" />
-            <p className="text-sm text-muted-foreground">
-              هنوز خدمتی در این کلینیک برای شما ثبت نشده است.
-            </p>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-2.5">
-          {services.map((item) => (
-            <Card key={item.id} className="border-border/80 shadow-none">
-              <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="space-y-1">
-                  <p className="text-sm font-bold">
-                    {item.serviceTitle}
-                    {item.subServiceTitle ? ` — ${item.subServiceTitle}` : ""}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1">
-                      <Calendar className="size-3.5" />
-                      {formatJalali(new Date(item.performedAtIso))}
-                    </span>
-                    {item.therapistName && (
-                      <span className="flex items-center gap-1">
-                        <Stethoscope className="size-3.5" />
-                        {item.therapistName}
-                      </span>
-                    )}
-                  </div>
-                  {item.description && (
-                    <p className="pt-1 text-xs text-muted-foreground">
-                      {item.description}
-                    </p>
-                  )}
-                </div>
+    if (!client) {
+      return { success: false, error: "پرونده شما در این کلینیک یافت نشد." };
+    }
 
-                <div className="flex shrink-0 items-center gap-1 self-end rounded-lg bg-muted/60 px-3 py-1.5 text-sm font-bold tabular-nums sm:self-center">
-                  {toPersianDigits(item.finalPrice.toLocaleString("en-US"))}
-                  <TomanIcon className="size-3.5 text-muted-foreground" />
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+    const resolvedDate = resolveCalendarDate(new Date(params.dateIso));
+    if (!resolvedDate) {
+      return { success: false, error: "تاریخ انتخاب‌شده معتبر نیست." };
+    }
+
+    const cleanSubServiceId =
+      params.subServiceId && params.subServiceId !== "NONE"
+        ? params.subServiceId
+        : null;
+    const cleanTherapistId =
+      params.therapistId && params.therapistId !== "NONE"
+        ? params.therapistId
+        : null;
+    const cleanSpaceId =
+      params.spaceId && params.spaceId !== "NONE" ? params.spaceId : null;
+
+    const evalRes = await evaluateAppointmentSlot({
+      clinicId: params.clinicId,
+      clientId: client.id,
+      serviceId: params.serviceId,
+      subServiceId: cleanSubServiceId,
+      therapistId: cleanTherapistId,
+      spaceId: cleanSpaceId,
+      dateInput: resolvedDate.utcMidnight,
+      startTime: params.startTime,
+      bookingSource: AppointmentBookingSource.AUTO,
+    });
+
+    if (!evalRes.valid || !evalRes.computed || !evalRes.timing) {
+      return {
+        success: false,
+        error:
+          evalRes.reasons[0] ||
+          "زمان انتخاب‌شده دیگر در دسترس نیست. لطفاً ساعت دیگری انتخاب کنید.",
+      };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.appointment.create({
+        data: {
+          clinicId: params.clinicId,
+          clientId: client.id,
+          serviceId: params.serviceId,
+          subServiceId: cleanSubServiceId,
+          therapistId: cleanTherapistId,
+          spaceId: evalRes.resolvedSpaceId,
+          bookingSource: AppointmentBookingSource.AUTO,
+          status: AppointmentStatus.PENDING,
+          date: resolvedDate.utcMidnight,
+          arrivalTime: evalRes.computed!.arrivalTime,
+          startTime: evalRes.computed!.startTime,
+          endTime: evalRes.computed!.endTime,
+          blockEndTime: evalRes.computed!.blockEndTime,
+          timingMode: evalRes.timing!.timingMode,
+          prepBeforeMinutes: evalRes.timing!.prepBeforeMinutes,
+          durationMinutes: evalRes.timing!.durationMinutes,
+          stage1Minutes: evalRes.timing!.stage1Minutes,
+          freeGapMinutes: evalRes.timing!.freeGapMinutes,
+          stage2Minutes: evalRes.timing!.stage2Minutes,
+          restAfterMinutes: evalRes.timing!.restAfterMinutes,
+          requiresPrivacy: evalRes.timing!.requiresPrivacy,
+          notes: params.notes?.trim() || null,
+        },
+      });
+
+      await tx.clientNotification.create({
+        data: {
+          clinicId: params.clinicId,
+          clientId: client.id,
+          userId: user.id,
+          type: "APPOINTMENT",
+          title: "درخواست نوبت شما ثبت شد",
+          body: `نوبت شما برای تاریخ ${toPersianDigits(
+            resolvedDate.jalaliDisplay
+          )} ساعت ${toPersianDigits(
+            evalRes.computed!.startTime
+          )} در «${client.clinic.name}» ثبت شد و در انتظار تایید کلینیک است.`,
+        },
+      });
+    });
+
+    revalidatePath("/dashboard");
+    revalidatePath(`/dashboard/clinics/${params.clinicId}`);
+
+    return { success: true };
+  } catch (err) {
+    console.error("bookClientAppointmentAction error:", err);
+    return {
+      success: false,
+      error: "خطا در ثبت نوبت. لطفاً دوباره تلاش کنید.",
+    };
+  }
+}
+
+export async function requestAppointmentRescheduleAction(params: {
+  clinicId: string;
+  appointmentId: string;
+  requestedDateIso: string;
+  requestedStartTime: string;
+  reason?: string;
+}): Promise<{
+  success: boolean;
+  error?: string;
+}> {
+  try {
+    const user = await getCurrentClientUser();
+    if (!user) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
+
+    const appointment = await prisma.appointment.findFirst({
+      where: {
+        id: params.appointmentId,
+        clinicId: params.clinicId,
+        client: { userId: user.id },
+      },
+      select: {
+        id: true,
+        clientId: true,
+        clinicId: true,
+        serviceId: true,
+        subServiceId: true,
+        therapistId: true,
+        spaceId: true,
+        status: true,
+        clinic: { select: { name: true } },
+      },
+    });
+
+    if (!appointment) {
+      return { success: false, error: "نوبت موردنظر یافت نشد." };
+    }
+
+    if (
+      appointment.status !== AppointmentStatus.PENDING &&
+      appointment.status !== AppointmentStatus.CONFIRMED
+    ) {
+      return {
+        success: false,
+        error: "امکان درخواست جابه‌جایی برای این وضعیت نوبت وجود ندارد.",
+      };
+    }
+
+    const resolvedDate = resolveCalendarDate(new Date(params.requestedDateIso));
+    if (!resolvedDate) {
+      return { success: false, error: "تاریخ پیشنهادی معتبر نیست." };
+    }
+
+    const evalRes = await evaluateAppointmentSlot({
+      clinicId: appointment.clinicId,
+      clientId: appointment.clientId,
+      serviceId: appointment.serviceId,
+      subServiceId: appointment.subServiceId,
+      therapistId: appointment.therapistId,
+      spaceId: appointment.spaceId,
+      dateInput: resolvedDate.utcMidnight,
+      startTime: params.requestedStartTime,
+      bookingSource: AppointmentBookingSource.AUTO,
+      excludeAppointmentId: appointment.id,
+    });
+
+    if (!evalRes.valid) {
+      return {
+        success: false,
+        error:
+          evalRes.reasons[0] ||
+          "زمان پیشنهادی در دسترس نیست. لطفاً ساعت دیگری انتخاب کنید.",
+      };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.appointmentRescheduleRequest.create({
+        data: {
+          clinicId: appointment.clinicId,
+          clientId: appointment.clientId,
+          userId: user.id,
+          appointmentId: appointment.id,
+          requestedDate: resolvedDate.utcMidnight,
+          requestedStartTime: params.requestedStartTime,
+          reason: params.reason?.trim() || null,
+          status: "PENDING",
+        },
+      });
+
+      await tx.clientNotification.create({
+        data: {
+          clinicId: appointment.clinicId,
+          clientId: appointment.clientId,
+          userId: user.id,
+          type: "APPOINTMENT",
+          title: "درخواست جابه‌جایی نوبت ثبت شد",
+          body: `درخواست تغییر نوبت شما به تاریخ ${toPersianDigits(
+            resolvedDate.jalaliDisplay
+          )} ساعت ${toPersianDigits(params.requestedStartTime)} برای «${
+            appointment.clinic.name
+          }» ارسال شد.`,
+        },
+      });
+    });
+
+    revalidatePath("/dashboard");
+    revalidatePath(`/dashboard/clinics/${params.clinicId}`);
+
+    return { success: true };
+  } catch (err) {
+    console.error("requestAppointmentRescheduleAction error:", err);
+    return {
+      success: false,
+      error: "خطا در ثبت درخواست جابه‌جایی. لطفاً دوباره تلاش کنید.",
+    };
+  }
 }
 ]]></file>
 
-<file path="components/client-portal/clinics/clinic-wallet-tab.tsx"><![CDATA["use client";
+<file path="components/client-portal/clinics/book-appointment-dialog.tsx"><![CDATA["use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import {
-  ArrowDownLeft,
-  ArrowUpRight,
-  CheckCircle2,
-  Plus,
-  Wallet,
-  XCircle,
-} from "lucide-react";
+import { CalendarPlus, Clock, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   ResponsiveDialog,
   ResponsiveDialogContent,
@@ -415,65 +465,145 @@ import {
   ResponsiveDialogPanel,
   ResponsiveDialogTitle,
 } from "@/components/ui/responsive-dialog";
-import { TomanIcon } from "@/components/ui/toman-icon";
 import { toastManager } from "@/components/ui/toast";
-import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
-import { formatJalali } from "@/lib/localization/jalali";
 import { toPersianDigits } from "@/lib/localization/persian-date";
-import { sandboxTopupClinicWalletAction } from "@/app/dashboard/(portal)/clinics/[clinicId]/actions";
+import type { AvailableSlotSuggestion } from "@/lib/domain/scheduling/availability";
+import {
+  bookClientAppointmentAction,
+  getClientAvailableSlotsAction,
+} from "@/app/dashboard/(portal)/clinics/[clinicId]/actions";
 
-export interface ClinicWalletTxItem {
+export interface BookableServiceOption {
   id: string;
-  type: string;
-  source: string;
-  amount: number;
-  description: string | null;
-  createdAtIso: string;
+  title: string;
+  subServices: Array<{ id: string; title: string; price: number }>;
 }
 
-const PRESET_AMOUNTS = [100_000, 250_000, 500_000, 1_000_000];
+export interface BookableTherapistOption {
+  id: string;
+  name: string;
+}
 
-const SOURCE_LABELS: Record<string, string> = {
-  PORTAL_TOPUP: "شارژ آنلاین",
-  PROFILE_REWARD: "پاداش تکمیل پروفایل",
-  CASHBACK: "کش‌بک",
-  INVOICE_PAYMENT: "پرداخت فاکتور",
-  DEPOSIT: "بیعانه نوبت",
-  MANUAL: "تراکنش دستی کلینیک",
-};
-
-export function ClinicWalletTab({
-  clinicId,
-  clinicName,
-  balance,
-  transactions,
-}: {
+interface BookAppointmentDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   clinicId: string;
   clinicName: string;
-  balance: number;
-  transactions: ClinicWalletTxItem[];
-}) {
+  services: BookableServiceOption[];
+  therapists: BookableTherapistOption[];
+}
+
+export function BookAppointmentDialog({
+  open,
+  onOpenChange,
+  clinicId,
+  clinicName,
+  services,
+  therapists,
+}: BookAppointmentDialogProps) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [amountRaw, setAmountRaw] = useState("250000");
+  const [serviceId, setServiceId] = useState(services[0]?.id ?? "NONE");
+  const [subServiceId, setSubServiceId] = useState("NONE");
+  const [therapistId, setTherapistId] = useState("NONE");
+  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  const [slots, setSlots] = useState<AvailableSlotSuggestion[]>([]);
+  const [blockingReasons, setBlockingReasons] = useState<string[]>([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [selectedSlot, setSelectedSlot] =
+    useState<AvailableSlotSuggestion | null>(null);
+  const [notes, setNotes] = useState("");
   const [isPending, startTransition] = useTransition();
 
-  const numericAmount = Number(
-    normalizePersianDigits(amountRaw).replace(/\D/g, "") || "0"
+  const activeService = useMemo(
+    () => services.find((s) => s.id === serviceId),
+    [services, serviceId]
   );
 
-  const handleSandboxPayment = (outcome: "SUCCESS" | "FAILED") => {
+  const serviceItems = useMemo(
+    () => [
+      { value: "NONE", label: "انتخاب خدمت" },
+      ...services.map((s) => ({ value: s.id, label: s.title })),
+    ],
+    [services]
+  );
+
+  const subServiceItems = useMemo(
+    () => [
+      { value: "NONE", label: "بدون زیرخدمت خاص" },
+      ...(activeService?.subServices ?? []).map((ss) => ({
+        value: ss.id,
+        label: ss.title,
+      })),
+    ],
+    [activeService]
+  );
+
+  const therapistItems = useMemo(
+    () => [
+      { value: "NONE", label: "فرقی نمی‌کند (اولین پزشک آزاد)" },
+      ...therapists.map((t) => ({ value: t.id, label: t.name })),
+    ],
+    [therapists]
+  );
+
+  useEffect(() => {
+    setSubServiceId("NONE");
+  }, [serviceId]);
+
+  useEffect(() => {
+    if (!open || !selectedDate || !serviceId || serviceId === "NONE") {
+      setSlots([]);
+      setBlockingReasons([]);
+      setSelectedSlot(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingSlots(true);
+    setSelectedSlot(null);
+
+    getClientAvailableSlotsAction({
+      clinicId,
+      serviceId,
+      subServiceId,
+      therapistId,
+      dateIso: selectedDate.toISOString(),
+    }).then((res) => {
+      if (cancelled) return;
+      setLoadingSlots(false);
+      if (!res.success) {
+        setSlots([]);
+        setBlockingReasons([res.error || "خطا در دریافت زمان‌های آزاد"]);
+        return;
+      }
+      setSlots(res.slots ?? []);
+      setBlockingReasons(res.blockingReasons ?? []);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, clinicId, serviceId, subServiceId, therapistId, selectedDate]);
+
+  const handleBook = () => {
+    if (!selectedDate || !selectedSlot || serviceId === "NONE") return;
+
     startTransition(async () => {
-      const res = await sandboxTopupClinicWalletAction({
+      const res = await bookClientAppointmentAction({
         clinicId,
-        amount: numericAmount,
-        outcome,
+        serviceId,
+        subServiceId,
+        therapistId: selectedSlot.therapistId ?? therapistId,
+        spaceId: selectedSlot.spaceId,
+        dateIso: selectedDate.toISOString(),
+        startTime: selectedSlot.startTime,
+        notes,
       });
 
       if (!res.success) {
         toastManager.add({
           type: "error",
-          title: "شارژ کیف پول انجام نشد",
+          title: "ثبت نوبت ناموفق بود",
           description: res.error,
         });
         return;
@@ -481,102 +611,608 @@ export function ClinicWalletTab({
 
       toastManager.add({
         type: "success",
-        title: "کیف پول شارژ شد",
-        description: `مبلغ ${toPersianDigits(
-          numericAmount.toLocaleString("en-US")
-        )} تومان به کیف پول «${clinicName}» اضافه شد.`,
+        title: "نوبت ثبت شد",
+        description: `درخواست نوبت ساعت ${toPersianDigits(
+          selectedSlot.startTime
+        )} در «${clinicName}» ثبت شد.`,
       });
-      setOpen(false);
+      onOpenChange(false);
+      setNotes("");
+      setSelectedSlot(null);
       router.refresh();
     });
   };
 
   return (
-    <div className="space-y-4">
-      <Card className="border-primary/25 bg-primary/5 shadow-none">
-        <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
-          <div className="flex items-center gap-3">
-            <div className="flex size-11 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
-              <Wallet className="size-5" />
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">
-                موجودی کیف پول شما در {clinicName}
-              </p>
-              <p className="mt-0.5 flex items-center gap-1.5 text-2xl font-bold tabular-nums">
-                {toPersianDigits(balance.toLocaleString("en-US"))}
-                <TomanIcon className="size-5 text-muted-foreground" />
-              </p>
-            </div>
-          </div>
+    <ResponsiveDialog open={open} onOpenChange={onOpenChange} drawerPosition="bottom">
+      <ResponsiveDialogContent>
+        <ResponsiveDialogHeader>
+          <ResponsiveDialogTitle>رزرو نوبت جدید</ResponsiveDialogTitle>
+          <ResponsiveDialogDescription>
+            خدمت و تاریخ موردنظر خود را در «{clinicName}» انتخاب کنید تا زمان‌های آزاد نمایش داده شود.
+          </ResponsiveDialogDescription>
+        </ResponsiveDialogHeader>
+
+        <ResponsiveDialogPanel className="no-scrollbar max-h-[70vh] overflow-y-auto">
+          <FieldGroup className="space-y-4">
+            <Field>
+              <FieldLabel>خدمت</FieldLabel>
+              <Select
+                value={serviceId}
+                items={serviceItems}
+                onValueChange={(v) => setServiceId(v || "NONE")}
+                disabled={isPending}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="انتخاب خدمت" />
+                </SelectTrigger>
+                <SelectContent>
+                  {serviceItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+
+            {activeService && activeService.subServices.length > 0 && (
+              <Field>
+                <FieldLabel>زیرخدمت (اختیاری)</FieldLabel>
+                <Select
+                  value={subServiceId}
+                  items={subServiceItems}
+                  onValueChange={(v) => setSubServiceId(v || "NONE")}
+                  disabled={isPending}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {subServiceItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+
+            {therapists.length > 0 && (
+              <Field>
+                <FieldLabel>پزشک / تراپیست (اختیاری)</FieldLabel>
+                <Select
+                  value={therapistId}
+                  items={therapistItems}
+                  onValueChange={(v) => setTherapistId(v || "NONE")}
+                  disabled={isPending}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {therapistItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+
+            <Field>
+              <FieldLabel>تاریخ نوبت (شمسی)</FieldLabel>
+              <DatePicker
+                calendarType="shamsi"
+                value={selectedDate}
+                onValueChange={setSelectedDate}
+                placeholder="انتخاب تاریخ"
+                className="w-full"
+                disabled={isPending}
+              />
+            </Field>
+
+            {selectedDate && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold">ساعات آزاد موجود:</p>
+                {loadingSlots ? (
+                  <div className="flex items-center justify-center gap-2 rounded-xl border border-border py-6 text-xs text-muted-foreground">
+                    <Loader2 className="size-4 animate-spin" />
+                    در حال بررسی زمان‌های خالی...
+                  </div>
+                ) : slots.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+                    {blockingReasons[0] ||
+                      "در این تاریخ زمان خالی یافت نشد. لطفاً روز دیگری انتخاب کنید."}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                    {slots.map((slot) => {
+                      const active =
+                        selectedSlot?.startTime === slot.startTime &&
+                        selectedSlot?.spaceId === slot.spaceId;
+                      return (
+                        <Button
+                          key={`${slot.startTime}-${slot.spaceId ?? "any"}`}
+                          type="button"
+                          size="sm"
+                          variant={active ? "default" : "outline"}
+                          onClick={() => setSelectedSlot(slot)}
+                          className="gap-1 font-mono text-xs tabular-nums"
+                        >
+                          <Clock className="size-3" />
+                          {toPersianDigits(slot.startTime)}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <Field>
+              <FieldLabel htmlFor="book-notes">توضیحات برای کلینیک (اختیاری)</FieldLabel>
+              <Textarea
+                id="book-notes"
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="اگر نکته‌ای برای پذیرش دارید بنویسید..."
+                disabled={isPending}
+              />
+            </Field>
+          </FieldGroup>
+        </ResponsiveDialogPanel>
+
+        <ResponsiveDialogFooter>
+          <ResponsiveDialogDesktopOnly>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={isPending}
+            >
+              انصراف
+            </Button>
+          </ResponsiveDialogDesktopOnly>
 
           <Button
             type="button"
-            onClick={() => setOpen(true)}
+            className="w-full gap-1.5 sm:w-auto"
+            onClick={handleBook}
+            disabled={isPending || !selectedSlot}
+          >
+            <CalendarPlus className="size-4" />
+            {isPending ? "در حال ثبت..." : "ثبت نهایی نوبت"}
+          </Button>
+        </ResponsiveDialogFooter>
+      </ResponsiveDialogContent>
+    </ResponsiveDialog>
+  );
+}
+]]></file>
+
+<file path="components/client-portal/clinics/reschedule-appointment-dialog.tsx"><![CDATA["use client";
+
+import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Clock, Loader2, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/textarea";
+import { DatePicker } from "@/components/ui/date-picker";
+import {
+  ResponsiveDialog,
+  ResponsiveDialogContent,
+  ResponsiveDialogDescription,
+  ResponsiveDialogDesktopOnly,
+  ResponsiveDialogFooter,
+  ResponsiveDialogHeader,
+  ResponsiveDialogPanel,
+  ResponsiveDialogTitle,
+} from "@/components/ui/responsive-dialog";
+import { toastManager } from "@/components/ui/toast";
+import { toPersianDigits } from "@/lib/localization/persian-date";
+import type { AvailableSlotSuggestion } from "@/lib/domain/scheduling/availability";
+import {
+  getClientAvailableSlotsAction,
+  requestAppointmentRescheduleAction,
+} from "@/app/dashboard/(portal)/clinics/[clinicId]/actions";
+
+export interface RescheduleTargetAppointment {
+  id: string;
+  serviceId: string;
+  subServiceId: string | null;
+  therapistId: string | null;
+  serviceTitle: string;
+}
+
+interface RescheduleAppointmentDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  clinicId: string;
+  appointment: RescheduleTargetAppointment | null;
+}
+
+export function RescheduleAppointmentDialog({
+  open,
+  onOpenChange,
+  clinicId,
+  appointment,
+}: RescheduleAppointmentDialogProps) {
+  const router = useRouter();
+  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  const [slots, setSlots] = useState<AvailableSlotSuggestion[]>([]);
+  const [blockingReasons, setBlockingReasons] = useState<string[]>([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+  const [selectedTime, setSelectedTime] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (!open || !appointment || !selectedDate) {
+      setSlots([]);
+      setBlockingReasons([]);
+      setSelectedTime(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingSlots(true);
+    setSelectedTime(null);
+
+    getClientAvailableSlotsAction({
+      clinicId,
+      serviceId: appointment.serviceId,
+      subServiceId: appointment.subServiceId,
+      therapistId: appointment.therapistId,
+      dateIso: selectedDate.toISOString(),
+    }).then((res) => {
+      if (cancelled) return;
+      setLoadingSlots(false);
+      if (!res.success) {
+        setSlots([]);
+        setBlockingReasons([res.error || "خطا در بررسی زمان‌های آزاد"]);
+        return;
+      }
+      setSlots(res.slots ?? []);
+      setBlockingReasons(res.blockingReasons ?? []);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, clinicId, appointment, selectedDate]);
+
+  const handleSubmit = () => {
+    if (!appointment || !selectedDate || !selectedTime) return;
+
+    startTransition(async () => {
+      const res = await requestAppointmentRescheduleAction({
+        clinicId,
+        appointmentId: appointment.id,
+        requestedDateIso: selectedDate.toISOString(),
+        requestedStartTime: selectedTime,
+        reason,
+      });
+
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "ثبت درخواست ناموفق بود",
+          description: res.error,
+        });
+        return;
+      }
+
+      toastManager.add({
+        type: "success",
+        title: "درخواست جابه‌جایی ثبت شد",
+        description: "درخواست شما برای کلینیک ارسال شد و پس از تایید به شما اطلاع داده می‌شود.",
+      });
+      onOpenChange(false);
+      setReason("");
+      setSelectedDate(null);
+      setSelectedTime(null);
+      router.refresh();
+    });
+  };
+
+  return (
+    <ResponsiveDialog open={open} onOpenChange={onOpenChange} drawerPosition="bottom">
+      <ResponsiveDialogContent>
+        <ResponsiveDialogHeader>
+          <ResponsiveDialogTitle>درخواست جابه‌جایی نوبت</ResponsiveDialogTitle>
+          <ResponsiveDialogDescription>
+            تاریخ و ساعت جدید پیشنهادی خود برای «{appointment?.serviceTitle}» را انتخاب کنید.
+          </ResponsiveDialogDescription>
+        </ResponsiveDialogHeader>
+
+        <ResponsiveDialogPanel className="no-scrollbar max-h-[70vh] overflow-y-auto">
+          <FieldGroup className="space-y-4">
+            <Field>
+              <FieldLabel>تاریخ جدید پیشنهادی (شمسی)</FieldLabel>
+              <DatePicker
+                calendarType="shamsi"
+                value={selectedDate}
+                onValueChange={setSelectedDate}
+                placeholder="انتخاب تاریخ جدید"
+                className="w-full"
+                disabled={isPending}
+              />
+            </Field>
+
+            {selectedDate && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold">ساعات آزاد موجود:</p>
+                {loadingSlots ? (
+                  <div className="flex items-center justify-center gap-2 rounded-xl border border-border py-6 text-xs text-muted-foreground">
+                    <Loader2 className="size-4 animate-spin" />
+                    در حال بررسی زمان‌های خالی...
+                  </div>
+                ) : slots.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+                    {blockingReasons[0] || "در این تاریخ زمان خالی یافت نشد."}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                    {slots.map((slot) => (
+                      <Button
+                        key={`${slot.startTime}-${slot.spaceId ?? "any"}`}
+                        type="button"
+                        size="sm"
+                        variant={selectedTime === slot.startTime ? "default" : "outline"}
+                        onClick={() => setSelectedTime(slot.startTime)}
+                        className="gap-1 font-mono text-xs tabular-nums"
+                      >
+                        <Clock className="size-3" />
+                        {toPersianDigits(slot.startTime)}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <Field>
+              <FieldLabel htmlFor="reschedule-reason">علت جابه‌جایی (اختیاری)</FieldLabel>
+              <Textarea
+                id="reschedule-reason"
+                rows={2}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="توضیح کوتاه برای پذیرش کلینیک..."
+                disabled={isPending}
+              />
+            </Field>
+          </FieldGroup>
+        </ResponsiveDialogPanel>
+
+        <ResponsiveDialogFooter>
+          <ResponsiveDialogDesktopOnly>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={isPending}
+            >
+              انصراف
+            </Button>
+          </ResponsiveDialogDesktopOnly>
+
+          <Button
+            type="button"
+            className="w-full gap-1.5 sm:w-auto"
+            onClick={handleSubmit}
+            disabled={isPending || !selectedTime}
+          >
+            <RefreshCw className="size-4" />
+            {isPending ? "در حال ارسال..." : "ارسال درخواست جابه‌جایی"}
+          </Button>
+        </ResponsiveDialogFooter>
+      </ResponsiveDialogContent>
+    </ResponsiveDialog>
+  );
+}
+]]></file>
+
+<file path="components/client-portal/clinics/clinic-appointments-tab.tsx"><![CDATA["use client";
+
+import { useState } from "react";
+import {
+  CalendarClock,
+  CalendarPlus,
+  Clock,
+  RefreshCw,
+  Stethoscope,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { formatJalali } from "@/lib/localization/jalali";
+import { toPersianDigits } from "@/lib/localization/persian-date";
+import {
+  BookAppointmentDialog,
+  type BookableServiceOption,
+  type BookableTherapistOption,
+} from "./book-appointment-dialog";
+import {
+  RescheduleAppointmentDialog,
+  type RescheduleTargetAppointment,
+} from "./reschedule-appointment-dialog";
+
+export interface ClinicAppointmentItem {
+  id: string;
+  serviceId: string;
+  subServiceId: string | null;
+  therapistId: string | null;
+  serviceTitle: string;
+  subServiceTitle: string | null;
+  therapistName: string | null;
+  dateIso: string;
+  startTime: string;
+  endTime: string;
+  status: string;
+  latestReschedule: {
+    requestedDateIso: string;
+    requestedStartTime: string;
+    status: string;
+    clinicResponse: string | null;
+  } | null;
+}
+
+const STATUS_MAP: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
+  PENDING: { label: "در انتظار تایید", variant: "secondary" },
+  CONFIRMED: { label: "تایید شده", variant: "default" },
+  IN_PROGRESS: { label: "در حال انجام", variant: "default" },
+  COMPLETED: { label: "انجام شده", variant: "outline" },
+  CANCELED: { label: "لغو شده", variant: "destructive" },
+  NO_SHOW: { label: "عدم حضور", variant: "destructive" },
+};
+
+const RESCHEDULE_STATUS_LABELS: Record<string, string> = {
+  PENDING: "درخواست جابه‌جایی در انتظار بررسی",
+  APPROVED: "جابه‌جایی تایید شد",
+  REJECTED: "درخواست جابه‌جایی رد شد",
+};
+
+export function ClinicAppointmentsTab({
+  clinicId,
+  clinicName,
+  appointments,
+  bookableServices,
+  bookableTherapists,
+}: {
+  clinicId: string;
+  clinicName: string;
+  appointments: ClinicAppointmentItem[];
+  bookableServices: BookableServiceOption[];
+  bookableTherapists: BookableTherapistOption[];
+}) {
+  const [bookOpen, setBookOpen] = useState(false);
+  const [rescheduleTarget, setRescheduleTarget] =
+    useState<RescheduleTargetAppointment | null>(null);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-sm font-semibold">نوبت‌های شما در {clinicName}</p>
+          <p className="text-xs text-muted-foreground">
+            نوبت جدید رزرو کنید یا برای نوبت‌های آینده درخواست جابه‌جایی ثبت کنید.
+          </p>
+        </div>
+
+        {bookableServices.length > 0 && (
+          <Button
+            type="button"
+            onClick={() => setBookOpen(true)}
             className="w-full gap-1.5 sm:w-auto"
           >
-            <Plus className="size-4" />
-            شارژ کیف پول
+            <CalendarPlus className="size-4" />
+            رزرو نوبت جدید
           </Button>
-        </CardContent>
-      </Card>
+        )}
+      </div>
 
-      {transactions.length === 0 ? (
+      {appointments.length === 0 ? (
         <Card className="border-dashed border-border shadow-none">
           <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-            <Wallet className="size-8 text-muted-foreground/60" />
+            <CalendarClock className="size-8 text-muted-foreground/60" />
             <p className="text-sm text-muted-foreground">
-              هنوز تراکنشی برای کیف پول این کلینیک ثبت نشده است.
+              هنوز نوبتی در این کلینیک برای شما ثبت نشده است.
             </p>
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-2.5">
-          {transactions.map((tx) => {
-            const isCredit = tx.type === "CREDIT" || tx.type === "CASHBACK";
+        <div className="space-y-3">
+          {appointments.map((appt) => {
+            const st = STATUS_MAP[appt.status] ?? {
+              label: appt.status,
+              variant: "secondary" as const,
+            };
+            const canReschedule =
+              (appt.status === "PENDING" || appt.status === "CONFIRMED") &&
+              appt.latestReschedule?.status !== "PENDING";
+
             return (
-              <Card key={tx.id} className="border-border/80 shadow-none">
-                <CardContent className="flex items-center justify-between gap-3 p-3.5">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${
-                        isCredit
-                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                          : "bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                      }`}
-                    >
-                      {isCredit ? (
-                        <ArrowDownLeft className="size-4" />
-                      ) : (
-                        <ArrowUpRight className="size-4" />
-                      )}
+              <Card key={appt.id} className="border-border/80 shadow-none">
+                <CardContent className="space-y-3 p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-bold">
+                          {appt.serviceTitle}
+                          {appt.subServiceTitle
+                            ? ` — ${appt.subServiceTitle}`
+                            : ""}
+                        </p>
+                        <Badge variant={st.variant}>{st.label}</Badge>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                        <span className="flex items-center gap-1">
+                          <Clock className="size-3.5" />
+                          {formatJalali(new Date(appt.dateIso), { weekday: true })} —{" "}
+                          {toPersianDigits(appt.startTime)} تا{" "}
+                          {toPersianDigits(appt.endTime)}
+                        </span>
+                        {appt.therapistName && (
+                          <span className="flex items-center gap-1">
+                            <Stethoscope className="size-3.5" />
+                            {appt.therapistName}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-sm font-semibold">
-                        {SOURCE_LABELS[tx.source] ?? "تراکنش کیف پول"}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {tx.description || formatJalali(new Date(tx.createdAtIso))}
-                      </p>
-                    </div>
+
+                    {canReschedule && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="w-full shrink-0 gap-1.5 sm:w-auto"
+                        onClick={() =>
+                          setRescheduleTarget({
+                            id: appt.id,
+                            serviceId: appt.serviceId,
+                            subServiceId: appt.subServiceId,
+                            therapistId: appt.therapistId,
+                            serviceTitle: appt.serviceTitle,
+                          })
+                        }
+                      >
+                        <RefreshCw className="size-3.5" />
+                        درخواست جابه‌جایی
+                      </Button>
+                    )}
                   </div>
 
-                  <div className="text-end">
-                    <p
-                      className={`flex items-center justify-end gap-1 text-sm font-bold tabular-nums ${
-                        isCredit
-                          ? "text-emerald-600 dark:text-emerald-400"
-                          : "text-rose-600 dark:text-rose-400"
-                      }`}
-                    >
-                      <span>{isCredit ? "+" : "-"}</span>
-                      {toPersianDigits(tx.amount.toLocaleString("en-US"))}
-                      <TomanIcon className="size-3.5" />
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {formatJalali(new Date(tx.createdAtIso))}
-                    </p>
-                  </div>
+                  {appt.latestReschedule && (
+                    <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs">
+                      <p className="font-semibold text-primary">
+                        {RESCHEDULE_STATUS_LABELS[appt.latestReschedule.status] ??
+                          "وضعیت جابه‌جایی"}
+                      </p>
+                      <p className="mt-1 text-muted-foreground">
+                        زمان پیشنهادی:{" "}
+                        {formatJalali(
+                          new Date(appt.latestReschedule.requestedDateIso)
+                        )}{" "}
+                        ساعت{" "}
+                        {toPersianDigits(
+                          appt.latestReschedule.requestedStartTime
+                        )}
+                      </p>
+                      {appt.latestReschedule.clinicResponse && (
+                        <p className="mt-1 text-foreground">
+                          پاسخ کلینیک: {appt.latestReschedule.clinicResponse}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             );
@@ -584,131 +1220,72 @@ export function ClinicWalletTab({
         </div>
       )}
 
-      <ResponsiveDialog open={open} onOpenChange={setOpen} drawerPosition="bottom">
-        <ResponsiveDialogContent>
-          <ResponsiveDialogHeader>
-            <ResponsiveDialogTitle>شارژ کیف پول {clinicName}</ResponsiveDialogTitle>
-            <ResponsiveDialogDescription>
-              مبلغ دلخواه خود را انتخاب کنید. در حال حاضر درگاه پرداخت در حالت آزمایشی (Sandbox) فعال است.
-            </ResponsiveDialogDescription>
-          </ResponsiveDialogHeader>
+      <BookAppointmentDialog
+        open={bookOpen}
+        onOpenChange={setBookOpen}
+        clinicId={clinicId}
+        clinicName={clinicName}
+        services={bookableServices}
+        therapists={bookableTherapists}
+      />
 
-          <ResponsiveDialogPanel className="no-scrollbar max-h-[70vh] overflow-y-auto">
-            <FieldGroup className="space-y-4">
-              <div className="grid grid-cols-2 gap-2">
-                {PRESET_AMOUNTS.map((preset) => (
-                  <Button
-                    key={preset}
-                    type="button"
-                    variant={numericAmount === preset ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => setAmountRaw(String(preset))}
-                    className="gap-1 tabular-nums"
-                  >
-                    {toPersianDigits(preset.toLocaleString("en-US"))}
-                    <TomanIcon className="size-3.5" />
-                  </Button>
-                ))}
-              </div>
-
-              <Field>
-                <FieldLabel htmlFor="wallet-topup-amount">مبلغ شارژ (تومان)</FieldLabel>
-                <Input
-                  id="wallet-topup-amount"
-                  dir="ltr"
-                  inputMode="numeric"
-                  value={
-                    numericAmount > 0
-                      ? toPersianDigits(numericAmount.toLocaleString("en-US"))
-                      : ""
-                  }
-                  onChange={(e) =>
-                    setAmountRaw(
-                      normalizePersianDigits(e.target.value).replace(/\D/g, "")
-                    )
-                  }
-                  placeholder="۲۵۰,۰۰۰"
-                  className="font-mono text-base"
-                  disabled={isPending}
-                />
-                <FieldDescription>
-                  حداقل مبلغ شارژ ۱۰,۰۰۰ تومان است.
-                </FieldDescription>
-              </Field>
-            </FieldGroup>
-          </ResponsiveDialogPanel>
-
-          <ResponsiveDialogFooter className="flex-col gap-2 sm:flex-row">
-            <ResponsiveDialogDesktopOnly>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setOpen(false)}
-                disabled={isPending}
-              >
-                انصراف
-              </Button>
-            </ResponsiveDialogDesktopOnly>
-
-            <Button
-              type="button"
-              variant="destructive"
-              className="w-full gap-1.5 sm:w-auto"
-              onClick={() => handleSandboxPayment("FAILED")}
-              disabled={isPending || numericAmount < 10_000}
-            >
-              <XCircle className="size-4" />
-              شبیه‌سازی ناموفق
-            </Button>
-
-            <Button
-              type="button"
-              className="w-full gap-1.5 sm:w-auto"
-              onClick={() => handleSandboxPayment("SUCCESS")}
-              disabled={isPending || numericAmount < 10_000}
-            >
-              <CheckCircle2 className="size-4" />
-              {isPending ? "در حال پردازش..." : "پرداخت موفق (تست)"}
-            </Button>
-          </ResponsiveDialogFooter>
-        </ResponsiveDialogContent>
-      </ResponsiveDialog>
+      <RescheduleAppointmentDialog
+        open={Boolean(rescheduleTarget)}
+        onOpenChange={(open) => {
+          if (!open) setRescheduleTarget(null);
+        }}
+        clinicId={clinicId}
+        appointment={rescheduleTarget}
+      />
     </div>
   );
 }
 ]]></file>
 
-<file path="components/client-portal/clinics/clinic-attachments-tab.tsx"><![CDATA["use client";
+<file path="components/client-portal/clinics/clinic-call-center-tab.tsx"><![CDATA["use client";
 
-import { ExternalLink, FileText, Image as ImageIcon } from "lucide-react";
+import {
+  PhoneCall,
+  PhoneIncoming,
+  PhoneMissed,
+  PhoneOutgoing,
+  PlayCircle,
+} from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { formatJalali } from "@/lib/localization/jalali";
+import { toPersianDigits } from "@/lib/localization/persian-date";
 
-export interface ClinicAttachmentItem {
+export interface ClinicCallLogItem {
   id: string;
-  title: string;
-  fileUrl: string;
-  fileType: string | null;
-  createdAtIso: string;
+  direction: string;
+  phoneNumber: string;
+  durationSeconds: number;
+  status: string;
+  summary: string | null;
+  recordingUrl: string | null;
+  calledAtIso: string;
 }
 
-function isImageAttachment(fileType: string | null, fileUrl: string): boolean {
-  if (fileType?.toLowerCase().startsWith("image/")) return true;
-  return /\.(png|jpe?g|webp|gif|avif)(\?.*)?$/i.test(fileUrl);
+function formatDuration(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  if (m === 0) return `${toPersianDigits(String(s))} ثانیه`;
+  return `${toPersianDigits(String(m))} دقیقه و ${toPersianDigits(String(s))} ثانیه`;
 }
 
-export function ClinicAttachmentsTab({
-  attachments,
+export function ClinicCallCenterTab({
+  logs,
 }: {
-  attachments: ClinicAttachmentItem[];
+  logs: ClinicCallLogItem[];
 }) {
-  if (attachments.length === 0) {
+  if (logs.length === 0) {
     return (
       <Card className="border-dashed border-border shadow-none">
         <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-          <ImageIcon className="size-8 text-muted-foreground/60" />
+          <PhoneCall className="size-8 text-muted-foreground/60" />
           <p className="text-sm text-muted-foreground">
-            هنوز تصویر یا مدرکی برای نمایش در این کلینیک ثبت نشده است.
+            هنوز تماسی در گزارش کال‌سنتر برای شما ثبت نشده است.
           </p>
         </CardContent>
       </Card>
@@ -716,42 +1293,64 @@ export function ClinicAttachmentsTab({
   }
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {attachments.map((att) => {
-        const isImg = isImageAttachment(att.fileType, att.fileUrl);
+    <div className="space-y-2.5">
+      {logs.map((log) => {
+        const isMissed = log.status === "MISSED";
+        const isInbound = log.direction === "INBOUND";
         return (
-          <Card key={att.id} className="overflow-hidden border-border/80 shadow-none">
-            {isImg ? (
-              <div className="aspect-video w-full overflow-hidden bg-muted">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={att.fileUrl}
-                  alt={att.title}
-                  className="size-full object-cover"
-                />
-              </div>
-            ) : (
-              <div className="flex aspect-video w-full items-center justify-center bg-muted/60 text-muted-foreground">
-                <FileText className="size-10" />
-              </div>
-            )}
+          <Card key={log.id} className="border-border/80 shadow-none">
+            <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <div
+                  className={`flex size-9 shrink-0 items-center justify-center rounded-xl ${
+                    isMissed
+                      ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                      : "bg-primary/10 text-primary"
+                  }`}
+                >
+                  {isMissed ? (
+                    <PhoneMissed className="size-4" />
+                  ) : isInbound ? (
+                    <PhoneIncoming className="size-4" />
+                  ) : (
+                    <PhoneOutgoing className="size-4" />
+                  )}
+                </div>
 
-            <CardContent className="flex items-center justify-between gap-2 p-3">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">{att.title}</p>
-                <p className="text-[11px] text-muted-foreground">
-                  {formatJalali(new Date(att.createdAtIso))}
-                </p>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold">
+                      {isInbound ? "تماس ورودی" : "تماس خروجی از کلینیک"}
+                    </span>
+                    <Badge variant={isMissed ? "destructive" : "secondary"}>
+                      {isMissed
+                        ? "بی‌پاسخ"
+                        : log.status === "VOICEMAIL"
+                        ? "پیام صوتی"
+                        : "پاسخ‌داده‌شده"}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {formatJalali(new Date(log.calledAtIso), { weekday: true })} •{" "}
+                    مدت: {formatDuration(log.durationSeconds)}
+                  </p>
+                  {log.summary && (
+                    <p className="pt-0.5 text-xs text-foreground">{log.summary}</p>
+                  )}
+                </div>
               </div>
-              <a
-                href={att.fileUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                aria-label={`مشاهده ${att.title}`}
-              >
-                <ExternalLink className="size-4" />
-              </a>
+
+              {log.recordingUrl && (
+                <a
+                  href={log.recordingUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-input bg-background px-3 text-xs font-medium transition-colors hover:bg-accent"
+                >
+                  <PlayCircle className="size-4 text-primary" />
+                  شنیدن مکالمه
+                </a>
+              )}
             </CardContent>
           </Card>
         );
@@ -771,6 +1370,7 @@ import {
   Image as ImageIcon,
   MapPin,
   Phone,
+  PhoneCall,
   Stethoscope,
   Wallet,
 } from "lucide-react";
@@ -786,6 +1386,18 @@ import {
   ClinicAttachmentsTab,
   type ClinicAttachmentItem,
 } from "./clinic-attachments-tab";
+import {
+  ClinicAppointmentsTab,
+  type ClinicAppointmentItem,
+} from "./clinic-appointments-tab";
+import {
+  ClinicCallCenterTab,
+  type ClinicCallLogItem,
+} from "./clinic-call-center-tab";
+import type {
+  BookableServiceOption,
+  BookableTherapistOption,
+} from "./book-appointment-dialog";
 
 interface ClinicDetailClientProps {
   clinic: {
@@ -798,26 +1410,37 @@ interface ClinicDetailClientProps {
   };
   walletBalance: number;
   allowAttachmentsView: boolean;
+  showCallCenterTab: boolean;
   initialTab: string;
   services: ClinicServiceRecordItem[];
   walletTransactions: ClinicWalletTxItem[];
   attachments: ClinicAttachmentItem[];
+  appointments: ClinicAppointmentItem[];
+  bookableServices: BookableServiceOption[];
+  bookableTherapists: BookableTherapistOption[];
+  callCenterLogs: ClinicCallLogItem[];
 }
 
 export function ClinicDetailClient({
   clinic,
   walletBalance,
   allowAttachmentsView,
+  showCallCenterTab,
   initialTab,
   services,
   walletTransactions,
   attachments,
+  appointments,
+  bookableServices,
+  bookableTherapists,
+  callCenterLogs,
 }: ClinicDetailClientProps) {
   const validTabs = [
     "services",
-    "wallet",
     "appointments",
+    "wallet",
     ...(allowAttachmentsView ? ["attachments"] : []),
+    ...(showCallCenterTab ? ["call-center"] : []),
   ];
   const defaultTab = validTabs.includes(initialTab) ? initialTab : "services";
 
@@ -876,6 +1499,14 @@ export function ClinicDetailClient({
           </TabsTrigger>
 
           <TabsTrigger
+            value="appointments"
+            className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
+          >
+            <CalendarClock className="size-4" />
+            نوبت‌ها
+          </TabsTrigger>
+
+          <TabsTrigger
             value="wallet"
             className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
           >
@@ -893,17 +1524,29 @@ export function ClinicDetailClient({
             </TabsTrigger>
           )}
 
-          <TabsTrigger
-            value="appointments"
-            className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
-          >
-            <CalendarClock className="size-4" />
-            نوبت‌ها
-          </TabsTrigger>
+          {showCallCenterTab && (
+            <TabsTrigger
+              value="call-center"
+              className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
+            >
+              <PhoneCall className="size-4" />
+              گزارش کال‌سنتر
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="services">
           <ClinicServicesTab services={services} />
+        </TabsContent>
+
+        <TabsContent value="appointments">
+          <ClinicAppointmentsTab
+            clinicId={clinic.id}
+            clinicName={clinic.name}
+            appointments={appointments}
+            bookableServices={bookableServices}
+            bookableTherapists={bookableTherapists}
+          />
         </TabsContent>
 
         <TabsContent value="wallet">
@@ -921,16 +1564,11 @@ export function ClinicDetailClient({
           </TabsContent>
         )}
 
-        <TabsContent value="appointments">
-          <Card className="border-dashed border-border shadow-none">
-            <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-              <CalendarClock className="size-8 text-muted-foreground/60" />
-              <p className="text-sm font-medium text-muted-foreground">
-                بخش رزرو آنلاین، مشاهده نوبت‌ها و درخواست جابه‌جایی در فاز ۵ فعال می‌شود.
-              </p>
-            </CardContent>
-          </Card>
-        </TabsContent>
+        {showCallCenterTab && (
+          <TabsContent value="call-center">
+            <ClinicCallCenterTab logs={callCenterLogs} />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );
@@ -959,74 +1597,147 @@ export default async function ClientClinicDetailPage({
   const { clinicId } = await params;
   const { tab } = await searchParams;
 
-  const client = await prisma.client.findUnique({
-    where: {
-      userId_clinicId: {
-        userId: user.id,
+  const [client, bookableServices, bookableTherapists] = await Promise.all([
+    prisma.client.findUnique({
+      where: {
+        userId_clinicId: {
+          userId: user.id,
+          clinicId,
+        },
+      },
+      select: {
+        id: true,
+        walletBalance: true,
+        clinic: {
+          select: {
+            id: true,
+            name: true,
+            province: true,
+            city: true,
+            address: true,
+            landlinePhone: true,
+            clientPortalConfig: true,
+          },
+        },
+        providedServices: {
+          orderBy: { performedAt: "desc" },
+          select: {
+            id: true,
+            performedAt: true,
+            finalPrice: true,
+            description: true,
+            therapistNameSnapshot: true,
+            subService: {
+              select: {
+                title: true,
+                service: { select: { title: true } },
+              },
+            },
+            therapist: {
+              select: {
+                jobTitle: true,
+                user: { select: { fullName: true } },
+              },
+            },
+          },
+        },
+        walletTransactions: {
+          orderBy: { createdAt: "desc" },
+          take: 50,
+          select: {
+            id: true,
+            type: true,
+            source: true,
+            amount: true,
+            description: true,
+            createdAt: true,
+          },
+        },
+        attachments: {
+          where: { isVisibleToClient: true },
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            title: true,
+            fileUrl: true,
+            fileType: true,
+            createdAt: true,
+          },
+        },
+        appointments: {
+          orderBy: [{ date: "desc" }, { startTime: "desc" }],
+          take: 50,
+          select: {
+            id: true,
+            serviceId: true,
+            subServiceId: true,
+            therapistId: true,
+            date: true,
+            startTime: true,
+            endTime: true,
+            status: true,
+            service: { select: { title: true } },
+            subService: { select: { title: true } },
+            therapist: {
+              select: {
+                jobTitle: true,
+                user: { select: { fullName: true } },
+              },
+            },
+            rescheduleRequests: {
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: {
+                requestedDate: true,
+                requestedStartTime: true,
+                status: true,
+                clinicResponse: true,
+              },
+            },
+          },
+        },
+        callCenterLogs: {
+          orderBy: { calledAt: "desc" },
+          take: 50,
+          select: {
+            id: true,
+            direction: true,
+            phoneNumber: true,
+            durationSeconds: true,
+            status: true,
+            summary: true,
+            recordingUrl: true,
+            calledAt: true,
+          },
+        },
+      },
+    }),
+    prisma.service.findMany({
+      where: { clinicId },
+      orderBy: { title: "asc" },
+      select: {
+        id: true,
+        title: true,
+        subServices: {
+          orderBy: { title: "asc" },
+          select: { id: true, title: true, price: true },
+        },
+      },
+    }),
+    prisma.clinicUser.findMany({
+      where: {
         clinicId,
+        deletedAt: null,
+        isActive: true,
+        canBeTherapist: true,
       },
-    },
-    select: {
-      id: true,
-      walletBalance: true,
-      clinic: {
-        select: {
-          id: true,
-          name: true,
-          province: true,
-          city: true,
-          address: true,
-          landlinePhone: true,
-          clientPortalConfig: true,
-        },
+      select: {
+        id: true,
+        jobTitle: true,
+        user: { select: { fullName: true } },
       },
-      providedServices: {
-        orderBy: { performedAt: "desc" },
-        select: {
-          id: true,
-          performedAt: true,
-          finalPrice: true,
-          description: true,
-          therapistNameSnapshot: true,
-          subService: {
-            select: {
-              title: true,
-              service: { select: { title: true } },
-            },
-          },
-          therapist: {
-            select: {
-              jobTitle: true,
-              user: { select: { fullName: true } },
-            },
-          },
-        },
-      },
-      walletTransactions: {
-        orderBy: { createdAt: "desc" },
-        take: 50,
-        select: {
-          id: true,
-          type: true,
-          source: true,
-          amount: true,
-          description: true,
-          createdAt: true,
-        },
-      },
-      attachments: {
-        where: { isVisibleToClient: true },
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          title: true,
-          fileUrl: true,
-          fileType: true,
-          createdAt: true,
-        },
-      },
-    },
-  });
+    }),
+  ]);
 
   if (!client) {
     notFound();
@@ -1040,6 +1751,8 @@ export default async function ClientClinicDetailPage({
       : {};
 
   const allowAttachmentsView = Boolean(portalCfg.allowAttachmentsView);
+  const showCallCenterTab =
+    Boolean(portalCfg.callCenterEnabled) || client.callCenterLogs.length > 0;
 
   return (
     <ClinicDetailClient
@@ -1053,6 +1766,7 @@ export default async function ClientClinicDetailPage({
       }}
       walletBalance={client.walletBalance}
       allowAttachmentsView={allowAttachmentsView}
+      showCallCenterTab={showCallCenterTab}
       initialTab={tab ?? "services"}
       services={client.providedServices.map((s) => ({
         id: s.id,
@@ -1086,22 +1800,47 @@ export default async function ClientClinicDetailPage({
             }))
           : []
       }
+      appointments={client.appointments.map((a) => {
+        const latestReq = a.rescheduleRequests[0] ?? null;
+        return {
+          id: a.id,
+          serviceId: a.serviceId,
+          subServiceId: a.subServiceId,
+          therapistId: a.therapistId,
+          serviceTitle: a.service.title,
+          subServiceTitle: a.subService?.title ?? null,
+          therapistName:
+            a.therapist?.user.fullName || a.therapist?.jobTitle || null,
+          dateIso: a.date.toISOString(),
+          startTime: a.startTime,
+          endTime: a.endTime,
+          status: a.status,
+          latestReschedule: latestReq
+            ? {
+                requestedDateIso: latestReq.requestedDate.toISOString(),
+                requestedStartTime: latestReq.requestedStartTime,
+                status: latestReq.status,
+                clinicResponse: latestReq.clinicResponse,
+              }
+            : null,
+        };
+      })}
+      bookableServices={bookableServices}
+      bookableTherapists={bookableTherapists.map((t) => ({
+        id: t.id,
+        name: t.user.fullName || t.jobTitle,
+      }))}
+      callCenterLogs={client.callCenterLogs.map((c) => ({
+        id: c.id,
+        direction: c.direction,
+        phoneNumber: c.phoneNumber,
+        durationSeconds: c.durationSeconds,
+        status: c.status,
+        summary: c.summary,
+        recordingUrl: c.recordingUrl,
+        calledAtIso: c.calledAt.toISOString(),
+      }))}
     />
-  );
-}
-]]></file>
-
-<file path="app/dashboard/(portal)/clinics/[clinicId]/loading.tsx"><![CDATA[import { Skeleton } from "@/components/ui/skeleton";
-
-export default function ClientClinicDetailLoading() {
-  return (
-    <div className="space-y-5">
-      <Skeleton className="h-5 w-36" />
-      <Skeleton className="h-24 w-full rounded-2xl" />
-      <Skeleton className="h-10 w-full rounded-xl" />
-      <Skeleton className="h-28 w-full rounded-2xl" />
-      <Skeleton className="h-24 w-full rounded-2xl" />
-    </div>
   );
 }
 ]]></file>

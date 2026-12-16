@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   MapPin,
   Phone,
+  PhoneCall,
   Stethoscope,
   Wallet,
 } from "lucide-react";
@@ -23,6 +24,18 @@ import {
   ClinicAttachmentsTab,
   type ClinicAttachmentItem,
 } from "./clinic-attachments-tab";
+import {
+  ClinicAppointmentsTab,
+  type ClinicAppointmentItem,
+} from "./clinic-appointments-tab";
+import {
+  ClinicCallCenterTab,
+  type ClinicCallLogItem,
+} from "./clinic-call-center-tab";
+import type {
+  BookableServiceOption,
+  BookableTherapistOption,
+} from "./book-appointment-dialog";
 
 interface ClinicDetailClientProps {
   clinic: {
@@ -35,26 +48,37 @@ interface ClinicDetailClientProps {
   };
   walletBalance: number;
   allowAttachmentsView: boolean;
+  showCallCenterTab: boolean;
   initialTab: string;
   services: ClinicServiceRecordItem[];
   walletTransactions: ClinicWalletTxItem[];
   attachments: ClinicAttachmentItem[];
+  appointments: ClinicAppointmentItem[];
+  bookableServices: BookableServiceOption[];
+  bookableTherapists: BookableTherapistOption[];
+  callCenterLogs: ClinicCallLogItem[];
 }
 
 export function ClinicDetailClient({
   clinic,
   walletBalance,
   allowAttachmentsView,
+  showCallCenterTab,
   initialTab,
   services,
   walletTransactions,
   attachments,
+  appointments,
+  bookableServices,
+  bookableTherapists,
+  callCenterLogs,
 }: ClinicDetailClientProps) {
   const validTabs = [
     "services",
-    "wallet",
     "appointments",
+    "wallet",
     ...(allowAttachmentsView ? ["attachments"] : []),
+    ...(showCallCenterTab ? ["call-center"] : []),
   ];
   const defaultTab = validTabs.includes(initialTab) ? initialTab : "services";
 
@@ -113,6 +137,14 @@ export function ClinicDetailClient({
           </TabsTrigger>
 
           <TabsTrigger
+            value="appointments"
+            className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
+          >
+            <CalendarClock className="size-4" />
+            نوبت‌ها
+          </TabsTrigger>
+
+          <TabsTrigger
             value="wallet"
             className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
           >
@@ -130,17 +162,29 @@ export function ClinicDetailClient({
             </TabsTrigger>
           )}
 
-          <TabsTrigger
-            value="appointments"
-            className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
-          >
-            <CalendarClock className="size-4" />
-            نوبت‌ها
-          </TabsTrigger>
+          {showCallCenterTab && (
+            <TabsTrigger
+              value="call-center"
+              className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
+            >
+              <PhoneCall className="size-4" />
+              گزارش کال‌سنتر
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="services">
           <ClinicServicesTab services={services} />
+        </TabsContent>
+
+        <TabsContent value="appointments">
+          <ClinicAppointmentsTab
+            clinicId={clinic.id}
+            clinicName={clinic.name}
+            appointments={appointments}
+            bookableServices={bookableServices}
+            bookableTherapists={bookableTherapists}
+          />
         </TabsContent>
 
         <TabsContent value="wallet">
@@ -158,16 +202,11 @@ export function ClinicDetailClient({
           </TabsContent>
         )}
 
-        <TabsContent value="appointments">
-          <Card className="border-dashed border-border shadow-none">
-            <CardContent className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-              <CalendarClock className="size-8 text-muted-foreground/60" />
-              <p className="text-sm font-medium text-muted-foreground">
-                بخش رزرو آنلاین، مشاهده نوبت‌ها و درخواست جابه‌جایی در فاز ۵ فعال می‌شود.
-              </p>
-            </CardContent>
-          </Card>
-        </TabsContent>
+        {showCallCenterTab && (
+          <TabsContent value="call-center">
+            <ClinicCallCenterTab logs={callCenterLogs} />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );
