@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useTheme } from "next-themes";
 import {
   Bell,
@@ -15,6 +15,10 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  LiquidGlassTabBar,
+  type LiquidGlassTabItem,
+} from "@/components/ui/liquid-glass-tab-bar";
 import { cn } from "@/lib/core/utils";
 import { toPersianDigits } from "@/lib/localization/persian-date";
 import { logoutClientAction } from "@/app/dashboard/(auth)/login/actions";
@@ -40,6 +44,7 @@ export function ClientPortalShell({
   children,
 }: ClientPortalShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const [isPending, startTransition] = useTransition();
@@ -52,6 +57,34 @@ export function ClientPortalShell({
     if (exact) return pathname === href;
     return pathname === href || pathname.startsWith(`${href}/`);
   };
+
+  const activeTabIndex = useMemo(() => {
+    const found = NAV_ITEMS.findIndex((item) =>
+      isActiveRoute(item.href, item.exact)
+    );
+    return found >= 0 ? found : 0;
+  }, [pathname]);
+
+  const mobileTabItems: LiquidGlassTabItem[] = useMemo(
+    () =>
+      NAV_ITEMS.map((item) => {
+        const Icon = item.icon;
+        const badgeText =
+          item.href === "/dashboard/inbox" && unreadCount > 0
+            ? unreadCount > 9
+              ? "۹+"
+              : toPersianDigits(String(unreadCount))
+            : null;
+
+        return {
+          id: item.href,
+          label: item.label,
+          icon: <Icon className="size-5" />,
+          badge: badgeText,
+        };
+      }),
+    [unreadCount]
+  );
 
   const handleToggleTheme = () => {
     setTheme(resolvedTheme === "dark" ? "light" : "dark");
@@ -184,41 +217,25 @@ export function ClientPortalShell({
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-5xl px-4 pb-24 pt-5 lg:ms-64 lg:px-8 lg:pb-10 lg:pt-8">
+      <main className="mx-auto max-w-5xl px-4 pb-28 pt-5 lg:ms-64 lg:px-8 lg:pb-10 lg:pt-8">
         {children}
       </main>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Floating Liquid Glass Bottom Navigation */}
       <nav
         aria-label="ناوبری موبایل"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 backdrop-blur lg:hidden"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden"
       >
-        <div className="grid h-16 grid-cols-4">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = isActiveRoute(item.href, item.exact);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "relative flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors",
-                  active ? "text-primary" : "text-muted-foreground"
-                )}
-              >
-                <div className="relative">
-                  <Icon className="size-5" />
-                  {item.href === "/dashboard/inbox" && unreadCount > 0 && (
-                    <span className="absolute -end-1.5 -top-1 flex size-4 items-center justify-center rounded-full bg-destructive text-[9px] font-bold text-destructive-foreground">
-                      {unreadCount > 9 ? "۹+" : toPersianDigits(String(unreadCount))}
-                    </span>
-                  )}
-                </div>
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </div>
+        <LiquidGlassTabBar
+          items={mobileTabItems}
+          activeIndex={activeTabIndex}
+          onChange={(idx) => {
+            const target = NAV_ITEMS[idx];
+            if (target && target.href !== pathname) {
+              router.push(target.href);
+            }
+          }}
+        />
       </nav>
     </div>
   );
