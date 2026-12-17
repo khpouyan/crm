@@ -1,4 +1,3 @@
-//app/clinic-dashboard/(dashboard)/staffs/staffs-client.tsx
 "use client";
 
 import React, { useState, useTransition, useMemo } from "react";
@@ -49,7 +48,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { MobileNumberInput } from "@/components/ui/mobile-number-input";
+import { toastManager } from "@/components/ui/toast";
 import { cn } from "@/lib/core/utils";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import {
+  isValidIranPhone,
+  normalizeIranPhone,
+} from "@/lib/localization/iranian-mobile";
+import { isValidNationalId } from "@/lib/localization/national-id";
 import {
   PERMISSION_GROUPS,
   ALL_PERMISSION_KEYS,
@@ -81,6 +88,7 @@ export interface StaffItem {
     id: string;
     fullName: string | null;
     phone: string;
+    nationalId: string | null;
   };
   assignedServices: {
     id: string;
@@ -104,6 +112,16 @@ const DEFAULT_NEW_PERMISSIONS: PermissionKey[] = [
   "appointments.view",
 ];
 
+function evaluatePasswordRules(pw: string) {
+  return {
+    minLength: pw.length >= 8,
+    hasUpper: /[A-Z]/.test(pw),
+    hasLower: /[a-z]/.test(pw),
+    hasDigit: /\d/.test(pw),
+    hasSpecial: /[^A-Za-z0-9]/.test(pw),
+  };
+}
+
 export function StaffsClient({
   initialStaffs,
   services,
@@ -112,7 +130,6 @@ export function StaffsClient({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  // پرسنل انتخاب‌شده در سایدبار لیست پرسنل (null = حالت ایجاد پرسنل جدید)
   const [selectedStaffId, setSelectedStaffId] = useState<string | null>(
     initialStaffs[0]?.id ?? null
   );
@@ -122,9 +139,11 @@ export function StaffsClient({
     [initialStaffs, selectedStaffId]
   );
 
-  // وضعیت‌های فرم
   const [fullName, setFullName] = useState(selectedStaff?.user.fullName ?? "");
   const [phone, setPhone] = useState(selectedStaff?.user.phone ?? "");
+  const [nationalId, setNationalId] = useState(
+    selectedStaff?.user.nationalId ?? ""
+  );
   const [password, setPassword] = useState("");
   const [jobTitle, setJobTitle] = useState(selectedStaff?.jobTitle ?? "");
   const [personnelCode, setPersonnelCode] = useState(
@@ -155,19 +174,27 @@ export function StaffsClient({
     selectedStaff?.permissions ?? DEFAULT_NEW_PERMISSIONS
   );
 
-  // پیام بازخورد و دیالوگ حذف
-  const [feedback, setFeedback] = useState<{
-    type: "success" | "error";
-    message: string;
-  } | null>(null);
   const [staffToDelete, setStaffToDelete] = useState<StaffItem | null>(null);
 
-  // پر کردن فرم با اطلاعات پرسنل انتخاب‌شده
+  const normalizedNatId = normalizePersianDigits(nationalId)
+    .replace(/\D/g, "")
+    .trim();
+  const isNationalIdInvalid =
+    normalizedNatId !== "" && !isValidNationalId(normalizedNatId);
+
+  const pwRules = evaluatePasswordRules(password.trim());
+  const isPasswordStrong =
+    pwRules.minLength &&
+    pwRules.hasUpper &&
+    pwRules.hasLower &&
+    pwRules.hasDigit &&
+    pwRules.hasSpecial;
+
   const handleSelectStaff = (staff: StaffItem) => {
-    setFeedback(null);
     setSelectedStaffId(staff.id);
     setFullName(staff.user.fullName ?? "");
     setPhone(staff.user.phone);
+    setNationalId(staff.user.nationalId ?? "");
     setPassword("");
     setJobTitle(staff.jobTitle);
     setPersonnelCode(staff.personnelCode ?? "");
@@ -180,17 +207,14 @@ export function StaffsClient({
     setCanBeReferrer(staff.canBeReferrer);
     setHasAllServicesAccess(staff.hasAllServicesAccess);
     setAssignedServiceIds(staff.assignedServices.map((s) => s.id));
-    setPermissions(
-      staff.isOwner ? ALL_PERMISSION_KEYS : staff.permissions
-    );
+    setPermissions(staff.isOwner ? ALL_PERMISSION_KEYS : staff.permissions);
   };
 
-  // ریست فرم برای افزودن پرسنل جدید
   const handleStartNewStaff = () => {
-    setFeedback(null);
     setSelectedStaffId(null);
     setFullName("");
     setPhone("");
+    setNationalId("");
     setPassword("");
     setJobTitle("");
     setPersonnelCode("");
@@ -206,7 +230,6 @@ export function StaffsClient({
     setPermissions(DEFAULT_NEW_PERMISSIONS);
   };
 
-  // تغییر تک دسترسی
   const togglePermission = (key: string) => {
     if (selectedStaff?.isOwner) return;
     setPermissions((prev) =>
@@ -214,7 +237,6 @@ export function StaffsClient({
     );
   };
 
-  // انتخاب / لغو یک گروه دسترسی
   const togglePermissionGroup = (groupKeys: string[]) => {
     if (selectedStaff?.isOwner) return;
     const allSelected = groupKeys.every((k) => permissions.includes(k));
@@ -225,7 +247,6 @@ export function StaffsClient({
     }
   };
 
-  // تغییر سرویس‌های انتخابی
   const toggleServiceSelection = (serviceId: string) => {
     setAssignedServiceIds((prev) =>
       prev.includes(serviceId)
@@ -234,7 +255,6 @@ export function StaffsClient({
     );
   };
 
-  // تبدیل فایل تصویر به Base64 موقت (در صورت داشتن آپلودر اختصاصی می‌توانید به API آپلود متصل کنید)
   const handleImageSelect = (
     e: React.ChangeEvent<HTMLInputElement>,
     setter: (val: string) => void
@@ -242,9 +262,10 @@ export function StaffsClient({
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 1024 * 1024) {
-      setFeedback({
+      toastManager.add({
         type: "error",
-        message: "حجم تصویر نباید بیشتر از ۱ مگابایت باشد.",
+        title: "حجم فایل زیاد است",
+        description: "حجم تصویر نباید بیشتر از ۱ مگابایت باشد.",
       });
       return;
     }
@@ -257,17 +278,56 @@ export function StaffsClient({
     reader.readAsDataURL(file);
   };
 
-  // ثبت فرم
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setFeedback(null);
+
+    const cleanPhone = normalizeIranPhone(phone);
+    if (!isValidIranPhone(cleanPhone)) {
+      toastManager.add({
+        type: "error",
+        title: "شماره موبایل نامعتبر",
+        description: "شماره موبایل وارد شده معتبر نیست (مثال صحیح: 09123456789).",
+      });
+      return;
+    }
+
+    if (isNationalIdInvalid) {
+      toastManager.add({
+        type: "error",
+        title: "کد ملی نامعتبر",
+        description: "کد ملی وارد شده معتبر نیست.",
+      });
+      return;
+    }
+
+    const trimmedPw = password.trim();
+    if (!selectedStaff && canLogin && !trimmedPw) {
+      toastManager.add({
+        type: "error",
+        title: "رمز عبور الزامی است",
+        description:
+          "برای پرسنل جدید با امکان ورود به پنل، تعیین رمز عبور قوی الزامی است.",
+      });
+      return;
+    }
+
+    if (trimmedPw.length > 0 && !isPasswordStrong) {
+      toastManager.add({
+        type: "error",
+        title: "رمز عبور ضعیف است",
+        description:
+          "رمز عبور باید حداقل ۸ کاراکتر و شامل حرف بزرگ، حرف کوچک، عدد و کاراکتر خاص باشد.",
+      });
+      return;
+    }
 
     startTransition(async () => {
       const res = await upsertStaff({
         clinicUserId: selectedStaff?.id,
         fullName,
-        phone,
-        password: password || undefined,
+        phone: cleanPhone,
+        nationalId: normalizedNatId || undefined,
+        password: trimmedPw || undefined,
         jobTitle,
         personnelCode,
         specialty,
@@ -283,17 +343,19 @@ export function StaffsClient({
       });
 
       if (!res.success) {
-        setFeedback({
+        toastManager.add({
           type: "error",
-          message: res.error || "خطا در ذخیره‌سازی اطلاعات",
+          title: "خطا در ذخیره پرسنل",
+          description: res.error || "ذخیره‌سازی اطلاعات پرسنل با خطا مواجه شد.",
         });
         return;
       }
 
-      setFeedback({
+      toastManager.add({
         type: "success",
-        message: selectedStaff
-          ? "تغییرات پرسنل با موفقیت ذخیره شد."
+        title: selectedStaff ? "تغییرات ذخیره شد" : "پرسنل جدید ثبت شد",
+        description: selectedStaff
+          ? "اطلاعات و سطح دسترسی پرسنل با موفقیت به‌روزرسانی شد."
           : "پرسنل جدید با موفقیت به کلینیک اضافه شد.",
       });
       setPassword("");
@@ -301,21 +363,21 @@ export function StaffsClient({
     });
   };
 
-  // فعال / غیرفعال کردن پرسنل
   const handleToggleActive = (staff: StaffItem) => {
-    setFeedback(null);
     startTransition(async () => {
       const res = await toggleStaffActive(staff.id);
       if (!res.success) {
-        setFeedback({
+        toastManager.add({
           type: "error",
-          message: res.error || "خطا در تغییر وضعیت",
+          title: "خطا در تغییر وضعیت",
+          description: res.error || "تغییر وضعیت همکاری پرسنل ناموفق بود.",
         });
         return;
       }
-      setFeedback({
+      toastManager.add({
         type: "success",
-        message: res.isActive
+        title: "وضعیت تغییر کرد",
+        description: res.isActive
           ? `${staff.user.fullName} فعال شد.`
           : `${staff.user.fullName} غیرفعال شد.`,
       });
@@ -323,7 +385,6 @@ export function StaffsClient({
     });
   };
 
-  // حذف نرم پرسنل
   const handleConfirmSoftDelete = () => {
     if (!staffToDelete) return;
     const target = staffToDelete;
@@ -332,9 +393,10 @@ export function StaffsClient({
     startTransition(async () => {
       const res = await softDeleteStaff(target.id);
       if (!res.success) {
-        setFeedback({
+        toastManager.add({
           type: "error",
-          message: res.error || "خطا در حذف پرسنل",
+          title: "خطا در حذف پرسنل",
+          description: res.error || "حذف پرسنل با خطا مواجه شد.",
         });
         return;
       }
@@ -342,15 +404,15 @@ export function StaffsClient({
       if (selectedStaffId === target.id) {
         handleStartNewStaff();
       }
-      setFeedback({
+      toastManager.add({
         type: "success",
-        message: `پرسنل «${target.user.fullName}» حذف شد (سوابق مالی و پرونده‌های قبلی محفوظ ماندند).`,
+        title: "پرسنل حذف شد",
+        description: `پرسنل «${target.user.fullName}» حذف شد (سوابق مالی و پرونده‌های قبلی محفوظ ماندند).`,
       });
       router.refresh();
     });
   };
 
-  // آمار بالای صفحه
   const stats = useMemo(() => {
     const activeCount = initialStaffs.filter((s) => s.isActive).length;
     const therapistsCount = initialStaffs.filter((s) => s.canBeTherapist).length;
@@ -367,7 +429,7 @@ export function StaffsClient({
 
   return (
     <div className="space-y-6">
-      {/* نوار آمار خلاصه بالای صفحه مطابق تصویر */}
+      {/* نوار آمار خلاصه بالای صفحه */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card>
           <CardContent className="flex items-center justify-between p-4">
@@ -421,28 +483,9 @@ export function StaffsClient({
         </Card>
       </div>
 
-      {/* پیام خطا یا موفقیت */}
-      {feedback && (
-        <div
-          className={cn(
-            "flex items-center gap-2 rounded-xl border px-4 py-3 text-sm",
-            feedback.type === "success"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300"
-              : "border-destructive/30 bg-destructive/10 text-destructive"
-          )}
-        >
-          {feedback.type === "success" ? (
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-          ) : (
-            <AlertCircle className="h-4 w-4 shrink-0" />
-          )}
-          <span>{feedback.message}</span>
-        </div>
-      )}
-
-      {/* چیدمان دوتایی: ستون راست لیست پرسنل + ستون چپ فرم تنظیمات */}
+      {/* چیدمان دوتایی */}
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        {/* ستون راست: فهرست پرسنل (4 ستون از 12) */}
+        {/* فهرست پرسنل */}
         <Card className="lg:col-span-4">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
             <div>
@@ -482,7 +525,7 @@ export function StaffsClient({
                       !staff.isActive && "opacity-65"
                     )}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex min-w-0 items-center gap-3">
                       <Avatar className="h-10 w-10 border">
                         <AvatarImage src={staff.avatarUrl ?? undefined} />
                         <AvatarFallback className="text-xs font-bold">
@@ -510,7 +553,6 @@ export function StaffsClient({
                       </div>
                     </div>
 
-                    {/* دکمه فعال/غیرفعال و حذف نرم */}
                     {!staff.isOwner && (
                       <div
                         className="flex items-center gap-1"
@@ -557,9 +599,8 @@ export function StaffsClient({
           </CardContent>
         </Card>
 
-        {/* ستون اصلی: فرم مشخصات و سطح دسترسی‌ها (8 ستون از 12) */}
+        {/* فرم مشخصات و سطح دسترسی‌ها */}
         <form onSubmit={handleSubmit} className="space-y-6 lg:col-span-8">
-          {/* هدر وضعیت فرم و سوییچ فعال/غیرفعال سریع در حالت ویرایش */}
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b pb-4">
               <div>
@@ -568,7 +609,7 @@ export function StaffsClient({
                     ? `ویرایش اطلاعات: ${selectedStaff.user.fullName || ""}`
                     : "افزودن پرسنل جدید"}
                 </CardTitle>
-                <CardDescription className="text-xs mt-1">
+                <CardDescription className="mt-1 text-xs">
                   اطلاعات پایه، نقش‌های درمانی و سطح دسترسی‌های عملیاتی را تنظیم کنید
                 </CardDescription>
               </div>
@@ -630,6 +671,31 @@ export function StaffsClient({
                   </div>
 
                   <div className="space-y-2">
+                    <Label htmlFor="nationalId">کد ملی (اختیاری)</Label>
+                    <Input
+                      id="nationalId"
+                      dir="ltr"
+                      maxLength={10}
+                      inputMode="numeric"
+                      className={cn(
+                        "text-left font-mono",
+                        isNationalIdInvalid && "border-destructive"
+                      )}
+                      placeholder="۱۰ رقم کد ملی"
+                      value={nationalId}
+                      onChange={(e) =>
+                        setNationalId(normalizePersianDigits(e.target.value))
+                      }
+                    />
+                    {isNationalIdInvalid && (
+                      <p className="flex items-center gap-1 text-[11px] text-destructive">
+                        <AlertCircle className="size-3" />
+                        کد ملی وارد شده معتبر نیست.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
                     <Label htmlFor="personnelCode">کد پرسنلی</Label>
                     <Input
                       id="personnelCode"
@@ -639,7 +705,7 @@ export function StaffsClient({
                     />
                   </div>
 
-                  <div className="space-y-2">
+                  <div className="space-y-2 sm:col-span-2">
                     <Label htmlFor="specialty">تخصص</Label>
                     <Input
                       id="specialty"
@@ -651,7 +717,7 @@ export function StaffsClient({
                 </div>
               </div>
 
-              {/* ۲. نقش‌های درمانی و پورسانت (درمانگر، دستیار، معرف) */}
+              {/* ۲. نقش‌های درمانی */}
               <div className="space-y-3 border-t pt-5">
                 <div>
                   <h3 className="text-sm font-semibold text-foreground">
@@ -663,7 +729,6 @@ export function StaffsClient({
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  {/* کارت درمانگر */}
                   <button
                     type="button"
                     onClick={() => setCanBeTherapist((prev) => !prev)}
@@ -685,7 +750,6 @@ export function StaffsClient({
                     )}
                   </button>
 
-                  {/* کارت دستیار درمان */}
                   <button
                     type="button"
                     onClick={() => setCanBeAssistant((prev) => !prev)}
@@ -707,7 +771,6 @@ export function StaffsClient({
                     )}
                   </button>
 
-                  {/* کارت معرف */}
                   <button
                     type="button"
                     onClick={() => setCanBeReferrer((prev) => !prev)}
@@ -735,12 +798,12 @@ export function StaffsClient({
               <div className="space-y-4 border-t pt-5">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                    <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                       <KeyRound className="h-4 w-4 text-primary" />
                       دسترسی ورود به پنل
                     </h3>
                     <p className="text-xs text-muted-foreground">
-                      امکان ورود پرسنل به داشبورد کلینیک با شماره موبایل یا رمز عبور
+                      امکان ورود پرسنل به داشبورد کلینیک با شماره موبایل و رمز عبور قوی
                     </p>
                   </div>
                   <Switch
@@ -755,19 +818,21 @@ export function StaffsClient({
                     <Label htmlFor="phone">
                       شماره تماس <span className="text-destructive">*</span>
                     </Label>
-                    <Input
+                    <MobileNumberInput
                       id="phone"
-                      dir="ltr"
-                      className="text-left"
-                      placeholder="09123456789"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      required
+                      onValueChange={(val: string) => setPhone(val)}
                     />
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="password">رمز عبور جدید (اختیاری)</Label>
+                    <Label htmlFor="password">
+                      {selectedStaff
+                        ? "رمز عبور جدید (اختیاری)"
+                        : canLogin
+                        ? "رمز عبور قوی *"
+                        : "رمز عبور (اختیاری)"}
+                    </Label>
                     <Input
                       id="password"
                       type="password"
@@ -776,13 +841,64 @@ export function StaffsClient({
                       placeholder={
                         selectedStaff
                           ? "در صورت نیاز به تغییر وارد کنید"
-                          : "حداقل ۶ کاراکتر (اختیاری)"
+                          : "حداقل ۸ کاراکتر (A-z, 0-9, !@#)"
                       }
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
+                      required={!selectedStaff && canLogin}
                     />
                   </div>
                 </div>
+
+                {password.trim().length > 0 && (
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border bg-muted/25 p-3 text-[11px] sm:grid-cols-5">
+                    <span
+                      className={
+                        pwRules.minLength
+                          ? "font-semibold text-emerald-600"
+                          : "text-muted-foreground"
+                      }
+                    >
+                      {pwRules.minLength ? "✓" : "•"} حداقل ۸ کاراکتر
+                    </span>
+                    <span
+                      className={
+                        pwRules.hasUpper
+                          ? "font-semibold text-emerald-600"
+                          : "text-muted-foreground"
+                      }
+                    >
+                      {pwRules.hasUpper ? "✓" : "•"} حرف بزرگ (A-Z)
+                    </span>
+                    <span
+                      className={
+                        pwRules.hasLower
+                          ? "font-semibold text-emerald-600"
+                          : "text-muted-foreground"
+                      }
+                    >
+                      {pwRules.hasLower ? "✓" : "•"} حرف کوچک (a-z)
+                    </span>
+                    <span
+                      className={
+                        pwRules.hasDigit
+                          ? "font-semibold text-emerald-600"
+                          : "text-muted-foreground"
+                      }
+                    >
+                      {pwRules.hasDigit ? "✓" : "•"} عدد (0-9)
+                    </span>
+                    <span
+                      className={
+                        pwRules.hasSpecial
+                          ? "font-semibold text-emerald-600"
+                          : "text-muted-foreground"
+                      }
+                    >
+                      {pwRules.hasSpecial ? "✓" : "•"} کاراکتر خاص (!@#)
+                    </span>
+                  </div>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -790,12 +906,12 @@ export function StaffsClient({
           {/* ۴. دسترسی به خدمات */}
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
+              <CardTitle className="flex items-center gap-2 text-base">
                 <Layers className="h-4 w-4 text-primary" />
-                دسترسی به خدمات
+                خدمات قابل انجام توسط این پرسنل
               </CardTitle>
               <CardDescription className="text-xs">
-                مشخص کنید پرسنل کدام خدمات را می‌تواند ببیند یا مدیریت کند
+                مشخص کنید این پرسنل (حتی مدیر کلینیک) کدام خدمات را انجام می‌دهد و در نوبت‌دهی برای کدام خدمات نمایش داده شود
               </CardDescription>
             </CardHeader>
 
@@ -813,7 +929,7 @@ export function StaffsClient({
                 >
                   <span className="text-sm font-semibold">همه خدمات</span>
                   <span className="text-xs text-muted-foreground">
-                    دسترسی کامل به تمامی خدمات کلینیک
+                    ارائه‌دهنده تمامی خدمات کلینیک
                   </span>
                 </button>
 
@@ -875,11 +991,11 @@ export function StaffsClient({
             <CardHeader className="pb-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <CardTitle className="text-base flex items-center gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
                     <ShieldCheck className="h-4 w-4 text-primary" />
                     دسترسی‌های عملیاتی
                   </CardTitle>
-                  <CardDescription className="text-xs mt-1">
+                  <CardDescription className="mt-1 text-xs">
                     حتماً حداقل یک دسترسی انتخاب کنید؛ بدون آن پرسنل ذخیره نمی‌شود
                   </CardDescription>
                 </div>
@@ -906,11 +1022,10 @@ export function StaffsClient({
                 )}
               </div>
 
-              {/* نوار پیشرفت تعداد دسترسی‌های انتخاب‌شده */}
               <div className="mt-4 space-y-1.5">
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <span>سطح دسترسی انتخاب‌شده</span>
-                  <span className="tabular-nums font-medium text-foreground">
+                  <span className="font-medium text-foreground tabular-nums">
                     {effectivePermissionsCount.toLocaleString("fa-IR")} از{" "}
                     {ALL_PERMISSION_KEYS.length.toLocaleString("fa-IR")} دسترسی انتخاب شده
                   </span>
@@ -931,14 +1046,14 @@ export function StaffsClient({
                 return (
                   <div
                     key={group.id}
-                    className="rounded-xl border bg-card p-4 space-y-3"
+                    className="space-y-3 rounded-xl border bg-card p-4"
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-semibold">
                           {group.title}
                         </span>
-                        <Badge variant="secondary" className="tabular-nums text-xs">
+                        <Badge variant="secondary" className="text-xs tabular-nums">
                           {selectedInGroupCount.toLocaleString("fa-IR")}/
                           {groupKeys.length.toLocaleString("fa-IR")}
                         </Badge>
@@ -968,7 +1083,7 @@ export function StaffsClient({
                               "flex cursor-pointer items-center justify-between rounded-xl border px-3.5 py-2.5 text-sm transition-all",
                               isChecked
                                 ? "border-primary/60 bg-primary/5 font-medium text-foreground"
-                                : "hover:bg-muted/40 text-muted-foreground"
+                                : "text-muted-foreground hover:bg-muted/40"
                             )}
                           >
                             <span>{item.label}</span>
@@ -991,13 +1106,13 @@ export function StaffsClient({
           <Card>
             <CardContent className="space-y-6 pt-6">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {/* آپلود تصویر پرسنل */}
                 <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-6 text-center transition-colors hover:bg-muted/40">
                   {avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={avatarUrl}
                       alt="تصویر پرسنل"
-                      className="h-16 w-16 rounded-full object-cover border"
+                      className="h-16 w-16 rounded-full border object-cover"
                     />
                   ) : (
                     <ImagePlus className="h-6 w-6 text-muted-foreground" />
@@ -1014,9 +1129,9 @@ export function StaffsClient({
                   />
                 </label>
 
-                {/* آپلود مهر پرسنل */}
                 <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-6 text-center transition-colors hover:bg-muted/40">
                   {stampUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={stampUrl}
                       alt="مهر پرسنل"
@@ -1042,7 +1157,11 @@ export function StaffsClient({
                 <p className="text-xs text-muted-foreground">
                   بعد از هر ویرایش، حتماً دکمه ذخیره را بزنید تا تغییرات روی سرور ثبت شود.
                 </p>
-                <Button type="submit" disabled={isPending} className="min-w-36">
+                <Button
+                  type="submit"
+                  disabled={isPending || isNationalIdInvalid}
+                  className="min-w-36"
+                >
                   {isPending ? (
                     <>
                       <Loader2 className="ml-2 h-4 w-4 animate-spin" />

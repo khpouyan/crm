@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
-import { toGregorian, toJalali } from "@/lib/localization/jalali";
+import { toJalali } from "@/lib/localization/jalali";
 import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import {
   StaffScheduleClient,
@@ -175,12 +175,12 @@ export default async function StaffScheduleSettingsPage() {
   }));
 
   const staffProfiles: StaffMemberScheduleProfile[] = staffRows.map((member) => {
-    const accessibleServices =
-      member.isOwner || member.hasAllServicesAccess
-        ? allServices
-        : allServices.filter((srv) =>
-            member.assignedServices.some((a) => a.id === srv.id)
-          );
+    // فقط بر اساس hasAllServicesAccess و assignedServices (حتی برای مدیر کلینیک)
+    const accessibleServices = member.hasAllServicesAccess
+      ? allServices
+      : allServices.filter((srv) =>
+          member.assignedServices.some((a) => a.id === srv.id)
+        );
 
     const timingByServiceId = new Map(
       member.staffServiceTimings.map((t) => [t.serviceId, t])

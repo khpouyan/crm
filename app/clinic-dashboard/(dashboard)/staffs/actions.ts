@@ -6,9 +6,20 @@ import { prisma } from "@/lib/core/prisma"
 import { getCurrentClinicContext } from "@/lib/auth/session"
 import { ALL_PERMISSION_KEYS, PermissionKey } from "@/lib/permissions"
 import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile"
+import { isValidNationalId } from "@/lib/localization/national-id"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
 import { getClinicStaffLimit } from "@/lib/clinic-permissions"
 
-// تابع کمکی برای بررسی مجوز مدیریت پرسنل و دریافت سقف پرسنل کلینیک
+const STRONG_PASSWORD_REGEX =
+  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/
+
+function validateStrongPassword(password: string): string | null {
+  if (!STRONG_PASSWORD_REGEX.test(password)) {
+    return "رمز عبور باید حداقل ۸ کاراکتر و شامل حروف بزرگ انگلیسی، حروف کوچک انگلیسی، عدد و حداقل یک کاراکتر خاص (مثل @#$!) باشد."
+  }
+  return null
+}
+
 async function requireStaffManagementContext() {
   const ctx = await getCurrentClinicContext()
 
@@ -33,7 +44,6 @@ async function requireStaffManagementContext() {
   }
 }
 
-// 1. دریافت داده‌های اولیه صفحه مدیریت پرسنل
 export async function getStaffsPageData() {
   const { clinicId, clinic, maxStaff } = await requireStaffManagementContext()
 
@@ -41,7 +51,7 @@ export async function getStaffsPageData() {
     prisma.clinicUser.findMany({
       where: {
         clinicId,
-        deletedAt: null, // پرسنل حذف‌شده نمایش داده نمی‌شوند ولی در دیتابیس می‌مانند
+        deletedAt: null,
       },
       include: {
         user: {
@@ -49,6 +59,7 @@ export async function getStaffsPageData() {
             id: true,
             fullName: true,
             phone: true,
+            nationalId: true,
           },
         },
         assignedServices: {
@@ -82,6 +93,7 @@ export interface UpsertStaffInput {
   clinicUserId?: string
   fullName: string
   phone: string
+  nationalId?: string
   password?: string
   jobTitle: string
   personnelCode?: string
@@ -97,7 +109,6 @@ export interface UpsertStaffInput {
   permissions: string[]
 }
 
-// 2. ایجاد یا ویرایش پرسنل
 export async function upsertStaff(input: UpsertStaffInput) {
   try {
     const { clinicId, maxStaff } = await requireStaffManagementContext()
@@ -105,6 +116,8 @@ export async function upsertStaff(input: UpsertStaffInput) {
     const cleanPhone = normalizeIranPhone(input.phone)
     const cleanName = input.fullName.trim()
     const cleanJobTitle = input.jobTitle.trim()
+    const cleanNationalId =
+      normalizePersianDigits(input.nationalId || "").replace(/\D/g, "") || null
 
     if (!cleanName || !cleanPhone || !cleanJobTitle) {
       return {
@@ -120,6 +133,13 @@ export async function upsertStaff(input: UpsertStaffInput) {
       }
     }
 
+    if (cleanNationalId && !isValidNationalId(cleanNationalId)) {
+      return {
+        success: false,
+        error: "کد ملی وارد شده معتبر نیست.",
+      }
+    }
+
     const validPermissions = input.permissions.filter((p) =>
       ALL_PERMISSION_KEYS.includes(p as PermissionKey)
     )
@@ -131,12 +151,21 @@ export async function upsertStaff(input: UpsertStaffInput) {
       }
     }
 
+    const rawPassword = input.password?.trim() || ""
     let hashedPassword: string | undefined = undefined
-    if (input.password && input.password.trim().length > 0) {
-      if (input.password.trim().length < 6) {
-        return { success: false, error: "رمز عبور باید حداقل ۶ کاراکتر باشد." }
+
+    if (rawPassword.length > 0) {
+      const pwErr = validateStrongPassword(rawPassword)
+      if (pwErr) {
+        return { success: false, error: pwErr }
       }
-      hashedPassword = await bcrypt.hash(input.password.trim(), 10)
+      hashedPassword = await bcrypt.hash(rawPassword, 12)
+    } else if (!input.clinicUserId && input.canLogin) {
+      return {
+        success: false,
+        error:
+          "برای پرسنل جدید با امکان ورود به پنل، تعیین رمز عبور قوی الزامی است.",
+      }
     }
 
     await prisma.$transaction(async (tx) => {
@@ -144,11 +173,24 @@ export async function upsertStaff(input: UpsertStaffInput) {
         where: { phone: cleanPhone },
       })
 
+      if (cleanNationalId) {
+        const natOwner = await tx.user.findUnique({
+          where: { nationalId: cleanNationalId },
+          select: { id: true },
+        })
+        if (natOwner && (!user || natOwner.id !== user.id)) {
+          throw new Error(
+            "این کد ملی قبلاً برای حساب کاربری دیگری در سیستم ثبت شده است."
+          )
+        }
+      }
+
       if (!user) {
         user = await tx.user.create({
           data: {
             phone: cleanPhone,
             fullName: cleanName,
+            nationalId: cleanNationalId,
             ...(hashedPassword ? { password: hashedPassword } : {}),
           },
         })
@@ -157,6 +199,7 @@ export async function upsertStaff(input: UpsertStaffInput) {
           where: { id: user.id },
           data: {
             fullName: cleanName,
+            ...(cleanNationalId !== null ? { nationalId: cleanNationalId } : {}),
             ...(hashedPassword ? { password: hashedPassword } : {}),
           },
         })
@@ -232,7 +275,6 @@ export async function upsertStaff(input: UpsertStaffInput) {
             )
           }
 
-          // بازیابی رکورد حذف نرم‌شده قبلی
           await tx.clinicUser.update({
             where: { id: existingRelation.id },
             data: {
@@ -285,16 +327,19 @@ export async function upsertStaff(input: UpsertStaffInput) {
     })
 
     revalidatePath("/clinic-dashboard/staffs")
+    revalidatePath("/clinic-dashboard/calendar")
+    revalidatePath("/clinic-dashboard/settings/appointments/staff-schedule")
+    revalidatePath("/clinic-dashboard/settings/appointments/overview")
     return { success: true }
-  } catch (error: any) {
+  } catch (error: unknown) {
     return {
       success: false,
-      error: error?.message || "خطا در ذخیره اطلاعات پرسنل",
+      error:
+        error instanceof Error ? error.message : "خطا در ذخیره اطلاعات پرسنل",
     }
   }
 }
 
-// 3. دکمه فعال / غیرفعال کردن پرسنل
 export async function toggleStaffActive(clinicUserId: string) {
   try {
     const { clinicId } = await requireStaffManagementContext()
@@ -325,16 +370,18 @@ export async function toggleStaffActive(clinicUserId: string) {
     })
 
     revalidatePath("/clinic-dashboard/staffs")
+    revalidatePath("/clinic-dashboard/calendar")
+    revalidatePath("/clinic-dashboard/settings/appointments/staff-schedule")
     return { success: true, isActive: nextActiveState }
-  } catch (error: any) {
+  } catch (error: unknown) {
     return {
       success: false,
-      error: error?.message || "خطا در تغییر وضعیت پرسنل",
+      error:
+        error instanceof Error ? error.message : "خطا در تغییر وضعیت پرسنل",
     }
   }
 }
 
-// 4. حذف نرم پرسنل (حفظ رکورد در دیتابیس برای تاریخچه مالی و پرونده‌ها)
 export async function softDeleteStaff(clinicUserId: string) {
   try {
     const { clinicId } = await requireStaffManagementContext()
@@ -362,11 +409,13 @@ export async function softDeleteStaff(clinicUserId: string) {
     })
 
     revalidatePath("/clinic-dashboard/staffs")
+    revalidatePath("/clinic-dashboard/calendar")
+    revalidatePath("/clinic-dashboard/settings/appointments/staff-schedule")
     return { success: true }
-  } catch (error: any) {
+  } catch (error: unknown) {
     return {
       success: false,
-      error: error?.message || "خطا در حذف پرسنل",
+      error: error instanceof Error ? error.message : "خطا در حذف پرسنل",
     }
   }
 }

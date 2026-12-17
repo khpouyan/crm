@@ -162,7 +162,7 @@ export default async function PublicOnlineBookingPage({
     jobTitle: st.jobTitle,
     specialty: st.specialty,
     avatarUrl: st.avatarUrl,
-    hasAllServicesAccess: st.isOwner || st.hasAllServicesAccess,
+    hasAllServicesAccess: st.hasAllServicesAccess,
     assignedServiceIds: st.assignedServices.map((a) => a.id),
   }));
 

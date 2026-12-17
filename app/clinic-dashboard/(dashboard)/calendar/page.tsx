@@ -327,7 +327,7 @@ export default async function CalendarPage({
     id: st.id,
     fullName: st.user.fullName || st.user.phone,
     jobTitle: st.jobTitle,
-    hasAllServicesAccess: st.isOwner || st.hasAllServicesAccess,
+    hasAllServicesAccess: st.hasAllServicesAccess,
     assignedServiceIds: st.assignedServices.map((as) => as.id),
   }));
 
