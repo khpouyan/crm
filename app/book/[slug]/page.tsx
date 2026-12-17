@@ -61,9 +61,13 @@ export default async function PublicOnlineBookingPage({
           id: true,
           name: true,
           logoUrl: true,
+          province: true,
+          city: true,
           address: true,
           landlinePhone: true,
           secondaryPhone: true,
+          website: true,
+          instagram: true,
         },
       },
     },
@@ -109,8 +113,13 @@ export default async function PublicOnlineBookingPage({
   const clinic: PublicBookingClinic = {
     name: setting.clinic.name,
     logoUrl: setting.clinic.logoUrl,
+    province: setting.clinic.province,
+    city: setting.clinic.city,
     address: setting.clinic.address,
-    phone: setting.clinic.landlinePhone || setting.clinic.secondaryPhone,
+    landlinePhone: setting.clinic.landlinePhone,
+    secondaryPhone: setting.clinic.secondaryPhone,
+    website: setting.clinic.website,
+    instagram: setting.clinic.instagram,
   };
 
   const bookingSettings: PublicBookingSettings = {

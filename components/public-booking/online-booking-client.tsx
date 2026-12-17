@@ -1,22 +1,30 @@
 "use client";
 
 import * as React from "react";
+import { useTheme } from "next-themes";
 import {
+  ArrowRight,
   Building2,
   CalendarDays,
   Check,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   Clock,
   CreditCard,
+  ExternalLink,
+  Globe,
   Info,
   Loader2,
   MapPin,
+  Moon,
+  Navigation,
   Phone,
   Search,
   ShieldCheck,
   Sparkles,
   Stethoscope,
+  Sun,
   User,
   Users,
 } from "lucide-react";
@@ -59,11 +67,36 @@ import {
 } from "@/app/book/[slug]/actions";
 import type { StaffDepositRuleItem } from "@/app/clinic-dashboard/(dashboard)/settings/appointments/online-booking/actions";
 
+function InstagramIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+    </svg>
+  );
+}
+
 export interface PublicBookingClinic {
   name: string;
   logoUrl: string | null;
+  province: string | null;
+  city: string | null;
   address: string | null;
-  phone: string | null;
+  landlinePhone: string | null;
+  secondaryPhone: string | null;
+  website: string | null;
+  instagram: string | null;
 }
 
 export interface PublicBookingSettings {
@@ -125,15 +158,68 @@ const PERSIAN_MONTHS = [
   "اسفند",
 ];
 
-const PERSIAN_WEEKDAYS = [
-  "شنبه",
-  "یکشنبه",
-  "دوشنبه",
-  "سه‌شنبه",
-  "چهارشنبه",
-  "پنجشنبه",
-  "جمعه",
-];
+const PERSIAN_WEEKDAYS_SHORT = ["ش", "ی", "د", "س", "چ", "پ", "ج"];
+
+function formatJalaliKey(jy: number, jm: number, jd: number): string {
+  return `${jy}/${String(jm).padStart(2, "0")}/${String(jd).padStart(2, "0")}`;
+}
+
+function getJalaliMonthDaysCount(jy: number, jm: number): number {
+  if (jm <= 6) return 31;
+  if (jm <= 11) return 30;
+  const g30 = toGregorian(jy, 12, 30);
+  const j30 = toJalali(g30);
+  return j30.jy === jy && j30.jm === 12 && j30.jd === 30 ? 30 : 29;
+}
+
+function buildJalaliMonthCells(
+  jy: number,
+  jm: number,
+  today: { jy: number; jm: number; jd: number }
+) {
+  const daysCount = getJalaliMonthDaysCount(jy, jm);
+  const firstG = toGregorian(jy, jm, 1);
+  const startOffset = (firstG.getDay() + 1) % 7;
+
+  const cells: Array<
+    | { empty: true; key: string }
+    | {
+        empty: false;
+        key: string;
+        jalaliKey: string;
+        dayNum: number;
+        isPast: boolean;
+        isToday: boolean;
+        isFriday: boolean;
+      }
+  > = [];
+
+  for (let i = 0; i < startOffset; i++) {
+    cells.push({ empty: true, key: `empty-${i}` });
+  }
+
+  for (let jd = 1; jd <= daysCount; jd++) {
+    const isPast =
+      jy < today.jy ||
+      (jy === today.jy && jm < today.jm) ||
+      (jy === today.jy && jm === today.jm && jd < today.jd);
+    const isToday = jy === today.jy && jm === today.jm && jd === today.jd;
+    const isFriday = (startOffset + jd - 1) % 7 === 6;
+    const jalaliKey = formatJalaliKey(jy, jm, jd);
+
+    cells.push({
+      empty: false,
+      key: jalaliKey,
+      jalaliKey,
+      dayNum: jd,
+      isPast,
+      isToday,
+      isFriday,
+    });
+  }
+
+  return cells;
+}
 
 function getPolicyDescription(policy: "FORFEIT" | "WALLET_CREDIT" | "REFUND") {
   if (policy === "WALLET_CREDIT") {
@@ -145,41 +231,21 @@ function getPolicyDescription(policy: "FORFEIT" | "WALLET_CREDIT" | "REFUND") {
   return "توجه: در صورت عدم مراجعه در زمان مقرر، مبلغ بیعانه سوخت شده و غیرقابل استرداد است.";
 }
 
-function buildUpcomingJalaliDays(
-  today: { jy: number; jm: number; jd: number },
-  count = 21
-) {
-  const startG = toGregorian(today.jy, today.jm, today.jd);
-  const days: Array<{
-    jalaliKey: string;
-    dayNum: number;
-    monthName: string;
-    weekdayName: string;
-    isFriday: boolean;
-  }> = [];
-
-  for (let i = 0; i < count; i++) {
-    const dt = new Date(
-      startG.getFullYear(),
-      startG.getMonth(),
-      startG.getDate() + i,
-      12,
-      0,
-      0
-    );
-    const j = toJalali(dt);
-    const weekdayIdx = (dt.getDay() + 1) % 7;
-    days.push({
-      jalaliKey: `${j.jy}/${String(j.jm).padStart(2, "0")}/${String(
-        j.jd
-      ).padStart(2, "0")}`,
-      dayNum: j.jd,
-      monthName: PERSIAN_MONTHS[j.jm] || "",
-      weekdayName: PERSIAN_WEEKDAYS[weekdayIdx] || "",
-      isFriday: weekdayIdx === 6,
-    });
+function formatInstagramUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    return trimmed;
   }
-  return days;
+  const handle = trimmed.replace(/^@/, "");
+  return `https://instagram.com/${handle}`;
+}
+
+function formatWebsiteUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    return trimmed;
+  }
+  return `https://${trimmed}`;
 }
 
 export function OnlineBookingClient({
@@ -189,6 +255,13 @@ export function OnlineBookingClient({
   staff,
   todayJalali,
 }: OnlineBookingClientProps) {
+  const { resolvedTheme, setTheme } = useTheme();
+  const [mounted, setMounted] = React.useState(false);
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
+
   const [step, setStep] = React.useState<1 | 2 | 3 | 4 | 5 | 6>(1);
   const [serviceSearch, setServiceSearch] = React.useState("");
 
@@ -197,6 +270,10 @@ export function OnlineBookingClient({
   const [selectedSubServiceId, setSelectedSubServiceId] =
     React.useState<string>("");
   const [selectedStaffId, setSelectedStaffId] = React.useState<string>("ANY");
+  const [viewMonth, setViewMonth] = React.useState<{ jy: number; jm: number }>({
+    jy: todayJalali.jy,
+    jm: todayJalali.jm,
+  });
   const [selectedDate, setSelectedDate] = React.useState<string>("");
   const [selectedSlot, setSelectedSlot] =
     React.useState<PublicSlotOption | null>(null);
@@ -235,10 +312,40 @@ export function OnlineBookingClient({
   const isNationalIdInvalid =
     normalizedNationalId !== "" && !isValidNationalId(normalizedNationalId);
 
-  const upcomingDays = React.useMemo(
-    () => buildUpcomingJalaliDays(todayJalali, 21),
+  const todayKey = React.useMemo(
+    () => formatJalaliKey(todayJalali.jy, todayJalali.jm, todayJalali.jd),
     [todayJalali]
   );
+
+  const monthCells = React.useMemo(
+    () => buildJalaliMonthCells(viewMonth.jy, viewMonth.jm, todayJalali),
+    [viewMonth.jy, viewMonth.jm, todayJalali]
+  );
+
+  const monthsAhead =
+    (viewMonth.jy - todayJalali.jy) * 12 + (viewMonth.jm - todayJalali.jm);
+  const canGoPrevMonth = monthsAhead > 0;
+  const canGoNextMonth = monthsAhead < 6;
+
+  function handlePrevMonth() {
+    if (!canGoPrevMonth) return;
+    const nextJy = viewMonth.jm === 1 ? viewMonth.jy - 1 : viewMonth.jy;
+    const nextJm = viewMonth.jm === 1 ? 12 : viewMonth.jm - 1;
+    setViewMonth({ jy: nextJy, jm: nextJm });
+    const isCurrentMonth =
+      nextJy === todayJalali.jy && nextJm === todayJalali.jm;
+    setSelectedDate(
+      isCurrentMonth ? todayKey : formatJalaliKey(nextJy, nextJm, 1)
+    );
+  }
+
+  function handleNextMonth() {
+    if (!canGoNextMonth) return;
+    const nextJy = viewMonth.jm === 12 ? viewMonth.jy + 1 : viewMonth.jy;
+    const nextJm = viewMonth.jm === 12 ? 1 : viewMonth.jm + 1;
+    setViewMonth({ jy: nextJy, jm: nextJm });
+    setSelectedDate(formatJalaliKey(nextJy, nextJm, 1));
+  }
 
   const selectedService = React.useMemo(
     () => services.find((s) => s.id === selectedServiceId) || null,
@@ -272,7 +379,6 @@ export function OnlineBookingClient({
     );
   }, [services, serviceSearch]);
 
-  // محاسبه قانون پرداخت و بیعانه بر اساس پرسنل انتخاب‌شده (یا پرسنل اسلات انتخاب‌شده)
   const effectivePaymentInfo = React.useMemo(() => {
     const resolvedTherapistId =
       selectedSlot?.therapistId ||
@@ -317,7 +423,6 @@ export function OnlineBookingClient({
     return "نیازمند بیعانه";
   }
 
-  // دریافت خودکار ساعت‌های خالی با تغییر تاریخ
   React.useEffect(() => {
     if (step !== 3 || !selectedServiceId || !selectedDate) return;
 
@@ -511,82 +616,134 @@ export function OnlineBookingClient({
     }
   }
 
+  const fullAddressText = [clinic.province, clinic.city, clinic.address]
+    .filter(Boolean)
+    .join("، ");
+
+  const mapQuery = encodeURIComponent(
+    fullAddressText ? `${clinic.name} ${fullAddressText}` : clinic.name
+  );
+  const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${mapQuery}`;
+  const neshanMapsUrl = `https://neshan.org/maps/search/${mapQuery}`;
+
+  const hasContactInfo = Boolean(
+    clinic.landlinePhone ||
+      clinic.secondaryPhone ||
+      fullAddressText ||
+      clinic.instagram ||
+      clinic.website
+  );
+
   const totalSteps = needsPaymentStep ? 5 : 4;
+  const progressPercent = Math.min(100, Math.round((step / totalSteps) * 100));
+
+  const isDark = mounted && resolvedTheme === "dark";
 
   return (
-    <div dir="rtl" className="min-h-screen bg-muted/30 px-4 py-6 sm:py-10">
-      <div className="mx-auto w-full max-w-2xl space-y-5">
-        {/* هدر کلینیک */}
-        <header className="flex items-center gap-3.5 rounded-2xl border bg-card p-4 shadow-2xs sm:p-5">
-          <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-background">
-            {clinic.logoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={clinic.logoUrl}
-                alt={clinic.name}
-                className="size-full object-contain p-1.5"
-              />
-            ) : (
-              <Building2 className="size-6 text-primary" />
-            )}
-          </div>
-          <div className="min-w-0 flex-1 space-y-1">
-            <h1 className="truncate text-base font-bold text-foreground sm:text-lg">
-              {clinic.name}
-            </h1>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              {clinic.phone && (
-                <span className="inline-flex items-center gap-1" dir="ltr">
-                  <Phone className="size-3" />
-                  {clinic.phone}
-                </span>
-              )}
-              {clinic.address && (
-                <span className="inline-flex items-center gap-1 truncate">
-                  <MapPin className="size-3 shrink-0" />
-                  {clinic.address}
-                </span>
+    <div
+      dir="rtl"
+      className="min-h-screen bg-background text-foreground transition-colors duration-200"
+    >
+      <div className="mx-auto w-full max-w-2xl space-y-5 px-4 py-5 pb-12 sm:py-8">
+        {/* هدر کلینیک با دکمه تغییر تم روشن/تیره */}
+        <header className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <div className="flex size-13 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/80 bg-muted/40">
+              {clinic.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={clinic.logoUrl}
+                  alt={clinic.name}
+                  className="size-full object-contain p-1.5"
+                />
+              ) : (
+                <Building2 className="size-6 text-primary" />
               )}
             </div>
+            <div className="min-w-0 space-y-0.5">
+              <h1 className="truncate text-base font-bold tracking-tight text-foreground sm:text-lg">
+                {clinic.name}
+              </h1>
+              <p className="text-xs text-muted-foreground">
+                سامانه نوبت‌دهی آنلاین
+              </p>
+            </div>
           </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="size-10 shrink-0 rounded-xl"
+            aria-label={isDark ? "تغییر به حالت روشن" : "تغییر به حالت تیره"}
+            onClick={() => setTheme(isDark ? "light" : "dark")}
+          >
+            {mounted ? (
+              isDark ? (
+                <Sun className="size-4 text-amber-400" />
+              ) : (
+                <Moon className="size-4 text-muted-foreground" />
+              )
+            ) : (
+              <Sun className="size-4 opacity-0" />
+            )}
+          </Button>
         </header>
 
         {settings.welcomeMessage && step < 6 && (
-          <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-relaxed text-foreground">
-            {settings.welcomeMessage}
+          <div className="flex items-start gap-2.5 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-relaxed text-foreground">
+            <Info className="mt-0.5 size-4 shrink-0 text-primary" />
+            <span>{settings.welcomeMessage}</span>
           </div>
         )}
 
-        {/* نوار مراحل */}
+        {/* نوار پیشرفت مراحل */}
         {step < 6 && (
-          <div className="flex items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3 text-xs">
-            <span className="font-bold text-primary">
-              مرحله {step.toLocaleString("fa-IR")} از{" "}
-              {totalSteps.toLocaleString("fa-IR")}
-            </span>
-            <span className="text-muted-foreground">
-              {step === 1 && "انتخاب خدمت"}
-              {step === 2 && "انتخاب متخصص / پرسنل"}
-              {step === 3 && "انتخاب تاریخ و ساعت"}
-              {step === 4 && "اطلاعات مراجع"}
-              {step === 5 && "پرداخت بیعانه / هزینه"}
-            </span>
+          <div className="space-y-2.5 rounded-2xl border border-border/80 bg-card px-4 py-3.5 shadow-2xs">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-primary">
+                مرحله {step.toLocaleString("fa-IR")} از{" "}
+                {totalSteps.toLocaleString("fa-IR")}
+              </span>
+              <span className="font-medium text-muted-foreground">
+                {step === 1 && "انتخاب خدمت"}
+                {step === 2 && "انتخاب متخصص / پرسنل"}
+                {step === 3 && "انتخاب تاریخ و ساعت"}
+                {step === 4 && "اطلاعات مراجع"}
+                {step === 5 && "پرداخت بیعانه / هزینه"}
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-primary transition-all duration-300 ease-out"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
           </div>
         )}
 
         {/* مرحله ۱: انتخاب خدمت */}
         {step === 1 && (
-          <section className="space-y-4 rounded-2xl border bg-card p-4 shadow-2xs sm:p-5">
+          <section className="space-y-4 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex items-center gap-2">
-              <Stethoscope className="size-5 text-primary" />
-              <h2 className="text-sm font-bold">خدمت مورد نظر خود را انتخاب کنید</h2>
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                <Stethoscope className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  خدمت مورد نظر خود را انتخاب کنید
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  برای شروع رزرو، یکی از خدمات کلینیک را لمس کنید
+                </p>
+              </div>
             </div>
 
             <div className="relative">
               <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 placeholder="جستجوی خدمت..."
-                className="ps-9"
+                className="h-11 rounded-xl ps-9"
                 value={serviceSearch}
                 onChange={(e) => setServiceSearch(e.target.value)}
               />
@@ -595,7 +752,7 @@ export function OnlineBookingClient({
             <div className="space-y-2.5">
               {filteredServices.length === 0 ? (
                 <div className="rounded-xl border border-dashed py-10 text-center text-xs text-muted-foreground">
-                  خدمتی یافت نشد.
+                  خدمتی با این عنوان یافت نشد.
                 </div>
               ) : (
                 filteredServices.map((srv) => {
@@ -604,10 +761,10 @@ export function OnlineBookingClient({
                     <div
                       key={srv.id}
                       className={cn(
-                        "rounded-xl border transition-all",
+                        "rounded-xl border transition-all duration-150",
                         isSelected
                           ? "border-primary bg-primary/5 ring-1 ring-primary/20"
-                          : "border-border hover:border-primary/40"
+                          : "border-border/80 bg-background/50 hover:border-primary/40"
                       )}
                     >
                       <button
@@ -623,14 +780,14 @@ export function OnlineBookingClient({
                             setStep(2);
                           }
                         }}
-                        className="flex w-full items-center justify-between gap-3 p-3.5 text-start"
+                        className="flex min-h-[56px] w-full items-center justify-between gap-3 p-3.5 text-start"
                       >
                         <div className="space-y-1">
                           <div className="text-sm font-bold text-foreground">
                             {srv.title}
                           </div>
                           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                            <span className="inline-flex items-center gap-1">
+                            <span className="inline-flex items-center gap-1 tabular-nums">
                               <Clock className="size-3.5" />
                               {srv.durationMinutes.toLocaleString("fa-IR")} دقیقه
                             </span>
@@ -641,13 +798,13 @@ export function OnlineBookingClient({
                             )}
                           </div>
                         </div>
-                        <ChevronRight className="size-4 rotate-180 text-muted-foreground" />
+                        <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
                       </button>
 
                       {isSelected && srv.subServices.length > 1 && (
-                        <div className="space-y-2 border-t px-3.5 py-3">
+                        <div className="space-y-2 border-t border-border/70 px-3.5 py-3">
                           <div className="text-[11px] font-semibold text-muted-foreground">
-                            زیرخدمت را انتخاب کنید:
+                            زیرخدمت مورد نظر را انتخاب کنید:
                           </div>
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                             {srv.subServices.map((sub) => (
@@ -659,10 +816,10 @@ export function OnlineBookingClient({
                                   setStep(2);
                                 }}
                                 className={cn(
-                                  "flex items-center justify-between rounded-lg border p-2.5 text-xs transition-colors",
+                                  "flex min-h-[44px] items-center justify-between rounded-xl border px-3 py-2.5 text-xs transition-colors",
                                   selectedSubServiceId === sub.id
                                     ? "border-primary bg-primary text-primary-foreground"
-                                    : "bg-background hover:border-primary/50"
+                                    : "border-border/80 bg-card hover:border-primary/50"
                                 )}
                               >
                                 <span className="font-medium">{sub.title}</span>
@@ -687,21 +844,20 @@ export function OnlineBookingClient({
 
         {/* مرحله ۲: انتخاب پرسنل */}
         {step === 2 && (
-          <section className="space-y-4 rounded-2xl border bg-card p-4 shadow-2xs sm:p-5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Users className="size-5 text-primary" />
-                <h2 className="text-sm font-bold">انتخاب متخصص / پرسنل</h2>
+          <section className="space-y-4 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
+            <div className="flex items-center gap-2">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                <Users className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  انتخاب متخصص / پرسنل
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  خدمت انتخاب‌شده: {selectedService?.title}
+                  {selectedSubService ? ` (${selectedSubService.title})` : ""}
+                </p>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="text-xs"
-                onClick={() => setStep(1)}
-              >
-                بازگشت
-              </Button>
             </div>
 
             <div className="space-y-2.5">
@@ -709,22 +865,23 @@ export function OnlineBookingClient({
                 type="button"
                 onClick={() => {
                   setSelectedStaffId("ANY");
-                  setSelectedDate(upcomingDays[0]?.jalaliKey || "");
+                  setViewMonth({ jy: todayJalali.jy, jm: todayJalali.jm });
+                  setSelectedDate(todayKey);
                   setStep(3);
                 }}
                 className={cn(
-                  "flex w-full items-center justify-between rounded-xl border p-3.5 text-start transition-all",
+                  "flex min-h-[60px] w-full items-center justify-between rounded-xl border p-3.5 text-start transition-all duration-150",
                   selectedStaffId === "ANY"
                     ? "border-primary bg-primary/5"
-                    : "hover:border-primary/40"
+                    : "border-border/80 bg-background/50 hover:border-primary/40"
                 )}
               >
                 <div className="flex items-center gap-3">
-                  <div className="flex size-10 items-center justify-center rounded-full bg-primary/15 text-primary">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
                     <Sparkles className="size-4" />
                   </div>
                   <div>
-                    <div className="text-sm font-bold">
+                    <div className="text-sm font-bold text-foreground">
                       اولین نوبت آزاد (فرقی ندارد)
                     </div>
                     <div className="text-xs text-muted-foreground">
@@ -732,7 +889,7 @@ export function OnlineBookingClient({
                     </div>
                   </div>
                 </div>
-                <ChevronRight className="size-4 rotate-180 text-muted-foreground" />
+                <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
               </button>
 
               {eligibleStaff.map((st) => {
@@ -743,23 +900,26 @@ export function OnlineBookingClient({
                     type="button"
                     onClick={() => {
                       setSelectedStaffId(st.id);
-                      setSelectedDate(upcomingDays[0]?.jalaliKey || "");
+                      setViewMonth({ jy: todayJalali.jy, jm: todayJalali.jm });
+                      setSelectedDate(todayKey);
                       setStep(3);
                     }}
                     className={cn(
-                      "flex w-full items-center justify-between rounded-xl border p-3.5 text-start transition-all",
+                      "flex min-h-[60px] w-full items-center justify-between rounded-xl border p-3.5 text-start transition-all duration-150",
                       selectedStaffId === st.id
                         ? "border-primary bg-primary/5"
-                        : "hover:border-primary/40"
+                        : "border-border/80 bg-background/50 hover:border-primary/40"
                     )}
                   >
                     <div className="flex items-center gap-3">
-                      <div className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                      <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                         <User className="size-4" />
                       </div>
                       <div className="space-y-0.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-bold">{st.fullName}</span>
+                          <span className="text-sm font-bold text-foreground">
+                            {st.fullName}
+                          </span>
                           {depositBadge && (
                             <Badge variant="secondary" className="text-[10px]">
                               {depositBadge}
@@ -771,62 +931,124 @@ export function OnlineBookingClient({
                         </div>
                       </div>
                     </div>
-                    <ChevronRight className="size-4 rotate-180 text-muted-foreground" />
+                    <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
                   </button>
                 );
               })}
+            </div>
+
+            {/* فوتر بازگشت در پایین کارت */}
+            <div className="border-t border-border/70 pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full gap-2 rounded-xl text-xs font-semibold sm:w-auto sm:px-5"
+                onClick={() => setStep(1)}
+              >
+                <ArrowRight className="size-4" />
+                بازگشت به انتخاب خدمت
+              </Button>
             </div>
           </section>
         )}
 
-        {/* مرحله ۳: انتخاب تاریخ و نمایش خودکار ساعت‌های خالی */}
+        {/* مرحله ۳: انتخاب ماه، روز و نمایش خودکار ساعت‌های خالی */}
         {step === 3 && (
-          <section className="space-y-5 rounded-2xl border bg-card p-4 shadow-2xs sm:p-5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <CalendarDays className="size-5 text-primary" />
-                <h2 className="text-sm font-bold">انتخاب تاریخ و ساعت</h2>
+          <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
+            <div className="flex items-center gap-2">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                <CalendarDays className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  انتخاب تاریخ و ساعت
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  روز مورد نظر را انتخاب کنید تا ساعت‌های آزاد نمایش داده شوند
+                </p>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="text-xs"
-                onClick={() => setStep(2)}
-              >
-                بازگشت
-              </Button>
             </div>
 
-            <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
-              {upcomingDays.map((d) => {
-                const active = selectedDate === d.jalaliKey;
-                return (
-                  <button
-                    key={d.jalaliKey}
-                    type="button"
-                    onClick={() => setSelectedDate(d.jalaliKey)}
-                    className={cn(
-                      "flex min-w-[74px] shrink-0 flex-col items-center gap-1 rounded-xl border px-2.5 py-2.5 text-xs transition-all",
-                      active
-                        ? "border-primary bg-primary text-primary-foreground shadow-xs"
-                        : d.isFriday
-                        ? "border-destructive/30 bg-destructive/5 text-destructive"
-                        : "bg-background hover:border-primary/40"
-                    )}
+            {/* تقویم ماهانه شمسی */}
+            <div className="space-y-3 rounded-xl border border-border/80 bg-muted/25 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  className="size-9 rounded-lg"
+                  disabled={!canGoPrevMonth}
+                  onClick={handlePrevMonth}
+                  aria-label="ماه قبل"
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+
+                <div className="text-sm font-bold text-foreground">
+                  {PERSIAN_MONTHS[viewMonth.jm]}{" "}
+                  {viewMonth.jy.toLocaleString("fa-IR", { useGrouping: false })}
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  className="size-9 rounded-lg"
+                  disabled={!canGoNextMonth}
+                  onClick={handleNextMonth}
+                  aria-label="ماه بعد"
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-muted-foreground">
+                {PERSIAN_WEEKDAYS_SHORT.map((day, idx) => (
+                  <div
+                    key={day}
+                    className={cn("py-1", idx === 6 && "text-destructive")}
                   >
-                    <span className="text-[11px] opacity-85">
-                      {d.weekdayName}
-                    </span>
-                    <span className="text-base font-bold tabular-nums">
-                      {d.dayNum.toLocaleString("fa-IR")}
-                    </span>
-                    <span className="text-[10px] opacity-80">{d.monthName}</span>
-                  </button>
-                );
-              })}
+                    {day}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-1.5">
+                {monthCells.map((cell) => {
+                  if (cell.empty) {
+                    return <div key={cell.key} className="h-10" />;
+                  }
+
+                  const active = selectedDate === cell.jalaliKey;
+
+                  return (
+                    <button
+                      key={cell.key}
+                      type="button"
+                      disabled={cell.isPast}
+                      onClick={() => setSelectedDate(cell.jalaliKey)}
+                      className={cn(
+                        "relative flex h-10 items-center justify-center rounded-lg border text-xs font-semibold tabular-nums transition-all duration-150",
+                        cell.isPast
+                          ? "cursor-not-allowed border-transparent bg-transparent text-muted-foreground/35"
+                          : active
+                          ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                          : cell.isFriday
+                          ? "border-destructive/25 bg-destructive/5 text-destructive hover:border-destructive/50"
+                          : "border-border/70 bg-card hover:border-primary/50"
+                      )}
+                    >
+                      <span>{cell.dayNum.toLocaleString("fa-IR")}</span>
+                      {cell.isToday && !active && (
+                        <span className="absolute bottom-1 size-1 rounded-full bg-primary" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
+            {/* ساعت‌های خالی تاریخ انتخاب‌شده */}
             <div className="space-y-4">
               {slotsLoading ? (
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
@@ -859,10 +1081,10 @@ export function OnlineBookingClient({
                                 setStep(4);
                               }}
                               className={cn(
-                                "flex h-11 items-center justify-center rounded-xl border font-mono text-sm font-semibold tabular-nums transition-all",
+                                "flex h-11 items-center justify-center rounded-xl border font-mono text-sm font-semibold tabular-nums transition-all duration-150",
                                 active
                                   ? "border-primary bg-primary text-primary-foreground"
-                                  : "bg-background hover:border-primary hover:bg-primary/5"
+                                  : "border-border/80 bg-background hover:border-primary hover:bg-primary/5"
                               )}
                             >
                               {slot.startTime}
@@ -891,10 +1113,10 @@ export function OnlineBookingClient({
                                 setStep(4);
                               }}
                               className={cn(
-                                "flex h-11 items-center justify-center rounded-xl border font-mono text-sm font-semibold tabular-nums transition-all",
+                                "flex h-11 items-center justify-center rounded-xl border font-mono text-sm font-semibold tabular-nums transition-all duration-150",
                                 active
                                   ? "border-primary bg-primary text-primary-foreground"
-                                  : "bg-background hover:border-primary hover:bg-primary/5"
+                                  : "border-border/80 bg-background hover:border-primary hover:bg-primary/5"
                               )}
                             >
                               {slot.startTime}
@@ -907,6 +1129,19 @@ export function OnlineBookingClient({
                 </>
               )}
             </div>
+
+            {/* فوتر بازگشت در پایین کارت */}
+            <div className="border-t border-border/70 pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full gap-2 rounded-xl text-xs font-semibold sm:w-auto sm:px-5"
+                onClick={() => setStep(2)}
+              >
+                <ArrowRight className="size-4" />
+                بازگشت به انتخاب پرسنل
+              </Button>
+            </div>
           </section>
         )}
 
@@ -914,30 +1149,28 @@ export function OnlineBookingClient({
         {step === 4 && (
           <form
             onSubmit={handleContinueFromClientForm}
-            className="space-y-5 rounded-2xl border bg-card p-4 shadow-2xs sm:p-5"
+            className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5"
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <User className="size-5 text-primary" />
-                <h2 className="text-sm font-bold">تکمیل اطلاعات مراجع</h2>
+            <div className="flex items-center gap-2">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                <User className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  تکمیل اطلاعات مراجع
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  مشخصات خود را برای ثبت نهایی نوبت وارد کنید
+                </p>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="text-xs"
-                onClick={() => setStep(3)}
-              >
-                بازگشت
-              </Button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/35 px-3.5 py-2.5 text-xs">
               <span className="font-semibold text-foreground">
                 {selectedService?.title}
                 {selectedSubService ? ` (${selectedSubService.title})` : ""}
               </span>
-              <span className="font-mono text-primary">
+              <span className="font-mono font-semibold text-primary tabular-nums">
                 {selectedDate} — ساعت {selectedSlot?.startTime}
               </span>
             </div>
@@ -949,6 +1182,7 @@ export function OnlineBookingClient({
                 </FieldLabel>
                 <Input
                   id="bk-fullname"
+                  className="h-11 rounded-xl"
                   placeholder="مثلاً: سارا محمدی"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
@@ -972,7 +1206,7 @@ export function OnlineBookingClient({
                       variant="secondary"
                       disabled={otpSending}
                       onClick={handleSendOtp}
-                      className="shrink-0"
+                      className="h-11 shrink-0 rounded-xl"
                     >
                       {otpSending ? (
                         <Loader2 className="size-4 animate-spin" />
@@ -993,6 +1227,7 @@ export function OnlineBookingClient({
                     dir="ltr"
                     inputMode="numeric"
                     maxLength={6}
+                    className="h-11 rounded-xl font-mono"
                     placeholder="کد ۶ رقمی"
                     value={otpCode}
                     onChange={(e) =>
@@ -1008,7 +1243,9 @@ export function OnlineBookingClient({
                   <Field>
                     <FieldLabel htmlFor="bk-gender">
                       جنسیت{" "}
-                      {settings.genderFieldMode === "REQUIRED" ? "*" : "(اختیاری)"}
+                      {settings.genderFieldMode === "REQUIRED"
+                        ? "*"
+                        : "(اختیاری)"}
                     </FieldLabel>
                     <Select
                       value={gender}
@@ -1019,7 +1256,7 @@ export function OnlineBookingClient({
                       ]}
                       onValueChange={(v) => setGender(v || "NONE")}
                     >
-                      <SelectTrigger id="bk-gender" className="w-full">
+                      <SelectTrigger id="bk-gender" className="h-11 w-full rounded-xl">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1042,6 +1279,7 @@ export function OnlineBookingClient({
                     <Input
                       id="bk-birth"
                       dir="ltr"
+                      className="h-11 rounded-xl font-mono"
                       placeholder="1375/05/12"
                       value={birthDate}
                       onChange={(e) =>
@@ -1068,6 +1306,7 @@ export function OnlineBookingClient({
                     dir="ltr"
                     maxLength={10}
                     inputMode="numeric"
+                    className="h-11 rounded-xl font-mono"
                     placeholder="۱۰ رقم کد ملی"
                     aria-invalid={isNationalIdInvalid}
                     value={nationalId}
@@ -1086,6 +1325,7 @@ export function OnlineBookingClient({
                 <Textarea
                   id="bk-notes"
                   rows={2}
+                  className="rounded-xl"
                   placeholder="اگر نکته خاصی دارید بنویسید..."
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
@@ -1093,39 +1333,50 @@ export function OnlineBookingClient({
               </Field>
             </FieldGroup>
 
-            <Button
-              type="submit"
-              disabled={isSubmitting || isNationalIdInvalid}
-              className="h-11 w-full text-sm font-bold"
-            >
-              {isSubmitting && <Loader2 className="ml-2 size-4 animate-spin" />}
-              {needsPaymentStep
-                ? "ادامه و پرداخت بیعانه"
-                : "ثبت نهایی نوبت"}
-            </Button>
+            {/* فوتر دکمه‌های اقدام و بازگشت در پایین کارت */}
+            <div className="flex flex-col-reverse gap-2.5 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full gap-2 rounded-xl text-xs font-semibold sm:w-auto sm:px-5"
+                onClick={() => setStep(3)}
+              >
+                <ArrowRight className="size-4" />
+                بازگشت به تاریخ و ساعت
+              </Button>
+
+              <Button
+                type="submit"
+                disabled={isSubmitting || isNationalIdInvalid}
+                className="h-11 w-full rounded-xl text-sm font-bold sm:w-auto sm:min-w-[200px]"
+              >
+                {isSubmitting && (
+                  <Loader2 className="ml-2 size-4 animate-spin" />
+                )}
+                {needsPaymentStep ? "ادامه و پرداخت بیعانه" : "ثبت نهایی نوبت"}
+              </Button>
+            </div>
           </form>
         )}
 
         {/* مرحله ۵: پرداخت بیعانه یا هزینه کل (شرطی) */}
         {step === 5 && (
-          <section className="space-y-5 rounded-2xl border bg-card p-4 shadow-2xs sm:p-5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <CreditCard className="size-5 text-primary" />
-                <h2 className="text-sm font-bold">پرداخت آنلاین بیعانه رزرو</h2>
+          <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
+            <div className="flex items-center gap-2">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                <CreditCard className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  پرداخت آنلاین بیعانه رزرو
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  جزئیات نوبت و مبلغ قابل پرداخت را بررسی کنید
+                </p>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="text-xs"
-                onClick={() => setStep(4)}
-              >
-                بازگشت
-              </Button>
             </div>
 
-            <div className="space-y-3 rounded-xl border bg-muted/30 p-4 text-xs">
+            <div className="space-y-3 rounded-xl border border-border/70 bg-muted/35 p-4 text-xs">
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">خدمت:</span>
                 <strong className="text-foreground">
@@ -1134,11 +1385,11 @@ export function OnlineBookingClient({
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">زمان نوبت:</span>
-                <span className="font-mono text-foreground">
+                <span className="font-mono text-foreground tabular-nums">
                   {selectedDate} — ساعت {selectedSlot?.startTime}
                 </span>
               </div>
-              <div className="flex items-center justify-between border-t pt-3 text-sm">
+              <div className="flex items-center justify-between border-t border-border/70 pt-3 text-sm">
                 <span className="font-bold text-foreground">
                   مبلغ قابل پرداخت:
                 </span>
@@ -1149,34 +1400,46 @@ export function OnlineBookingClient({
               </div>
             </div>
 
-            {/* نمایش شفاف قانون بیعانه کلینیک / پرسنل */}
             <div className="flex items-start gap-2.5 rounded-xl border border-primary/25 bg-primary/5 p-3.5 text-xs leading-relaxed text-foreground">
               <Info className="mt-0.5 size-4 shrink-0 text-primary" />
               <span>{getPolicyDescription(effectivePaymentInfo.policy)}</span>
             </div>
 
-            <Button
-              type="button"
-              disabled={isSubmitting}
-              onClick={() => {
-                const testRef = `TEST-${Date.now().toString().slice(-6)}`;
-                void finalizeBooking(testRef);
-              }}
-              className="h-11 w-full text-sm font-bold"
-            >
-              {isSubmitting ? (
-                <Loader2 className="ml-2 size-4 animate-spin" />
-              ) : (
-                <Check className="ml-2 size-4" />
-              )}
-              پرداخت و ثبت نهایی نوبت (درگاه آزمایشی)
-            </Button>
+            {/* فوتر دکمه‌های پرداخت و بازگشت در پایین کارت */}
+            <div className="flex flex-col-reverse gap-2.5 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full gap-2 rounded-xl text-xs font-semibold sm:w-auto sm:px-5"
+                onClick={() => setStep(4)}
+              >
+                <ArrowRight className="size-4" />
+                بازگشت به اطلاعات مراجع
+              </Button>
+
+              <Button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => {
+                  const testRef = `TEST-${Date.now().toString().slice(-6)}`;
+                  void finalizeBooking(testRef);
+                }}
+                className="h-11 w-full rounded-xl text-sm font-bold sm:w-auto sm:min-w-[220px]"
+              >
+                {isSubmitting ? (
+                  <Loader2 className="ml-2 size-4 animate-spin" />
+                ) : (
+                  <Check className="ml-2 size-4" />
+                )}
+                پرداخت و ثبت نهایی نوبت (آزمایشی)
+              </Button>
+            </div>
           </section>
         )}
 
         {/* مرحله ۶: رسید نهایی */}
         {step === 6 && receipt && (
-          <section className="space-y-5 rounded-2xl border bg-card p-6 text-center shadow-2xs">
+          <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-6 text-center shadow-2xs">
             <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-primary/15 text-primary">
               <CheckCircle2 className="size-8" />
             </div>
@@ -1185,12 +1448,12 @@ export function OnlineBookingClient({
               <h2 className="text-lg font-bold text-foreground">
                 درخواست نوبت شما با موفقیت ثبت شد
               </h2>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs leading-relaxed text-muted-foreground">
                 نوبت شما در وضعیت «{receipt.statusLabel}» ثبت گردید و پس از بررسی پذیرش کلینیک نهایی خواهد شد.
               </p>
             </div>
 
-            <div className="space-y-2.5 rounded-xl border bg-muted/30 p-4 text-right text-xs">
+            <div className="space-y-2.5 rounded-xl border border-border/70 bg-muted/35 p-4 text-right text-xs">
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">کلینیک:</span>
                 <strong className="text-foreground">{receipt.clinicName}</strong>
@@ -1203,19 +1466,21 @@ export function OnlineBookingClient({
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">تاریخ:</span>
-                <strong className="font-mono text-foreground">
+                <strong className="font-mono text-foreground tabular-nums">
                   {receipt.jalaliDate}
                 </strong>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">ساعت:</span>
-                <strong className="font-mono text-foreground">
+                <strong className="font-mono text-foreground tabular-nums">
                   {receipt.startTime} تا {receipt.endTime}
                 </strong>
               </div>
               {receipt.depositAmount > 0 && (
-                <div className="flex items-center justify-between border-t pt-2.5">
-                  <span className="text-muted-foreground">بیعانه پرداخت‌شده:</span>
+                <div className="flex items-center justify-between border-t border-border/70 pt-2.5">
+                  <span className="text-muted-foreground">
+                    بیعانه پرداخت‌شده:
+                  </span>
                   <strong className="inline-flex items-center gap-1 font-mono text-primary tabular-nums">
                     {receipt.depositAmount.toLocaleString("fa-IR")}
                     <TomanIcon className="size-3.5" />
@@ -1227,6 +1492,7 @@ export function OnlineBookingClient({
             <Button
               type="button"
               variant="outline"
+              className="h-11 rounded-xl px-6"
               onClick={() => {
                 setStep(1);
                 setSelectedServiceId("");
@@ -1238,6 +1504,127 @@ export function OnlineBookingClient({
               رزرو نوبت جدید
             </Button>
           </section>
+        )}
+
+        {/* کارت اطلاعات تماس و لوکیشن کلینیک */}
+        {hasContactInfo && (
+          <footer className="space-y-4 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
+            <div className="flex items-center gap-2 border-b border-border/70 pb-3">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                <MapPin className="size-4" />
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-foreground">
+                  اطلاعات تماس و موقعیت مکانی کلینیک
+                </h3>
+                <p className="text-[11px] text-muted-foreground">
+                  راه‌های ارتباطی و مسیریابی مستقیم به {clinic.name}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              {/* شماره‌های تماس */}
+              {(clinic.landlinePhone || clinic.secondaryPhone) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {clinic.landlinePhone && (
+                    <a
+                      href={`tel:${clinic.landlinePhone}`}
+                      className="inline-flex h-10 items-center gap-2 rounded-xl border border-border/80 bg-background px-3.5 font-mono text-xs font-semibold text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                    >
+                      <Phone className="size-3.5 text-primary" />
+                      <span dir="ltr">{clinic.landlinePhone}</span>
+                    </a>
+                  )}
+                  {clinic.secondaryPhone && (
+                    <a
+                      href={`tel:${clinic.secondaryPhone}`}
+                      className="inline-flex h-10 items-center gap-2 rounded-xl border border-border/80 bg-background px-3.5 font-mono text-xs font-semibold text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                    >
+                      <Phone className="size-3.5 text-primary" />
+                      <span dir="ltr">{clinic.secondaryPhone}</span>
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {/* آدرس و مسیریابی */}
+              {fullAddressText && (
+                <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-3.5">
+                  <div className="flex items-start gap-2 leading-relaxed text-foreground">
+                    <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
+                    <span>{fullAddressText}</span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="h-9 gap-1.5 rounded-lg text-xs"
+                      render={
+                        <a
+                          href={googleMapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        />
+                      }
+                    >
+                      <Navigation className="size-3.5 text-primary" />
+                      مسیریابی در گوگل‌مپ
+                      <ExternalLink className="size-3 opacity-60" />
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-9 gap-1.5 rounded-lg text-xs"
+                      render={
+                        <a
+                          href={neshanMapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        />
+                      }
+                    >
+                      <MapPin className="size-3.5 text-primary" />
+                      مشاهده در نقشه نشان
+                      <ExternalLink className="size-3 opacity-60" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* اینستاگرام و وب‌سایت */}
+              {(clinic.instagram || clinic.website) && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {clinic.instagram && (
+                    <a
+                      href={formatInstagramUrl(clinic.instagram)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                    >
+                      <InstagramIcon className="size-3.5 text-primary" />
+                      <span dir="ltr">{clinic.instagram}</span>
+                    </a>
+                  )}
+                  {clinic.website && (
+                    <a
+                      href={formatWebsiteUrl(clinic.website)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                    >
+                      <Globe className="size-3.5 text-primary" />
+                      <span dir="ltr">{clinic.website}</span>
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
+          </footer>
         )}
       </div>
     </div>
