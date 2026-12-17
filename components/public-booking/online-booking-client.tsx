@@ -288,7 +288,6 @@ export function OnlineBookingClient({
 
   const [cart, setCart] = React.useState<CartServiceItem[]>([]);
   const [activeSlotIdx, setActiveSlotIdx] = React.useState(0);
-  // حالت انتخاب زمان برای چندخدمتی: هوشمند یکجا (chain) یا دستی جداگانه (manual)
   const [multiTimeMode, setMultiTimeMode] = React.useState<"chain" | "manual">(
     "chain"
   );
@@ -350,6 +349,18 @@ export function OnlineBookingClient({
     () => new Map(services.map((s) => [s.id, s])),
     [services]
   );
+
+  function getEligibleStaffForService(serviceId: string): PublicBookingStaff[] {
+    return staff.filter(
+      (st) =>
+        st.hasAllServicesAccess || st.assignedServiceIds.includes(serviceId)
+    );
+  }
+
+  function getDefaultStaffIdForService(serviceId: string): string {
+    const eligible = getEligibleStaffForService(serviceId);
+    return eligible.length === 1 ? eligible[0].id : "ANY";
+  }
 
   function getCartItemMetrics(item: CartServiceItem) {
     const srv = serviceMap.get(item.serviceId);
@@ -648,13 +659,14 @@ export function OnlineBookingClient({
 
     const singleSubIds =
       srv.subServices.length === 1 ? [srv.subServices[0].id] : [];
+    const defaultStaffId = getDefaultStaffIdForService(srv.id);
 
     if (!settings.allowMultiService) {
       setCart([
         {
           serviceId: srv.id,
           subServiceIds: singleSubIds,
-          staffId: "ANY",
+          staffId: defaultStaffId,
           dateInput: todayKey,
           slot: null,
         },
@@ -671,7 +683,7 @@ export function OnlineBookingClient({
         {
           serviceId: srv.id,
           subServiceIds: singleSubIds,
-          staffId: "ANY",
+          staffId: defaultStaffId,
           dateInput: todayKey,
           slot: null,
         },
@@ -680,12 +692,14 @@ export function OnlineBookingClient({
   }
 
   function handleToggleSubService(srv: PublicBookingService, subId: string) {
+    const defaultStaffId = getDefaultStaffIdForService(srv.id);
+
     if (!settings.allowMultiService && !settings.allowMultiSubService) {
       setCart([
         {
           serviceId: srv.id,
           subServiceIds: [subId],
-          staffId: "ANY",
+          staffId: defaultStaffId,
           dateInput: todayKey,
           slot: null,
         },
@@ -700,7 +714,7 @@ export function OnlineBookingClient({
         const nextItem: CartServiceItem = {
           serviceId: srv.id,
           subServiceIds: [subId],
-          staffId: "ANY",
+          staffId: defaultStaffId,
           dateInput: todayKey,
           slot: null,
         };
@@ -1227,11 +1241,8 @@ export function OnlineBookingClient({
             <div className="space-y-4">
               {cart.map((item, idx) => {
                 const srv = serviceMap.get(item.serviceId);
-                const eligible = staff.filter(
-                  (st) =>
-                    st.hasAllServicesAccess ||
-                    st.assignedServiceIds.includes(item.serviceId)
-                );
+                const eligible = getEligibleStaffForService(item.serviceId);
+                const hasSingleStaff = eligible.length === 1;
 
                 return (
                   <div
@@ -1252,51 +1263,56 @@ export function OnlineBookingClient({
                     </div>
 
                     <div className="space-y-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCart((prev) =>
-                            prev.map((c, i) =>
-                              i === idx ? { ...c, staffId: "ANY", slot: null } : c
-                            )
-                          );
-                          if (cart.length === 1) {
-                            setActiveSlotIdx(0);
-                            setViewMonth({
-                              jy: todayJalali.jy,
-                              jm: todayJalali.jm,
-                            });
-                            setStep(3);
-                          }
-                        }}
-                        className={cn(
-                          "flex min-h-[54px] w-full items-center justify-between rounded-xl border p-3 text-start transition-all",
-                          item.staffId === "ANY"
-                            ? "border-primary bg-primary/8 ring-1 ring-primary/20"
-                            : "border-border/80 bg-card hover:border-primary/40"
-                        )}
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-                            <Sparkles className="size-4" />
-                          </div>
-                          <div>
-                            <div className="text-xs font-bold text-foreground">
-                              اولین نوبت آزاد (فرقی ندارد)
+                      {!hasSingleStaff && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCart((prev) =>
+                              prev.map((c, i) =>
+                                i === idx
+                                  ? { ...c, staffId: "ANY", slot: null }
+                                  : c
+                              )
+                            );
+                            if (cart.length === 1) {
+                              setActiveSlotIdx(0);
+                              setViewMonth({
+                                jy: todayJalali.jy,
+                                jm: todayJalali.jm,
+                              });
+                              setStep(3);
+                            }
+                          }}
+                          className={cn(
+                            "flex min-h-[54px] w-full items-center justify-between rounded-xl border p-3 text-start transition-all",
+                            item.staffId === "ANY"
+                              ? "border-primary bg-primary/8 ring-1 ring-primary/20"
+                              : "border-border/80 bg-card hover:border-primary/40"
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+                              <Sparkles className="size-4" />
                             </div>
-                            <div className="text-[11px] text-muted-foreground">
-                              سریع‌ترین زمان خالی این خدمت
+                            <div>
+                              <div className="text-xs font-bold text-foreground">
+                                اولین نوبت آزاد (فرقی ندارد)
+                              </div>
+                              <div className="text-[11px] text-muted-foreground">
+                                سریع‌ترین زمان خالی این خدمت
+                              </div>
                             </div>
                           </div>
-                        </div>
-                        {item.staffId === "ANY" && (
-                          <Check className="size-4 text-primary" />
-                        )}
-                      </button>
+                          {item.staffId === "ANY" && (
+                            <Check className="size-4 text-primary" />
+                          )}
+                        </button>
+                      )}
 
                       {eligible.map((st) => {
                         const depositBadge = getStaffDepositBadge(st.id);
-                        const active = item.staffId === st.id;
+                        const active =
+                          item.staffId === st.id || hasSingleStaff;
                         return (
                           <button
                             key={st.id}
@@ -1406,7 +1422,6 @@ export function OnlineBookingClient({
               </div>
             </div>
 
-            {/* سوییچ بین حالت هوشمند یکجا و انتخاب دستی جداگانه (فقط برای چندخدمتی) */}
             {cart.length > 1 && (
               <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-border/80 bg-muted/30 p-1">
                 <button
@@ -1438,7 +1453,6 @@ export function OnlineBookingClient({
               </div>
             )}
 
-            {/* تب‌های جابه‌جایی بین خدمات در حالت دستی */}
             {cart.length > 1 && multiTimeMode === "manual" && (
               <div className="flex flex-wrap gap-2">
                 {cart.map((it, idx) => {
@@ -1550,7 +1564,6 @@ export function OnlineBookingClient({
               </div>
             </div>
 
-            {/* نمایش بسته‌های زنجیره‌ای هوشمند + پیشنهاد روز جایگزین */}
             {isMultiChainView ? (
               <div className="space-y-3">
                 {chainLoading ? (
@@ -1661,7 +1674,6 @@ export function OnlineBookingClient({
                 )}
               </div>
             ) : (
-              /* نمایش اسلات‌های تک‌خدمتی یا حالت دستی */
               <div className="space-y-4">
                 {slotsLoading ? (
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
