@@ -21,6 +21,7 @@ import {
   Percent,
   Settings2,
   SlidersHorizontal,
+  Smartphone,
   Stethoscope,
   User,
   Users,
@@ -414,6 +415,12 @@ const SETTINGS_APPOINTMENT_GROUPS: NavGroupItem[] = [
 ]
 
 const SETTINGS_EXTRA_ITEMS: NavSingleItem[] = [
+  {
+    name: "تنظیمات پرتال مراجعین",
+    icon: Smartphone,
+    href: "/clinic-dashboard/settings/client-portal",
+    requiredAnyPermissions: ["management.settings"],
+  },
   {
     name: "مشخصات و اطلاعات مرکز",
     icon: Building2,
@@ -919,6 +926,7 @@ export function ClinicSidebar({
             />
             <NavCollapsibleGroups
               groups={COLLAPSIBLE_GROUPS}
+              label=""
               user={user}
               enabledModules={clinic.enabledModules}
             />

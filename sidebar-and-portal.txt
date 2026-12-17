@@ -1,0 +1,1903 @@
+This file is a merged representation of a subset of the codebase, containing specifically included files, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of a subset of the repository's contents that is considered the most important context.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Only files matching these patterns are included: components/clinic-dashboard/common/clinic-sidebar.tsx, app/dashboard/*/clinics/**
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+app/
+  dashboard/
+    (portal)/
+      clinics/
+        [clinicId]/
+          actions.ts
+          loading.tsx
+          page.tsx
+        loading.tsx
+        page.tsx
+components/
+  clinic-dashboard/
+    common/
+      clinic-sidebar.tsx
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="app/dashboard/(portal)/clinics/[clinicId]/loading.tsx">
+import { Skeleton } from "@/components/ui/skeleton";
+
+export default function ClientClinicDetailLoading() {
+  return (
+    <div className="space-y-5">
+      <Skeleton className="h-5 w-36" />
+      <Skeleton className="h-24 w-full rounded-2xl" />
+      <Skeleton className="h-10 w-full rounded-xl" />
+      <Skeleton className="h-28 w-full rounded-2xl" />
+      <Skeleton className="h-24 w-full rounded-2xl" />
+    </div>
+  );
+}
+</file>
+
+<file path="app/dashboard/(portal)/clinics/loading.tsx">
+import { Skeleton } from "@/components/ui/skeleton";
+
+export default function ClientClinicsListLoading() {
+  return (
+    <div className="space-y-6">
+      <div className="space-y-2">
+        <Skeleton className="h-7 w-40" />
+        <Skeleton className="h-4 w-72" />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Skeleton className="h-40 rounded-2xl" />
+        <Skeleton className="h-40 rounded-2xl" />
+        <Skeleton className="h-40 rounded-2xl" />
+        <Skeleton className="h-40 rounded-2xl" />
+      </div>
+    </div>
+  );
+}
+</file>
+
+<file path="app/dashboard/(portal)/clinics/page.tsx">
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { ArrowLeft, Building2, MapPin, Stethoscope, Wallet } from "lucide-react";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClientUser } from "@/lib/auth/client-session";
+import { Card, CardContent } from "@/components/ui/card";
+import { TomanIcon } from "@/components/ui/toman-icon";
+import { toPersianDigits } from "@/lib/localization/persian-date";
+
+export const dynamic = "force-dynamic";
+
+export default async function ClientClinicsListPage() {
+  const user = await getCurrentClientUser();
+  if (!user) {
+    redirect("/dashboard/login");
+  }
+
+  const clientRecords = await prisma.client.findMany({
+    where: { userId: user.id },
+    select: {
+      id: true,
+      clinicId: true,
+      walletBalance: true,
+      clinic: {
+        select: {
+          id: true,
+          name: true,
+          province: true,
+          city: true,
+          address: true,
+        },
+      },
+      providedServices: {
+        select: { finalPrice: true },
+      },
+    },
+    orderBy: { updatedAt: "desc" },
+  });
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+          کلینیک‌های من
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          لیست کلینیک‌ها و مطب‌هایی که در آن‌ها پرونده یا سابقه خدمات دارید
+        </p>
+      </div>
+
+      {clientRecords.length === 0 ? (
+        <Card className="border-dashed border-border shadow-none">
+          <CardContent className="flex flex-col items-center justify-center gap-3 py-14 text-center">
+            <div className="flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+              <Building2 className="size-6" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-semibold">
+                هنوز پرونده‌ای در کلینیک‌ها ثبت نشده است
+              </p>
+              <p className="text-xs text-muted-foreground">
+                پس از اولین مراجعه یا ثبت نوبت با شماره موبایل شما، کلینیک مربوطه در اینجا نمایش داده می‌شود.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {clientRecords.map((item) => {
+            const totalSpent = item.providedServices.reduce(
+              (sum, s) => sum + (s.finalPrice || 0),
+              0
+            );
+            const locationText = [item.clinic.province, item.clinic.city]
+              .filter(Boolean)
+              .join("، ");
+
+            return (
+              <Link
+                key={item.id}
+                href={`/dashboard/clinics/${item.clinicId}`}
+                className="group block"
+              >
+                <Card className="h-full border-border/80 shadow-none transition-colors hover:border-primary/40 hover:bg-card/80">
+                  <CardContent className="flex h-full flex-col justify-between gap-4 p-4 sm:p-5">
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                            <Building2 className="size-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <h2 className="truncate text-base font-bold group-hover:text-primary">
+                              {item.clinic.name}
+                            </h2>
+                            {locationText && (
+                              <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                                <MapPin className="size-3 shrink-0" />
+                                <span className="truncate">{locationText}</span>
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <ArrowLeft className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-x-0.5 group-hover:text-primary" />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5 rounded-xl bg-muted/50 p-3 text-xs">
+                      <div>
+                        <p className="flex items-center gap-1 text-muted-foreground">
+                          <Stethoscope className="size-3.5" />
+                          خدمات و هزینه
+                        </p>
+                        <p className="mt-1 font-semibold tabular-nums">
+                          {toPersianDigits(String(item.providedServices.length))} خدمت
+                        </p>
+                        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
+                          {toPersianDigits(totalSpent.toLocaleString("en-US"))}
+                          <TomanIcon className="size-3" />
+                        </p>
+                      </div>
+
+                      <div className="border-s border-border/70 ps-2.5">
+                        <p className="flex items-center gap-1 text-muted-foreground">
+                          <Wallet className="size-3.5" />
+                          کیف پول کلینیک
+                        </p>
+                        <p className="mt-1 flex items-center gap-1 font-bold text-primary tabular-nums">
+                          {toPersianDigits(
+                            item.walletBalance.toLocaleString("en-US")
+                          )}
+                          <TomanIcon className="size-3.5" />
+                        </p>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+</file>
+
+<file path="app/dashboard/(portal)/clinics/[clinicId]/actions.ts">
+"use server";
+
+import { revalidatePath } from "next/cache";
+import {
+  AppointmentBookingSource,
+  AppointmentStatus,
+} from "@prisma/client";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClientUser } from "@/lib/auth/client-session";
+import { toPersianDigits } from "@/lib/localization/persian-date";
+import {
+  evaluateAppointmentSlot,
+  findAvailableSlotsForDate,
+  resolveCalendarDate,
+  type AvailableSlotSuggestion,
+} from "@/lib/domain/scheduling/availability";
+
+const MIN_TOPUP_TOMAN = 10_000;
+const MAX_TOPUP_TOMAN = 100_000_000;
+
+export async function sandboxTopupClinicWalletAction(params: {
+  clinicId: string;
+  amount: number;
+  outcome: "SUCCESS" | "FAILED";
+}): Promise<{
+  success: boolean;
+  error?: string;
+  newBalance?: number;
+}> {
+  try {
+    const user = await getCurrentClientUser();
+    if (!user) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
+
+    const amount = Math.floor(Number(params.amount));
+    if (!Number.isFinite(amount) || amount < MIN_TOPUP_TOMAN) {
+      return {
+        success: false,
+        error: `حداقل مبلغ شارژ کیف پول ${toPersianDigits(
+          MIN_TOPUP_TOMAN.toLocaleString("en-US")
+        )} تومان است.`,
+      };
+    }
+
+    if (amount > MAX_TOPUP_TOMAN) {
+      return {
+        success: false,
+        error: `حداکثر مبلغ شارژ در هر تراکنش ${toPersianDigits(
+          MAX_TOPUP_TOMAN.toLocaleString("en-US")
+        )} تومان است.`,
+      };
+    }
+
+    const client = await prisma.client.findUnique({
+      where: {
+        userId_clinicId: {
+          userId: user.id,
+          clinicId: params.clinicId,
+        },
+      },
+      select: {
+        id: true,
+        clinicId: true,
+        walletBalance: true,
+        clinic: { select: { name: true } },
+      },
+    });
+
+    if (!client) {
+      return { success: false, error: "پرونده شما در این کلینیک یافت نشد." };
+    }
+
+    if (params.outcome === "FAILED") {
+      return {
+        success: false,
+        error:
+          "پرداخت در درگاه آزمایشی (Sandbox) ناموفق بود. مبلغی به کیف پول اضافه نشد.",
+      };
+    }
+
+    const updatedClient = await prisma.$transaction(async (tx) => {
+      const updated = await tx.client.update({
+        where: { id: client.id },
+        data: {
+          walletBalance: { increment: amount },
+        },
+        select: { walletBalance: true },
+      });
+
+      await tx.walletTransaction.create({
+        data: {
+          clientId: client.id,
+          type: "CREDIT",
+          source: "PORTAL_TOPUP",
+          amount,
+          paymentMethod: "ONLINE_SANDBOX",
+          description: "شارژ آنلاین کیف پول از پرتال مراجعین (درگاه آزمایشی)",
+        },
+      });
+
+      await tx.clientNotification.create({
+        data: {
+          clinicId: client.clinicId,
+          clientId: client.id,
+          userId: user.id,
+          type: "WALLET",
+          title: "کیف پول شما شارژ شد",
+          body: `مبلغ ${toPersianDigits(
+            amount.toLocaleString("en-US")
+          )} تومان به کیف پول شما در «${client.clinic.name}» اضافه شد.`,
+        },
+      });
+
+      return updated;
+    });
+
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/clinics");
+    revalidatePath(`/dashboard/clinics/${params.clinicId}`);
+
+    return {
+      success: true,
+      newBalance: updatedClient.walletBalance,
+    };
+  } catch (err) {
+    console.error("sandboxTopupClinicWalletAction error:", err);
+    return {
+      success: false,
+      error: "خطا در شارژ کیف پول. لطفاً دوباره تلاش کنید.",
+    };
+  }
+}
+
+export async function getClientAvailableSlotsAction(params: {
+  clinicId: string;
+  serviceId: string;
+  subServiceId?: string | null;
+  therapistId?: string | null;
+  dateIso: string;
+}): Promise<{
+  success: boolean;
+  slots?: AvailableSlotSuggestion[];
+  blockingReasons?: string[];
+  error?: string;
+}> {
+  try {
+    const user = await getCurrentClientUser();
+    if (!user) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
+
+    const client = await prisma.client.findUnique({
+      where: {
+        userId_clinicId: { userId: user.id, clinicId: params.clinicId },
+      },
+      select: { id: true },
+    });
+
+    if (!client) {
+      return { success: false, error: "دسترسی به این کلینیک مجاز نیست." };
+    }
+
+    const result = await findAvailableSlotsForDate({
+      clinicId: params.clinicId,
+      serviceId: params.serviceId,
+      subServiceId:
+        params.subServiceId && params.subServiceId !== "NONE"
+          ? params.subServiceId
+          : null,
+      therapistId:
+        params.therapistId && params.therapistId !== "NONE"
+          ? params.therapistId
+          : null,
+      dateInput: new Date(params.dateIso),
+      includeConditionalOnCall: true,
+    });
+
+    return {
+      success: true,
+      slots: result.slots,
+      blockingReasons: result.blockingReasons,
+    };
+  } catch (err) {
+    console.error("getClientAvailableSlotsAction error:", err);
+    return {
+      success: false,
+      error: "خطا در دریافت زمان‌های خالی. لطفاً دوباره تلاش کنید.",
+    };
+  }
+}
+
+export async function bookClientAppointmentAction(params: {
+  clinicId: string;
+  serviceId: string;
+  subServiceId?: string | null;
+  therapistId?: string | null;
+  spaceId?: string | null;
+  dateIso: string;
+  startTime: string;
+  notes?: string;
+}): Promise<{
+  success: boolean;
+  error?: string;
+}> {
+  try {
+    const user = await getCurrentClientUser();
+    if (!user) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
+
+    const client = await prisma.client.findUnique({
+      where: {
+        userId_clinicId: { userId: user.id, clinicId: params.clinicId },
+      },
+      select: {
+        id: true,
+        clinicId: true,
+        clinic: { select: { name: true } },
+      },
+    });
+
+    if (!client) {
+      return { success: false, error: "پرونده شما در این کلینیک یافت نشد." };
+    }
+
+    const resolvedDate = resolveCalendarDate(new Date(params.dateIso));
+    if (!resolvedDate) {
+      return { success: false, error: "تاریخ انتخاب‌شده معتبر نیست." };
+    }
+
+    const cleanSubServiceId =
+      params.subServiceId && params.subServiceId !== "NONE"
+        ? params.subServiceId
+        : null;
+    const cleanTherapistId =
+      params.therapistId && params.therapistId !== "NONE"
+        ? params.therapistId
+        : null;
+    const cleanSpaceId =
+      params.spaceId && params.spaceId !== "NONE" ? params.spaceId : null;
+
+    const evalRes = await evaluateAppointmentSlot({
+      clinicId: params.clinicId,
+      clientId: client.id,
+      serviceId: params.serviceId,
+      subServiceId: cleanSubServiceId,
+      therapistId: cleanTherapistId,
+      spaceId: cleanSpaceId,
+      dateInput: resolvedDate.utcMidnight,
+      startTime: params.startTime,
+      bookingSource: AppointmentBookingSource.AUTO,
+    });
+
+    if (!evalRes.valid || !evalRes.computed || !evalRes.timing) {
+      return {
+        success: false,
+        error:
+          evalRes.reasons[0] ||
+          "زمان انتخاب‌شده دیگر در دسترس نیست. لطفاً ساعت دیگری انتخاب کنید.",
+      };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.appointment.create({
+        data: {
+          clinicId: params.clinicId,
+          clientId: client.id,
+          serviceId: params.serviceId,
+          subServiceId: cleanSubServiceId,
+          therapistId: cleanTherapistId,
+          spaceId: evalRes.resolvedSpaceId,
+          bookingSource: AppointmentBookingSource.AUTO,
+          status: AppointmentStatus.PENDING,
+          date: resolvedDate.utcMidnight,
+          arrivalTime: evalRes.computed!.arrivalTime,
+          startTime: evalRes.computed!.startTime,
+          endTime: evalRes.computed!.endTime,
+          blockEndTime: evalRes.computed!.blockEndTime,
+          timingMode: evalRes.timing!.timingMode,
+          prepBeforeMinutes: evalRes.timing!.prepBeforeMinutes,
+          durationMinutes: evalRes.timing!.durationMinutes,
+          stage1Minutes: evalRes.timing!.stage1Minutes,
+          freeGapMinutes: evalRes.timing!.freeGapMinutes,
+          stage2Minutes: evalRes.timing!.stage2Minutes,
+          restAfterMinutes: evalRes.timing!.restAfterMinutes,
+          requiresPrivacy: evalRes.timing!.requiresPrivacy,
+          notes: params.notes?.trim() || null,
+        },
+      });
+
+      await tx.clientNotification.create({
+        data: {
+          clinicId: params.clinicId,
+          clientId: client.id,
+          userId: user.id,
+          type: "APPOINTMENT",
+          title: "درخواست نوبت شما ثبت شد",
+          body: `نوبت شما برای تاریخ ${toPersianDigits(
+            resolvedDate.jalaliDisplay
+          )} ساعت ${toPersianDigits(
+            evalRes.computed!.startTime
+          )} در «${client.clinic.name}» ثبت شد و در انتظار تایید کلینیک است.`,
+        },
+      });
+    });
+
+    revalidatePath("/dashboard");
+    revalidatePath(`/dashboard/clinics/${params.clinicId}`);
+
+    return { success: true };
+  } catch (err) {
+    console.error("bookClientAppointmentAction error:", err);
+    return {
+      success: false,
+      error: "خطا در ثبت نوبت. لطفاً دوباره تلاش کنید.",
+    };
+  }
+}
+
+export async function requestAppointmentRescheduleAction(params: {
+  clinicId: string;
+  appointmentId: string;
+  requestedDateIso: string;
+  requestedStartTime: string;
+  reason?: string;
+}): Promise<{
+  success: boolean;
+  error?: string;
+}> {
+  try {
+    const user = await getCurrentClientUser();
+    if (!user) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
+
+    const appointment = await prisma.appointment.findFirst({
+      where: {
+        id: params.appointmentId,
+        clinicId: params.clinicId,
+        client: { userId: user.id },
+      },
+      select: {
+        id: true,
+        clientId: true,
+        clinicId: true,
+        serviceId: true,
+        subServiceId: true,
+        therapistId: true,
+        spaceId: true,
+        status: true,
+        clinic: { select: { name: true } },
+      },
+    });
+
+    if (!appointment) {
+      return { success: false, error: "نوبت موردنظر یافت نشد." };
+    }
+
+    if (
+      appointment.status !== AppointmentStatus.PENDING &&
+      appointment.status !== AppointmentStatus.CONFIRMED
+    ) {
+      return {
+        success: false,
+        error: "امکان درخواست جابه‌جایی برای این وضعیت نوبت وجود ندارد.",
+      };
+    }
+
+    const resolvedDate = resolveCalendarDate(new Date(params.requestedDateIso));
+    if (!resolvedDate) {
+      return { success: false, error: "تاریخ پیشنهادی معتبر نیست." };
+    }
+
+    const evalRes = await evaluateAppointmentSlot({
+      clinicId: appointment.clinicId,
+      clientId: appointment.clientId,
+      serviceId: appointment.serviceId,
+      subServiceId: appointment.subServiceId,
+      therapistId: appointment.therapistId,
+      spaceId: appointment.spaceId,
+      dateInput: resolvedDate.utcMidnight,
+      startTime: params.requestedStartTime,
+      bookingSource: AppointmentBookingSource.AUTO,
+      excludeAppointmentId: appointment.id,
+    });
+
+    if (!evalRes.valid) {
+      return {
+        success: false,
+        error:
+          evalRes.reasons[0] ||
+          "زمان پیشنهادی در دسترس نیست. لطفاً ساعت دیگری انتخاب کنید.",
+      };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.appointmentRescheduleRequest.create({
+        data: {
+          clinicId: appointment.clinicId,
+          clientId: appointment.clientId,
+          userId: user.id,
+          appointmentId: appointment.id,
+          requestedDate: resolvedDate.utcMidnight,
+          requestedStartTime: params.requestedStartTime,
+          reason: params.reason?.trim() || null,
+          status: "PENDING",
+        },
+      });
+
+      await tx.clientNotification.create({
+        data: {
+          clinicId: appointment.clinicId,
+          clientId: appointment.clientId,
+          userId: user.id,
+          type: "APPOINTMENT",
+          title: "درخواست جابه‌جایی نوبت ثبت شد",
+          body: `درخواست تغییر نوبت شما به تاریخ ${toPersianDigits(
+            resolvedDate.jalaliDisplay
+          )} ساعت ${toPersianDigits(params.requestedStartTime)} برای «${
+            appointment.clinic.name
+          }» ارسال شد.`,
+        },
+      });
+    });
+
+    revalidatePath("/dashboard");
+    revalidatePath(`/dashboard/clinics/${params.clinicId}`);
+
+    return { success: true };
+  } catch (err) {
+    console.error("requestAppointmentRescheduleAction error:", err);
+    return {
+      success: false,
+      error: "خطا در ثبت درخواست جابه‌جایی. لطفاً دوباره تلاش کنید.",
+    };
+  }
+}
+</file>
+
+<file path="app/dashboard/(portal)/clinics/[clinicId]/page.tsx">
+import { notFound, redirect } from "next/navigation";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClientUser } from "@/lib/auth/client-session";
+import { ClinicDetailClient } from "@/components/client-portal/clinics/clinic-detail-client";
+
+export const dynamic = "force-dynamic";
+
+export default async function ClientClinicDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ clinicId: string }>;
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const user = await getCurrentClientUser();
+  if (!user) {
+    redirect("/dashboard/login");
+  }
+
+  const { clinicId } = await params;
+  const { tab } = await searchParams;
+
+  const [client, bookableServices, bookableTherapists] = await Promise.all([
+    prisma.client.findUnique({
+      where: {
+        userId_clinicId: {
+          userId: user.id,
+          clinicId,
+        },
+      },
+      select: {
+        id: true,
+        walletBalance: true,
+        clinic: {
+          select: {
+            id: true,
+            name: true,
+            province: true,
+            city: true,
+            address: true,
+            landlinePhone: true,
+            clientPortalConfig: true,
+          },
+        },
+        providedServices: {
+          orderBy: { performedAt: "desc" },
+          select: {
+            id: true,
+            performedAt: true,
+            finalPrice: true,
+            description: true,
+            therapistNameSnapshot: true,
+            subService: {
+              select: {
+                title: true,
+                service: { select: { title: true } },
+              },
+            },
+            therapist: {
+              select: {
+                jobTitle: true,
+                user: { select: { fullName: true } },
+              },
+            },
+          },
+        },
+        walletTransactions: {
+          orderBy: { createdAt: "desc" },
+          take: 50,
+          select: {
+            id: true,
+            type: true,
+            source: true,
+            amount: true,
+            description: true,
+            createdAt: true,
+          },
+        },
+        attachments: {
+          where: { isVisibleToClient: true },
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            title: true,
+            fileUrl: true,
+            fileType: true,
+            createdAt: true,
+          },
+        },
+        appointments: {
+          orderBy: [{ date: "desc" }, { startTime: "desc" }],
+          take: 50,
+          select: {
+            id: true,
+            serviceId: true,
+            subServiceId: true,
+            therapistId: true,
+            date: true,
+            startTime: true,
+            endTime: true,
+            status: true,
+            service: { select: { title: true } },
+            subService: { select: { title: true } },
+            therapist: {
+              select: {
+                jobTitle: true,
+                user: { select: { fullName: true } },
+              },
+            },
+            rescheduleRequests: {
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: {
+                requestedDate: true,
+                requestedStartTime: true,
+                status: true,
+                clinicResponse: true,
+              },
+            },
+          },
+        },
+        callCenterLogs: {
+          orderBy: { calledAt: "desc" },
+          take: 50,
+          select: {
+            id: true,
+            direction: true,
+            phoneNumber: true,
+            durationSeconds: true,
+            status: true,
+            summary: true,
+            recordingUrl: true,
+            calledAt: true,
+          },
+        },
+      },
+    }),
+    prisma.service.findMany({
+      where: { clinicId },
+      orderBy: { title: "asc" },
+      select: {
+        id: true,
+        title: true,
+        subServices: {
+          orderBy: { title: "asc" },
+          select: { id: true, title: true, price: true },
+        },
+      },
+    }),
+    prisma.clinicUser.findMany({
+      where: {
+        clinicId,
+        deletedAt: null,
+        isActive: true,
+        canBeTherapist: true,
+      },
+      select: {
+        id: true,
+        jobTitle: true,
+        user: { select: { fullName: true } },
+      },
+    }),
+  ]);
+
+  if (!client) {
+    notFound();
+  }
+
+  const portalCfg =
+    client.clinic.clientPortalConfig &&
+    typeof client.clinic.clientPortalConfig === "object" &&
+    !Array.isArray(client.clinic.clientPortalConfig)
+      ? (client.clinic.clientPortalConfig as Record<string, unknown>)
+      : {};
+
+  const allowAttachmentsView = Boolean(portalCfg.allowAttachmentsView);
+  const showCallCenterTab =
+    Boolean(portalCfg.callCenterEnabled) || client.callCenterLogs.length > 0;
+
+  return (
+    <ClinicDetailClient
+      clinic={{
+        id: client.clinic.id,
+        name: client.clinic.name,
+        province: client.clinic.province,
+        city: client.clinic.city,
+        address: client.clinic.address,
+        landlinePhone: client.clinic.landlinePhone,
+      }}
+      walletBalance={client.walletBalance}
+      allowAttachmentsView={allowAttachmentsView}
+      showCallCenterTab={showCallCenterTab}
+      initialTab={tab ?? "services"}
+      services={client.providedServices.map((s) => ({
+        id: s.id,
+        serviceTitle: s.subService.service.title,
+        subServiceTitle: s.subService.title,
+        therapistName:
+          s.therapist?.user.fullName ||
+          s.therapistNameSnapshot ||
+          s.therapist?.jobTitle ||
+          null,
+        performedAtIso: s.performedAt.toISOString(),
+        finalPrice: s.finalPrice,
+        description: s.description,
+      }))}
+      walletTransactions={client.walletTransactions.map((tx) => ({
+        id: tx.id,
+        type: tx.type,
+        source: tx.source,
+        amount: tx.amount,
+        description: tx.description,
+        createdAtIso: tx.createdAt.toISOString(),
+      }))}
+      attachments={
+        allowAttachmentsView
+          ? client.attachments.map((a) => ({
+              id: a.id,
+              title: a.title,
+              fileUrl: a.fileUrl,
+              fileType: a.fileType,
+              createdAtIso: a.createdAt.toISOString(),
+            }))
+          : []
+      }
+      appointments={client.appointments.map((a) => {
+        const latestReq = a.rescheduleRequests[0] ?? null;
+        return {
+          id: a.id,
+          serviceId: a.serviceId,
+          subServiceId: a.subServiceId,
+          therapistId: a.therapistId,
+          serviceTitle: a.service.title,
+          subServiceTitle: a.subService?.title ?? null,
+          therapistName:
+            a.therapist?.user.fullName || a.therapist?.jobTitle || null,
+          dateIso: a.date.toISOString(),
+          startTime: a.startTime,
+          endTime: a.endTime,
+          status: a.status,
+          latestReschedule: latestReq
+            ? {
+                requestedDateIso: latestReq.requestedDate.toISOString(),
+                requestedStartTime: latestReq.requestedStartTime,
+                status: latestReq.status,
+                clinicResponse: latestReq.clinicResponse,
+              }
+            : null,
+        };
+      })}
+      bookableServices={bookableServices}
+      bookableTherapists={bookableTherapists.map((t) => ({
+        id: t.id,
+        name: t.user.fullName || t.jobTitle,
+      }))}
+      callCenterLogs={client.callCenterLogs.map((c) => ({
+        id: c.id,
+        direction: c.direction,
+        phoneNumber: c.phoneNumber,
+        durationSeconds: c.durationSeconds,
+        status: c.status,
+        summary: c.summary,
+        recordingUrl: c.recordingUrl,
+        calledAtIso: c.calledAt.toISOString(),
+      }))}
+    />
+  );
+}
+</file>
+
+<file path="components/clinic-dashboard/common/clinic-sidebar.tsx">
+"use client"
+
+import * as React from "react"
+import Link from "next/link"
+import { usePathname, useSearchParams } from "next/navigation"
+import {
+  ArrowRight,
+  Building2,
+  CalendarDays,
+  ChartColumn,
+  ChevronRight,
+  ChevronsUpDown,
+  CreditCard,
+  FileText,
+  FolderArchive,
+  Gift,
+  Landmark,
+  LifeBuoy,
+  Mail,
+  Package,
+  Percent,
+  Settings2,
+  SlidersHorizontal,
+  Stethoscope,
+  User,
+  Users,
+  Wallet,
+} from "lucide-react"
+
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Badge } from "@/components/ui/badge"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  SidebarRail,
+  useSidebar,
+} from "@/components/ui/sidebar"
+import { LogoutButton } from "@/components/clinic-dashboard/common/logout-button"
+import { PermissionKey } from "@/lib/permissions"
+import { cn } from "@/lib/core/utils"
+
+export interface SidebarUserProp {
+  name: string
+  phone: string
+  avatar?: string
+  jobTitle: string
+  isOwner: boolean
+  permissions: string[]
+}
+
+export interface SidebarClinicProp {
+  name: string
+  planName?: string
+  daysRemaining?: number
+  enabledModules?: string[]
+}
+
+interface NavSingleItem {
+  name: string
+  icon: React.ElementType
+  href: string
+  requiredAnyPermissions?: PermissionKey[]
+  requiredModule?: string
+}
+
+interface NavLeafItem {
+  title: string
+  href: string
+  requiredAnyPermissions?: PermissionKey[]
+  requiredModule?: string
+}
+
+interface NavSubItem {
+  title: string
+  href?: string
+  requiredAnyPermissions?: PermissionKey[]
+  requiredModule?: string
+  items?: NavLeafItem[]
+}
+
+interface NavGroupItem {
+  title: string
+  icon: React.ElementType
+  defaultOpen?: boolean
+  requiredAnyPermissions?: PermissionKey[]
+  requiredModule?: string
+  items: NavSubItem[]
+}
+
+const ACTIVE_ITEM_CLASS =
+  "relative bg-primary/25 text-primary font-semibold hover:bg-primary/30 before:content-[''] before:absolute before:inset-y-1.5 before:start-0 before:w-1 before:rounded-full before:bg-primary dark:bg-primary/25 dark:text-foreground dark:hover:bg-primary/30"
+
+const INACTIVE_ITEM_CLASS =
+  "relative bg-transparent text-sidebar-foreground/85 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground dark:text-sidebar-foreground/85 dark:hover:text-sidebar-foreground"
+
+function getCurrentFullPathWithQuery(
+  pathname: string,
+  searchParams: URLSearchParams | null
+): string {
+  const query = searchParams?.toString()
+  return query ? `${pathname}?${query}` : pathname
+}
+
+function isNavHrefActive(
+  targetHref: string,
+  pathname: string,
+  fullPath: string
+): boolean {
+  if (!targetHref || targetHref === "#") return false
+
+  if (targetHref.includes("?")) {
+    return fullPath === targetHref
+  }
+
+  if (pathname === "/clinic-dashboard/settings/panel" && fullPath.includes("?tab=files")) {
+    return false
+  }
+
+  if (targetHref === "/clinic-dashboard") {
+    return pathname === targetHref
+  }
+
+  return pathname === targetHref || pathname.startsWith(`${targetHref}/`)
+}
+
+function collectGroupHrefs(group: NavGroupItem): string[] {
+  const hrefs: string[] = []
+  for (const sub of group.items) {
+    if (sub.href) {
+      hrefs.push(sub.href)
+    }
+    if (sub.items) {
+      for (const leaf of sub.items) {
+        hrefs.push(leaf.href)
+      }
+    }
+  }
+  return hrefs
+}
+
+const SINGLE_TOP_ITEMS: NavSingleItem[] = [
+  {
+    name: "داشبورد",
+    icon: ChartColumn,
+    href: "/clinic-dashboard",
+  },
+  {
+    name: "پرونده و مراجعین",
+    icon: FolderArchive,
+    href: "/clinic-dashboard/clients",
+    requiredAnyPermissions: [
+      "patients.view",
+      "patients.create",
+      "patients.edit",
+      "patients.visit_report",
+    ],
+  },
+  {
+    name: "تقویم نوبت دهی",
+    icon: CalendarDays,
+    href: "/clinic-dashboard/calendar",
+    requiredAnyPermissions: [
+      "appointments.view",
+      "appointments.create",
+      "appointments.edit",
+    ],
+  },
+]
+
+const COLLAPSIBLE_GROUPS: NavGroupItem[] = [
+  {
+    title: "صندوق و حسابداری",
+    icon: Wallet,
+    requiredAnyPermissions: [
+      "finance.accounting",
+      "finance.visit_report",
+      "patients.visit_report",
+    ],
+    items: [
+      {
+        title: "خدمات",
+        href: "/clinic-dashboard/accounting/services",
+        requiredAnyPermissions: ["finance.accounting", "finance.visit_report"],
+      },
+      {
+        title: "دریافتی",
+        href: "/clinic-dashboard/accounting/receivables",
+        requiredAnyPermissions: ["finance.accounting"],
+      },
+      {
+        title: "مطالبات",
+        href: "/clinic-dashboard/accounting/claims",
+        requiredAnyPermissions: ["finance.accounting"],
+      },
+      {
+        title: "کیف پول",
+        href: "/clinic-dashboard/accounting/wallet",
+        requiredAnyPermissions: ["finance.accounting"],
+      },
+      {
+        title: "پرداختی‌ها",
+        href: "/clinic-dashboard/accounting/payouts",
+        requiredAnyPermissions: ["finance.accounting"],
+      },
+      {
+        title: "بدهی‌ها",
+        href: "/clinic-dashboard/accounting/debts",
+        requiredAnyPermissions: ["finance.accounting"],
+      },
+      {
+        title: "تنظیمات حسابداری",
+        href: "/clinic-dashboard/accounting/settings",
+        requiredAnyPermissions: ["finance.accounting", "management.settings"],
+      },
+    ],
+  },
+  {
+    title: "کمیسیون و پرکیس",
+    icon: Percent,
+    requiredAnyPermissions: ["finance.commission"],
+    requiredModule: "commission",
+    items: [
+      {
+        title: "قوانین سهم",
+        href: "/clinic-dashboard/percase-commission",
+        requiredAnyPermissions: ["finance.commission"],
+      },
+      {
+        title: "تراکنش‌ها",
+        href: "/clinic-dashboard/percase-commission/transactions",
+        requiredAnyPermissions: ["finance.commission"],
+      },
+    ],
+  },
+  {
+    title: "انبار کالا",
+    icon: Package,
+    requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
+    items: [
+      {
+        title: "تعریف کالا و مصرفی",
+        href: "/clinic-dashboard/inventory/products",
+        requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
+      },
+      {
+        title: "ورود کالا به انبار",
+        href: "/clinic-dashboard/inventory/stock-in",
+        requiredAnyPermissions: ["finance.inventory"],
+      },
+      {
+        title: "خروج کالا از انبار",
+        href: "/clinic-dashboard/inventory/stock-out",
+        requiredAnyPermissions: ["finance.inventory"],
+      },
+      {
+        title: "کالاهای تمام‌شده و رو به اتمام",
+        href: "/clinic-dashboard/inventory/low-stock",
+        requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
+      },
+      {
+        title: "کالاهای وارد شده با تامین کننده ها",
+        href: "/clinic-dashboard/inventory/suppliers",
+        requiredAnyPermissions: ["finance.inventory"],
+      },
+      {
+        title: "کالاهای کسر شده با خدمات",
+        href: "/clinic-dashboard/inventory/service-usage",
+        requiredAnyPermissions: ["finance.inventory", "tools.inventory_view"],
+      },
+      {
+        title: "گزارش فروش و مصرف کالاها",
+        href: "/clinic-dashboard/inventory/sales-report",
+        requiredAnyPermissions: ["finance.inventory", "finance.accounting"],
+      },
+    ],
+  },
+  {
+    title: "پیامک‌ها",
+    icon: Mail,
+    defaultOpen: false,
+    items: [
+      {
+        title: "پیام‌های سیستمی",
+        href: "/clinic-dashboard/sms/system-messages",
+      },
+      {
+        title: "پیام‌های مراقبتی",
+        href: "/clinic-dashboard/sms/care-messages",
+      },
+      {
+        title: "پیام‌های انبوه",
+        href: "/clinic-dashboard/sms/bulk-messages",
+      },
+      {
+        title: "گزارشات",
+        href: "/clinic-dashboard/sms/reports",
+      },
+    ],
+  },
+]
+
+const SECONDARY_ITEMS: NavSingleItem[] = [
+  {
+    name: "تخفیف‌ها و جایزه‌ها",
+    icon: Gift,
+    href: "/clinic-dashboard/discounts",
+    requiredAnyPermissions: ["other.discounts"],
+  },
+  {
+    name: "پرسنل",
+    icon: Users,
+    href: "/clinic-dashboard/staffs",
+    requiredAnyPermissions: ["management.settings"],
+  },
+  {
+    name: "پشتیبانی و تیکت",
+    icon: LifeBuoy,
+    href: "/clinic-dashboard/tickets",
+    requiredAnyPermissions: ["other.messages"],
+  },
+]
+
+const SETTINGS_TOP_ITEMS: NavSingleItem[] = [
+  {
+    name: "تنظیمات ظاهری",
+    icon: SlidersHorizontal,
+    href: "/clinic-dashboard/settings/panel",
+    requiredAnyPermissions: ["management.settings"],
+  },
+  {
+    name: "تنظیمات پرونده‌ها",
+    icon: FileText,
+    href: "/clinic-dashboard/settings/panel?tab=files",
+    requiredAnyPermissions: ["management.settings"],
+  },
+  {
+    name: "تعریف سرویس و خدمات",
+    icon: Stethoscope,
+    href: "/clinic-dashboard/services",
+    requiredAnyPermissions: [
+      "services.view",
+      "services.create",
+      "services.edit",
+    ],
+  },
+  {
+    name: "پرسنل",
+    icon: Users,
+    href: "/clinic-dashboard/staffs",
+    requiredAnyPermissions: ["management.settings"],
+  },
+]
+
+const SETTINGS_APPOINTMENT_GROUPS: NavGroupItem[] = [
+  {
+    title: "تنظیمات نوبت دهی",
+    icon: CalendarDays,
+    defaultOpen: true,
+    requiredAnyPermissions: [
+      "appointments.settings",
+      "management.settings",
+      "appointments.self_schedule",
+    ],
+    items: [
+      {
+        title: "ساعات کاری کلینیک",
+        href: "/clinic-dashboard/settings/appointments/working-hours",
+        requiredAnyPermissions: ["appointments.settings"],
+      },
+      {
+        title: "مدیریت فضاها",
+        href: "/clinic-dashboard/settings/appointments/spaces",
+        requiredAnyPermissions: ["appointments.settings", "management.settings"],
+      },
+      {
+        title: "زمان‌بندی پرسنل",
+        href: "/clinic-dashboard/settings/appointments/staff-schedule",
+        requiredAnyPermissions: [
+          "appointments.settings",
+          "management.settings",
+          "appointments.self_schedule",
+        ],
+      },
+      {
+        title: "نوبت‌دهی آنلاین",
+        href: "/clinic-dashboard/settings/appointments/online-booking",
+        requiredAnyPermissions: ["appointments.settings", "management.settings"],
+      },
+    ],
+  },
+]
+
+const SETTINGS_EXTRA_ITEMS: NavSingleItem[] = [
+  {
+    name: "مشخصات و اطلاعات مرکز",
+    icon: Building2,
+    href: "/clinic-dashboard/settings/clinic-profile",
+    requiredAnyPermissions: ["management.settings"],
+  },
+  {
+    name: "تنظیمات مالی و اعتباری",
+    icon: Landmark,
+    href: "/clinic-dashboard/settings/financial",
+    requiredAnyPermissions: ["management.settings", "finance.accounting"],
+  },
+]
+
+const BACK_TO_DASHBOARD_ITEMS: NavSingleItem[] = [
+  {
+    name: "بازگشت به داشبورد",
+    icon: ArrowRight,
+    href: "/clinic-dashboard",
+  },
+]
+
+function hasAccessToItem(
+  user: SidebarUserProp,
+  enabledModules: string[] | undefined,
+  requiredAnyPermissions?: PermissionKey[],
+  requiredModule?: string
+): boolean {
+  if (requiredModule && Array.isArray(enabledModules)) {
+    if (!enabledModules.includes(requiredModule)) {
+      return false
+    }
+  }
+
+  if (user.isOwner) {
+    return true
+  }
+
+  if (!requiredAnyPermissions || requiredAnyPermissions.length === 0) {
+    return true
+  }
+
+  return requiredAnyPermissions.some((perm) => user.permissions.includes(perm))
+}
+
+function ClinicBrandHeader({
+  clinic,
+  isSettingsMode,
+}: {
+  clinic: SidebarClinicProp
+  isSettingsMode?: boolean
+}) {
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem className="p-1">
+        <div className="flex items-center gap-2.5 rounded-xl border border-sidebar-border bg-sidebar-accent/40 p-2 transition-colors">
+          <div className="flex aspect-square size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
+            {isSettingsMode ? (
+              <Settings2 className="size-4" />
+            ) : (
+              <User className="size-4" />
+            )}
+          </div>
+          <div className="grid min-w-0 flex-1 text-start leading-tight">
+            <span className="truncate text-sm font-bold text-sidebar-foreground">
+              {isSettingsMode ? "تنظیمات کلینیک" : clinic.name}
+            </span>
+            <div className="mt-0.5 flex items-center gap-1.5">
+              <span className="truncate text-[11px] text-muted-foreground">
+                {isSettingsMode ? clinic.name : clinic.planName || "پنل کلینیک"}
+              </span>
+              {!isSettingsMode &&
+              typeof clinic.daysRemaining === "number" &&
+              clinic.daysRemaining > 0 ? (
+                <Badge
+                  variant="secondary"
+                  className="h-4 px-1.5 text-[10px] font-normal tabular-nums"
+                >
+                  {clinic.daysRemaining.toLocaleString("fa-IR")} روز
+                </Badge>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  )
+}
+
+function NavSingleList({
+  items,
+  label,
+  user,
+  enabledModules,
+}: {
+  items: NavSingleItem[]
+  label?: string
+  user: SidebarUserProp
+  enabledModules?: string[]
+}) {
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const fullPath = getCurrentFullPathWithQuery(pathname, searchParams)
+  const { isMobile, setOpenMobile } = useSidebar()
+
+  const visibleItems = items.filter((item) =>
+    hasAccessToItem(
+      user,
+      enabledModules,
+      item.requiredAnyPermissions,
+      item.requiredModule
+    )
+  )
+
+  if (visibleItems.length === 0) return null
+
+  return (
+    <SidebarGroup className="py-1">
+      {label ? (
+        <SidebarGroupLabel className="px-3 text-[11px] font-semibold text-muted-foreground">
+          {label}
+        </SidebarGroupLabel>
+      ) : null}
+      <SidebarMenu className="gap-1">
+        {visibleItems.map((item) => {
+          const isActive = isNavHrefActive(item.href, pathname, fullPath)
+
+          return (
+            <SidebarMenuItem className="px-2" key={item.name}>
+              <SidebarMenuButton
+                tooltip={item.name}
+                isActive={isActive}
+                className={cn(
+                  "h-9 rounded-lg px-2.5 transition-colors duration-150",
+                  isActive ? ACTIVE_ITEM_CLASS : INACTIVE_ITEM_CLASS
+                )}
+                render={
+                  <Link
+                    href={item.href}
+                    onClick={() => {
+                      if (isMobile) setOpenMobile(false)
+                    }}
+                  />
+                }
+              >
+                <item.icon className="size-4 shrink-0" />
+                <span className="truncate font-medium">{item.name}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )
+        })}
+      </SidebarMenu>
+    </SidebarGroup>
+  )
+}
+
+function NavCollapsibleGroupRow({
+  group,
+  pathname,
+  fullPath,
+  isMobile,
+  setOpenMobile,
+}: {
+  group: NavGroupItem & { items: NavSubItem[] }
+  pathname: string
+  fullPath: string
+  isMobile: boolean
+  setOpenMobile: (open: boolean) => void
+}) {
+  const allGroupHrefs = React.useMemo(() => collectGroupHrefs(group), [group])
+
+  const hasActiveChild = React.useMemo(
+    () =>
+      allGroupHrefs.some((href) => isNavHrefActive(href, pathname, fullPath)),
+    [allGroupHrefs, pathname, fullPath]
+  )
+
+  const [isOpen, setIsOpen] = React.useState<boolean>(
+    () => hasActiveChild || Boolean(group.defaultOpen)
+  )
+
+  React.useEffect(() => {
+    if (hasActiveChild) {
+      setIsOpen(true)
+    } else if (!group.defaultOpen) {
+      setIsOpen(false)
+    }
+  }, [hasActiveChild, group.defaultOpen])
+
+  return (
+    <Collapsible
+      open={isOpen}
+      onOpenChange={setIsOpen}
+      className="group/collapsible"
+    >
+      <SidebarMenuItem className="px-2">
+        <CollapsibleTrigger
+          render={
+            <SidebarMenuButton
+              tooltip={group.title}
+              isActive={false}
+              className={cn(
+                "h-9 rounded-lg px-2.5 transition-colors duration-150",
+                hasActiveChild
+                  ? "bg-transparent font-semibold text-primary dark:text-primary-foreground"
+                  : INACTIVE_ITEM_CLASS
+              )}
+            />
+          }
+        >
+          <group.icon className="size-4 shrink-0" />
+          <span className="truncate font-medium">{group.title}</span>
+          <ChevronRight className="ms-auto size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[open]/collapsible:rotate-90 rtl:-scale-x-100 rtl:group-data-[open]/collapsible:-rotate-90" />
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <SidebarMenuSub className="me-3.5 ms-0 mt-1 space-y-1 border-e border-sidebar-border border-s-0 pe-2.5 ps-0">
+            {group.items.map((sub) => {
+              if (sub.items && sub.items.length > 0) {
+                return (
+                  <SidebarMenuSubItem key={sub.title}>
+                    <div className="py-1.5 text-[11px] font-semibold text-muted-foreground">
+                      {sub.title}
+                    </div>
+                    <div className="space-y-1 pe-2">
+                      {sub.items.map((leaf) => {
+                        const isLeafActive = isNavHrefActive(
+                          leaf.href,
+                          pathname,
+                          fullPath
+                        )
+                        return (
+                          <SidebarMenuSubButton
+                            key={leaf.title}
+                            isActive={isLeafActive}
+                            className={cn(
+                              "h-8 rounded-md px-2.5 text-xs transition-colors duration-150",
+                              isLeafActive ? ACTIVE_ITEM_CLASS : INACTIVE_ITEM_CLASS
+                            )}
+                            render={
+                              <Link
+                                href={leaf.href}
+                                onClick={() => {
+                                  if (isMobile) setOpenMobile(false)
+                                }}
+                              >
+                                {leaf.title}
+                              </Link>
+                            }
+                          />
+                        )
+                      })}
+                    </div>
+                  </SidebarMenuSubItem>
+                )
+              }
+
+              const isSubActive = isNavHrefActive(
+                sub.href || "#",
+                pathname,
+                fullPath
+              )
+
+              return (
+                <SidebarMenuSubItem key={sub.title}>
+                  <SidebarMenuSubButton
+                    isActive={isSubActive}
+                    className={cn(
+                      "h-8 rounded-md px-2.5 text-xs transition-colors duration-150",
+                      isSubActive ? ACTIVE_ITEM_CLASS : INACTIVE_ITEM_CLASS
+                    )}
+                    render={
+                      <Link
+                        href={sub.href || "#"}
+                        onClick={() => {
+                          if (isMobile) setOpenMobile(false)
+                        }}
+                      >
+                        {sub.title}
+                      </Link>
+                    }
+                  />
+                </SidebarMenuSubItem>
+              )
+            })}
+          </SidebarMenuSub>
+        </CollapsibleContent>
+      </SidebarMenuItem>
+    </Collapsible>
+  )
+}
+
+function NavCollapsibleGroups({
+  groups,
+  label = "مدیریت و عملیات",
+  user,
+  enabledModules,
+}: {
+  groups: NavGroupItem[]
+  label?: string
+  user: SidebarUserProp
+  enabledModules?: string[]
+}) {
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+  const fullPath = getCurrentFullPathWithQuery(pathname, searchParams)
+  const { isMobile, setOpenMobile } = useSidebar()
+
+  const visibleGroups = groups
+    .filter((group) =>
+      hasAccessToItem(
+        user,
+        enabledModules,
+        group.requiredAnyPermissions,
+        group.requiredModule
+      )
+    )
+    .map((group) => {
+      const filteredItems = group.items
+        .filter((sub) =>
+          hasAccessToItem(
+            user,
+            enabledModules,
+            sub.requiredAnyPermissions,
+            sub.requiredModule
+          )
+        )
+        .map((sub) => {
+          if (sub.items) {
+            const filteredLeafs = sub.items.filter((leaf) =>
+              hasAccessToItem(
+                user,
+                enabledModules,
+                leaf.requiredAnyPermissions,
+                leaf.requiredModule
+              )
+            )
+            return { ...sub, items: filteredLeafs }
+          }
+          return sub
+        })
+        .filter((sub) => (sub.items ? sub.items.length > 0 : Boolean(sub.href)))
+
+      return { ...group, items: filteredItems }
+    })
+    .filter((group) => group.items.length > 0)
+
+  if (visibleGroups.length === 0) return null
+
+  return (
+    <SidebarGroup className="py-1">
+      {label ? (
+        <SidebarGroupLabel className="px-3 text-[11px] font-semibold text-muted-foreground">
+          {label}
+        </SidebarGroupLabel>
+      ) : null}
+      <SidebarMenu className="gap-1">
+        {visibleGroups.map((group) => (
+          <NavCollapsibleGroupRow
+            key={group.title}
+            group={group}
+            pathname={pathname}
+            fullPath={fullPath}
+            isMobile={isMobile}
+            setOpenMobile={setOpenMobile}
+          />
+        ))}
+      </SidebarMenu>
+    </SidebarGroup>
+  )
+}
+
+function NavFooterUser({ user }: { user: SidebarUserProp }) {
+  const { isMobile, setOpenMobile } = useSidebar()
+
+  const closeMobileIfNeeded = () => {
+    if (isMobile) setOpenMobile(false)
+  }
+
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <SidebarMenuButton
+                size="lg"
+                className="rounded-xl border border-sidebar-border bg-sidebar-accent/40 transition-colors hover:bg-sidebar-accent/70 data-[popup-open]:bg-sidebar-accent"
+              />
+            }
+          >
+            <Avatar className="size-8 rounded-lg">
+              {user.avatar ? <AvatarImage src={user.avatar} alt={user.name} /> : null}
+              <AvatarFallback className="rounded-lg bg-primary/15 font-semibold text-primary dark:text-foreground">
+                {user.name.slice(0, 2)}
+              </AvatarFallback>
+            </Avatar>
+            <div className="grid min-w-0 flex-1 text-start text-sm leading-tight">
+              <span className="truncate font-semibold text-sidebar-foreground">{user.name}</span>
+              <span className="truncate text-[11px] text-muted-foreground">
+                {user.jobTitle}
+              </span>
+            </div>
+            <ChevronsUpDown className="ms-auto size-4 shrink-0 text-muted-foreground" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            className="min-w-56 rounded-lg"
+            side={isMobile ? "bottom" : "left"}
+            align="end"
+            sideOffset={4}
+          >
+            <DropdownMenuGroup>
+              <DropdownMenuItem
+                render={
+                  <Link href="/clinic-dashboard/settings/panel" onClick={closeMobileIfNeeded} />
+                }
+              >
+                <Settings2 className="size-4" />
+                تنظیمات
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                render={
+                  <Link href="/clinic-dashboard/settings/panel" onClick={closeMobileIfNeeded} />
+                }
+              >
+                <CreditCard className="size-4" />
+                وضعیت اشتراک
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                render={
+                  <Link
+                    href="/clinic-dashboard/settings/clinic-profile"
+                    onClick={closeMobileIfNeeded}
+                  />
+                }
+              >
+                <Settings2 className="size-4" />
+                اطلاعات مرکز
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <LogoutButton />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  )
+}
+
+export function ClinicSidebar({
+  clinic,
+  user,
+  ...props
+}: React.ComponentProps<typeof Sidebar> & {
+  clinic: SidebarClinicProp
+  user: SidebarUserProp
+}) {
+  const pathname = usePathname()
+  const isSettingsMode =
+    pathname.startsWith("/clinic-dashboard/settings") ||
+    pathname === "/clinic-dashboard/services" ||
+    pathname.startsWith("/clinic-dashboard/services/") ||
+    pathname === "/clinic-dashboard/staffs" ||
+    pathname.startsWith("/clinic-dashboard/staffs/")
+
+  return (
+    <Sidebar side="right" dir="rtl" collapsible="icon" {...props}>
+      <SidebarHeader className="border-b border-sidebar-border pb-2">
+        <ClinicBrandHeader clinic={clinic} isSettingsMode={isSettingsMode} />
+      </SidebarHeader>
+      <SidebarContent className="no-scrollbar space-y-1 py-2">
+        {isSettingsMode ? (
+          <>
+            <NavSingleList
+              items={SETTINGS_TOP_ITEMS}
+              label="تنظیمات کلینیک"
+              user={user}
+              enabledModules={clinic.enabledModules}
+            />
+            <NavCollapsibleGroups
+              groups={SETTINGS_APPOINTMENT_GROUPS}
+              label=""
+              user={user}
+              enabledModules={clinic.enabledModules}
+            />
+            <NavSingleList
+              items={SETTINGS_EXTRA_ITEMS}
+              user={user}
+              enabledModules={clinic.enabledModules}
+            />
+            <NavSingleList
+              items={BACK_TO_DASHBOARD_ITEMS}
+              user={user}
+              enabledModules={clinic.enabledModules}
+            />
+          </>
+        ) : (
+          <>
+            <NavSingleList
+              items={SINGLE_TOP_ITEMS}
+              label="دسترسی سریع"
+              user={user}
+              enabledModules={clinic.enabledModules}
+            />
+            <NavCollapsibleGroups
+              groups={COLLAPSIBLE_GROUPS}
+              user={user}
+              enabledModules={clinic.enabledModules}
+            />
+            <NavSingleList
+              items={SECONDARY_ITEMS}
+              label="تیم و پشتیبانی"
+              user={user}
+              enabledModules={clinic.enabledModules}
+            />
+          </>
+        )}
+      </SidebarContent>
+      <SidebarFooter className="border-t border-sidebar-border pt-2">
+        <NavFooterUser user={user} />
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  )
+}
+</file>
+
+</files>

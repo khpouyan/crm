@@ -1,0 +1,621 @@
+<files>
+<file path="app/clinic-dashboard/(dashboard)/settings/client-portal/actions.ts"><![CDATA["use server";
+
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClinicContext } from "@/lib/auth/session";
+import { hasPermission } from "@/lib/permissions";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import {
+  ALL_PROFILE_FIELDS,
+  DEFAULT_PROFILE_FIELDS,
+  type ProfileFieldKey,
+} from "@/lib/domain/client-portal/profile-completeness";
+
+const SETTINGS_PATH = "/clinic-dashboard/settings/client-portal";
+
+const VALID_PROFILE_FIELD_KEYS = new Set<ProfileFieldKey>(
+  ALL_PROFILE_FIELDS.map((f) => f.key)
+);
+
+export interface ClientPortalConfigInput {
+  allowAttachmentsView: boolean;
+  callCenterEnabled: boolean;
+  allowRescheduleRequest: boolean;
+  profileRewardEnabled: boolean;
+  profileRewardAmount: number;
+  profileRewardRequiredFields: ProfileFieldKey[];
+}
+
+export async function saveClientPortalConfigAction(
+  input: ClientPortalConfigInput
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const ctx = await getCurrentClinicContext();
+    if (!ctx) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
+
+    const canManage =
+      ctx.clinicUser.isOwner ||
+      hasPermission(ctx.clinicUser, "management.settings");
+
+    if (!canManage) {
+      return {
+        success: false,
+        error: "شما مجوز مدیریت تنظیمات پرتال مراجعین را ندارید.",
+      };
+    }
+
+    const rawAmount = Number(
+      normalizePersianDigits(String(input.profileRewardAmount ?? 0)).replace(
+        /[^\d]/g,
+        ""
+      )
+    );
+    const cleanRewardAmount = Number.isFinite(rawAmount)
+      ? Math.max(0, Math.floor(rawAmount))
+      : 0;
+
+    if (input.profileRewardEnabled && cleanRewardAmount <= 0) {
+      return {
+        success: false,
+        error:
+          "در صورت فعال بودن پاداش تکمیل پروفایل، مبلغ پاداش باید بیشتر از صفر تومان باشد.",
+      };
+    }
+
+    const cleanRequiredFields = Array.from(
+      new Set(
+        (input.profileRewardRequiredFields || []).filter((key) =>
+          VALID_PROFILE_FIELD_KEYS.has(key)
+        )
+      )
+    );
+
+    if (input.profileRewardEnabled && cleanRequiredFields.length === 0) {
+      return {
+        success: false,
+        error:
+          "برای اعطای پاداش تکمیل پروفایل، حداقل یک فیلد الزامی انتخاب کنید.",
+      };
+    }
+
+    const clinic = await prisma.clinic.findUnique({
+      where: { id: ctx.clinicId },
+      select: { clientPortalConfig: true },
+    });
+
+    const existingConfig =
+      clinic?.clientPortalConfig &&
+      typeof clinic.clientPortalConfig === "object" &&
+      !Array.isArray(clinic.clientPortalConfig)
+        ? (clinic.clientPortalConfig as Record<string, unknown>)
+        : {};
+
+    const nextConfig = {
+      ...existingConfig,
+      allowAttachmentsView: Boolean(input.allowAttachmentsView),
+      callCenterEnabled: Boolean(input.callCenterEnabled),
+      allowRescheduleRequest: Boolean(input.allowRescheduleRequest),
+      profileRewardEnabled: Boolean(input.profileRewardEnabled),
+      profileRewardAmount: input.profileRewardEnabled ? cleanRewardAmount : 0,
+      profileRewardRequiredFields:
+        cleanRequiredFields.length > 0
+          ? cleanRequiredFields
+          : DEFAULT_PROFILE_FIELDS,
+    };
+
+    await prisma.clinic.update({
+      where: { id: ctx.clinicId },
+      data: {
+        clientPortalConfig: JSON.parse(JSON.stringify(nextConfig)),
+      },
+    });
+
+    revalidatePath(SETTINGS_PATH);
+    revalidatePath("/dashboard", "layout");
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "خطا در ذخیره تنظیمات پرتال مراجعین.",
+    };
+  }
+}
+]]></file>
+
+<file path="app/clinic-dashboard/(dashboard)/settings/client-portal/loading.tsx"><![CDATA[import { Skeleton } from "@/components/ui/skeleton";
+
+export default function ClientPortalSettingsLoading() {
+  return (
+    <div className="mx-auto w-full max-w-4xl space-y-6 p-4 md:p-0" dir="rtl">
+      <div className="space-y-2">
+        <Skeleton className="h-7 w-64" />
+        <Skeleton className="h-4 w-96" />
+      </div>
+      <Skeleton className="h-56 w-full rounded-2xl" />
+      <Skeleton className="h-80 w-full rounded-2xl" />
+    </div>
+  );
+}
+]]></file>
+
+<file path="app/clinic-dashboard/(dashboard)/settings/client-portal/page.tsx"><![CDATA[import { redirect } from "next/navigation";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClinicContext } from "@/lib/auth/session";
+import { hasPermission } from "@/lib/permissions";
+import {
+  ALL_PROFILE_FIELDS,
+  DEFAULT_PROFILE_FIELDS,
+  type ProfileFieldKey,
+} from "@/lib/domain/client-portal/profile-completeness";
+import { ClientPortalSettingsClient } from "@/components/clinic-dashboard/settings/client-portal-settings-client";
+
+export const metadata = {
+  title: "تنظیمات پرتال مراجعین | پنل کلینیک",
+};
+
+const VALID_FIELD_KEYS = new Set<ProfileFieldKey>(
+  ALL_PROFILE_FIELDS.map((f) => f.key)
+);
+
+export default async function ClientPortalSettingsPage() {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) redirect("/clinic-dashboard/login");
+
+  const canManage =
+    ctx.clinicUser.isOwner ||
+    hasPermission(ctx.clinicUser, "management.settings");
+
+  if (!canManage) {
+    redirect("/clinic-dashboard");
+  }
+
+  const clinic = await prisma.clinic.findUnique({
+    where: { id: ctx.clinicId },
+    select: {
+      name: true,
+      clientPortalConfig: true,
+    },
+  });
+
+  if (!clinic) {
+    redirect("/clinic-dashboard");
+  }
+
+  const raw =
+    clinic.clientPortalConfig &&
+    typeof clinic.clientPortalConfig === "object" &&
+    !Array.isArray(clinic.clientPortalConfig)
+      ? (clinic.clientPortalConfig as Record<string, unknown>)
+      : {};
+
+  const parsedFields = Array.isArray(raw.profileRewardRequiredFields)
+    ? (raw.profileRewardRequiredFields as unknown[]).filter(
+        (k): k is ProfileFieldKey =>
+          typeof k === "string" && VALID_FIELD_KEYS.has(k as ProfileFieldKey)
+      )
+    : [];
+
+  return (
+    <ClientPortalSettingsClient
+      clinicName={clinic.name}
+      initialConfig={{
+        allowAttachmentsView: Boolean(raw.allowAttachmentsView),
+        callCenterEnabled: Boolean(raw.callCenterEnabled),
+        allowRescheduleRequest:
+          raw.allowRescheduleRequest === undefined
+            ? true
+            : Boolean(raw.allowRescheduleRequest),
+        profileRewardEnabled: Boolean(raw.profileRewardEnabled),
+        profileRewardAmount:
+          typeof raw.profileRewardAmount === "number" &&
+          Number.isFinite(raw.profileRewardAmount)
+            ? Math.max(0, Math.floor(raw.profileRewardAmount))
+            : 0,
+        profileRewardRequiredFields:
+          parsedFields.length > 0 ? parsedFields : DEFAULT_PROFILE_FIELDS,
+      }}
+    />
+  );
+}
+]]></file>
+
+<file path="components/clinic-dashboard/settings/client-portal-settings-client.tsx"><![CDATA["use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import {
+  CalendarClock,
+  Check,
+  FileImage,
+  Gift,
+  Headphones,
+  Loader2,
+  RotateCcw,
+  Save,
+  Smartphone,
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "@/components/ui/badge";
+import { toastManager } from "@/components/ui/toast";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
+import { cn } from "@/lib/core/utils";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import {
+  ALL_PROFILE_FIELDS,
+  DEFAULT_PROFILE_FIELDS,
+  type ProfileFieldKey,
+} from "@/lib/domain/client-portal/profile-completeness";
+import {
+  saveClientPortalConfigAction,
+  type ClientPortalConfigInput,
+} from "@/app/clinic-dashboard/(dashboard)/settings/client-portal/actions";
+
+interface ClientPortalSettingsClientProps {
+  clinicName: string;
+  initialConfig: ClientPortalConfigInput;
+}
+
+export function ClientPortalSettingsClient({
+  clinicName,
+  initialConfig,
+}: ClientPortalSettingsClientProps) {
+  const router = useRouter();
+  const [isPending, startTransition] = React.useTransition();
+
+  const [allowAttachmentsView, setAllowAttachmentsView] = React.useState(
+    initialConfig.allowAttachmentsView
+  );
+  const [callCenterEnabled, setCallCenterEnabled] = React.useState(
+    initialConfig.callCenterEnabled
+  );
+  const [allowRescheduleRequest, setAllowRescheduleRequest] = React.useState(
+    initialConfig.allowRescheduleRequest
+  );
+  const [profileRewardEnabled, setProfileRewardEnabled] = React.useState(
+    initialConfig.profileRewardEnabled
+  );
+  const [profileRewardAmount, setProfileRewardAmount] = React.useState(
+    initialConfig.profileRewardAmount > 0
+      ? String(initialConfig.profileRewardAmount)
+      : ""
+  );
+  const [requiredFields, setRequiredFields] = React.useState<ProfileFieldKey[]>(
+    initialConfig.profileRewardRequiredFields.length > 0
+      ? initialConfig.profileRewardRequiredFields
+      : DEFAULT_PROFILE_FIELDS
+  );
+
+  const parsedRewardAmount = React.useMemo(() => {
+    const num = Number(
+      normalizePersianDigits(profileRewardAmount).replace(/[^\d]/g, "")
+    );
+    return Number.isFinite(num) ? Math.max(0, Math.floor(num)) : 0;
+  }, [profileRewardAmount]);
+
+  function toggleField(key: ProfileFieldKey) {
+    setRequiredFields((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+    );
+  }
+
+  function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+
+    if (profileRewardEnabled && parsedRewardAmount <= 0) {
+      toastManager.add({
+        type: "error",
+        title: "مبلغ پاداش نامعتبر است",
+        description: "لطفاً مبلغ پاداش تکمیل پروفایل را به تومان وارد کنید.",
+      });
+      return;
+    }
+
+    if (profileRewardEnabled && requiredFields.length === 0) {
+      toastManager.add({
+        type: "error",
+        title: "فیلدی انتخاب نشده است",
+        description: "حداقل یک فیلد الزامی برای دریافت پاداش انتخاب کنید.",
+      });
+      return;
+    }
+
+    startTransition(async () => {
+      const res = await saveClientPortalConfigAction({
+        allowAttachmentsView,
+        callCenterEnabled,
+        allowRescheduleRequest,
+        profileRewardEnabled,
+        profileRewardAmount: parsedRewardAmount,
+        profileRewardRequiredFields: requiredFields,
+      });
+
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در ذخیره‌سازی",
+          description: res.error || "ذخیره تنظیمات پرتال مراجعین ناموفق بود.",
+        });
+        return;
+      }
+
+      toastManager.add({
+        type: "success",
+        title: "تنظیمات ذخیره شد",
+        description:
+          "تغییرات پرتال مراجعین بلافاصله روی پروفایل کلینیک اعمال شد.",
+      });
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-4xl space-y-6 p-4 pb-16 md:p-0" dir="rtl">
+      {/* هدر صفحه */}
+      <div>
+        <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+          تنظیمات پرتال مراجعین
+        </h1>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+          مدیریت امکانات قابل‌مشاهده برای مراجعین «{clinicName}» در اپلیکیشن و پرتال اختصاصی (`/dashboard`)
+        </p>
+      </div>
+
+      <form onSubmit={handleSave} className="space-y-6">
+        {/* کارت ۱: دسترسی‌ها و بخش‌های پرتال */}
+        <div className="space-y-4 rounded-2xl border border-border/80 bg-card p-5 shadow-2xs">
+          <div className="flex items-center gap-2.5 border-b border-border/70 pb-3.5">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+              <Smartphone className="size-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-foreground">
+                امکانات و دسترسی‌های مراجعین
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                تعیین کنید مراجعین در صفحه کلینیک شما به چه بخش‌هایی دسترسی داشته باشند
+              </p>
+            </div>
+          </div>
+
+          <FieldGroup className="space-y-3">
+            <Field
+              orientation="horizontal"
+              className="justify-between rounded-xl border border-border/70 bg-muted/20 p-4"
+            >
+              <FieldContent>
+                <FieldLabel
+                  htmlFor="portal-attachments"
+                  className="flex cursor-pointer items-center gap-2 text-xs font-bold sm:text-sm"
+                >
+                  <FileImage className="size-4 text-primary" />
+                  مشاهده فایل‌ها و پیوست‌های پرونده
+                </FieldLabel>
+                <FieldDescription className="text-[11px] leading-relaxed">
+                  در صورت فعال بودن، تب «فایل‌ها و پیوست‌ها» در پرتال نمایش داده می‌شود (فقط فایل‌هایی که تیک نمایش به مراجع دارند).
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="portal-attachments"
+                checked={allowAttachmentsView}
+                onCheckedChange={(v) => setAllowAttachmentsView(Boolean(v))}
+              />
+            </Field>
+
+            <Field
+              orientation="horizontal"
+              className="justify-between rounded-xl border border-border/70 bg-muted/20 p-4"
+            >
+              <FieldContent>
+                <FieldLabel
+                  htmlFor="portal-reschedule"
+                  className="flex cursor-pointer items-center gap-2 text-xs font-bold sm:text-sm"
+                >
+                  <CalendarClock className="size-4 text-primary" />
+                  اجازه ثبت درخواست جابه‌جایی نوبت
+                </FieldLabel>
+                <FieldDescription className="text-[11px] leading-relaxed">
+                  مراجع می‌تواند برای نوبت‌های آینده خود درخواست تغییر تاریخ یا ساعت ارسال کند تا پس از تایید پذیرش اعمال شود.
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="portal-reschedule"
+                checked={allowRescheduleRequest}
+                onCheckedChange={(v) => setAllowRescheduleRequest(Boolean(v))}
+              />
+            </Field>
+
+            <Field
+              orientation="horizontal"
+              className="justify-between rounded-xl border border-border/70 bg-muted/20 p-4"
+            >
+              <FieldContent>
+                <FieldLabel
+                  htmlFor="portal-callcenter"
+                  className="flex cursor-pointer items-center gap-2 text-xs font-bold sm:text-sm"
+                >
+                  <Headphones className="size-4 text-primary" />
+                  نمایش تاریخچه مرکز تماس (کال‌سنتر)
+                </FieldLabel>
+                <FieldDescription className="text-[11px] leading-relaxed">
+                  در صورت اتصال مرکز تماس، تب گزارش مکالمات و تماس‌های ثبت‌شده برای مراجع فعال می‌شود.
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="portal-callcenter"
+                checked={callCenterEnabled}
+                onCheckedChange={(v) => setCallCenterEnabled(Boolean(v))}
+              />
+            </Field>
+          </FieldGroup>
+        </div>
+
+        {/* کارت ۲: پاداش تکمیل پروفایل */}
+        <div className="space-y-5 rounded-2xl border border-border/80 bg-card p-5 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                <Gift className="size-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  پاداش تکمیل پروفایل مراجعین
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  پس از تکمیل ۱۰۰٪ فیلدهای انتخاب‌شده، کیف پول مراجع در کلینیک شما به‌صورت خودکار یک‌بار شارژ می‌شود
+                </p>
+              </div>
+            </div>
+
+            <Switch
+              id="portal-reward-enabled"
+              checked={profileRewardEnabled}
+              onCheckedChange={(v) => setProfileRewardEnabled(Boolean(v))}
+            />
+          </div>
+
+          <div
+            className={cn(
+              "space-y-5 transition-opacity",
+              !profileRewardEnabled && "pointer-events-none opacity-55"
+            )}
+          >
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="portal-reward-amount">
+                  مبلغ پاداش کیف پول (تومان)
+                </FieldLabel>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <Input
+                    id="portal-reward-amount"
+                    dir="ltr"
+                    inputMode="numeric"
+                    placeholder="مثلاً: 100000"
+                    className="max-w-xs font-mono tabular-nums"
+                    disabled={!profileRewardEnabled}
+                    value={profileRewardAmount}
+                    onChange={(e) =>
+                      setProfileRewardAmount(
+                        normalizePersianDigits(e.target.value).replace(
+                          /[^\d]/g,
+                          ""
+                        )
+                      )
+                    }
+                  />
+                  {parsedRewardAmount > 0 && (
+                    <Badge variant="secondary" className="w-fit font-medium">
+                      {parsedRewardAmount.toLocaleString("fa-IR")} تومان
+                    </Badge>
+                  )}
+                </div>
+                <FieldDescription className="text-[11px]">
+                  این مبلغ تنها یک‌بار به ازای هر مراجع و به کیف پول اختصاصی کلینیک شما اضافه می‌شود.
+                </FieldDescription>
+              </Field>
+            </FieldGroup>
+
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-foreground">
+                    فیلدهای الزامی برای دریافت پاداش ({requiredFields.length.toLocaleString("fa-IR")} مورد)
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    مراجع باید تمام موارد انتخاب‌شده زیر را در پروفایل خود تکمیل کند
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs"
+                    disabled={!profileRewardEnabled}
+                    onClick={() =>
+                      setRequiredFields(ALL_PROFILE_FIELDS.map((f) => f.key))
+                    }
+                  >
+                    انتخاب همه
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 gap-1 text-xs"
+                    disabled={!profileRewardEnabled}
+                    onClick={() => setRequiredFields(DEFAULT_PROFILE_FIELDS)}
+                  >
+                    <RotateCcw className="size-3.5" />
+                    پیش‌فرض
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {ALL_PROFILE_FIELDS.map((field) => {
+                  const selected = requiredFields.includes(field.key);
+                  return (
+                    <button
+                      key={field.key}
+                      type="button"
+                      disabled={!profileRewardEnabled}
+                      onClick={() => toggleField(field.key)}
+                      className={cn(
+                        "flex items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-start text-xs transition-all",
+                        selected
+                          ? "border-primary bg-primary/8 font-semibold text-foreground ring-1 ring-primary/20"
+                          : "border-border/80 bg-muted/20 text-muted-foreground hover:bg-muted/40"
+                      )}
+                    >
+                      <span>{field.label}</span>
+                      <span
+                        className={cn(
+                          "flex size-5 shrink-0 items-center justify-center rounded-full border",
+                          selected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-background"
+                        )}
+                      >
+                        {selected && <Check className="size-3" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* دکمه ذخیره */}
+        <div className="flex justify-end">
+          <Button type="submit" disabled={isPending} className="gap-2 px-6">
+            {isPending ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Save className="size-4" />
+            )}
+            {isPending ? "در حال ذخیره..." : "ذخیره تنظیمات پرتال مراجعین"}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+]]></file>
+</files>

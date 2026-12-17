@@ -349,12 +349,31 @@ export async function requestAppointmentRescheduleAction(params: {
         therapistId: true,
         spaceId: true,
         status: true,
-        clinic: { select: { name: true } },
+        clinic: { select: { name: true, clientPortalConfig: true } },
       },
     });
 
     if (!appointment) {
       return { success: false, error: "نوبت موردنظر یافت نشد." };
+    }
+
+    const portalCfg =
+      appointment.clinic.clientPortalConfig &&
+      typeof appointment.clinic.clientPortalConfig === "object" &&
+      !Array.isArray(appointment.clinic.clientPortalConfig)
+        ? (appointment.clinic.clientPortalConfig as Record<string, unknown>)
+        : {};
+
+    const allowRescheduleRequest =
+      portalCfg.allowRescheduleRequest === undefined
+        ? true
+        : Boolean(portalCfg.allowRescheduleRequest);
+
+    if (!allowRescheduleRequest) {
+      return {
+        success: false,
+        error: "ثبت درخواست جابه‌جایی نوبت توسط این کلینیک غیرفعال شده است.",
+      };
     }
 
     if (
