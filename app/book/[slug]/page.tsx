@@ -2,12 +2,14 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/core/prisma";
 import { hasClinicModuleAccess } from "@/lib/clinic-permissions";
 import { toJalali } from "@/lib/localization/jalali";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import {
   OnlineBookingClient,
   type PublicBookingClinic,
   type PublicBookingService,
   type PublicBookingStaff,
   type PublicBookingSettings,
+  type PublicWorkingDayInfo,
 } from "@/components/public-booking/online-booking-client";
 import type { StaffDepositRuleItem } from "@/app/clinic-dashboard/(dashboard)/settings/appointments/online-booking/actions";
 
@@ -47,6 +49,21 @@ function getTehranTodayJalali(): { jy: number; jm: number; jd: number } {
   return toJalali(new Date(gy, gm - 1, gd, 12, 0, 0));
 }
 
+function utcDateToJalaliKey(dt: Date): string {
+  const localRef = new Date(
+    dt.getUTCFullYear(),
+    dt.getUTCMonth(),
+    dt.getUTCDate(),
+    12,
+    0,
+    0
+  );
+  const j = toJalali(localRef);
+  return normalizePersianDigits(
+    `${j.jy}/${String(j.jm).padStart(2, "0")}/${String(j.jd).padStart(2, "0")}`
+  );
+}
+
 export default async function PublicOnlineBookingPage({
   params,
 }: {
@@ -78,7 +95,10 @@ export default async function PublicOnlineBookingPage({
     notFound();
   }
 
-  const [hasSmartMultiBookingModule, servicesRows, staffRows] =
+  const now = new Date();
+  const sixMonthsLater = new Date(now.getTime() + 190 * 24 * 60 * 60 * 1000);
+
+  const [hasSmartMultiBookingModule, servicesRows, staffRows, workingDaysRows] =
     await Promise.all([
       hasClinicModuleAccess(setting.clinicId, "smart_multi_booking"),
       prisma.service.findMany({
@@ -111,7 +131,54 @@ export default async function PublicOnlineBookingPage({
           assignedServices: { select: { id: true } },
         },
       }),
+      prisma.clinicWorkingDay.findMany({
+        where: {
+          clinicId: setting.clinicId,
+          date: {
+            gte: new Date(now.getTime() - 24 * 60 * 60 * 1000),
+            lte: sixMonthsLater,
+          },
+        },
+        select: {
+          date: true,
+          isClinicHoliday: true,
+          holidayNote: true,
+          shifts: true,
+        },
+      }),
     ]);
+
+  const workingDaysByJalali: Record<string, PublicWorkingDayInfo> = {};
+  for (const wd of workingDaysRows) {
+    const key = utcDateToJalaliKey(wd.date);
+    const rawShifts = Array.isArray(wd.shifts)
+      ? (wd.shifts as Array<{ startTime?: string; endTime?: string }>)
+      : [];
+
+    const validShifts = rawShifts.filter(
+      (s) => typeof s?.startTime === "string" && typeof s?.endTime === "string"
+    );
+
+    const hasMorning = validShifts.some(
+      (s) => Number(s.startTime!.split(":")[0]) < 13
+    );
+    const hasAfternoon = validShifts.some(
+      (s) =>
+        Number(s.endTime!.split(":")[0]) >= 13 &&
+        Number(s.startTime!.split(":")[0]) < 21
+    );
+    const hasNight =
+      setting.is24Hours ||
+      validShifts.some((s) => Number(s.endTime!.split(":")[0]) >= 21);
+
+    workingDaysByJalali[key] = {
+      isClinicHoliday: wd.isClinicHoliday || validShifts.length === 0,
+      holidayNote: wd.holidayNote,
+      hasMorning,
+      hasAfternoon,
+      hasNight,
+    };
+  }
 
   const clinic: PublicBookingClinic = {
     name: setting.clinic.name,
@@ -129,10 +196,11 @@ export default async function PublicOnlineBookingPage({
     slug: setting.slug,
     requireOtp: setting.requireOtp,
     allowMultiSubService: setting.allowMultiSubService,
-    // فقط انتخاب چند خدمت مختلف به ماژول smart_multi_booking وابسته است
     allowMultiService: Boolean(
       setting.allowMultiService && hasSmartMultiBookingModule
     ),
+    maxSecretaryRequestDates: setting.maxSecretaryRequestDates || 5,
+    is24Hours: setting.is24Hours,
     genderFieldMode: setting.genderFieldMode as "HIDDEN" | "OPTIONAL" | "REQUIRED",
     birthDateFieldMode: setting.birthDateFieldMode as
       | "HIDDEN"
@@ -178,6 +246,7 @@ export default async function PublicOnlineBookingPage({
       settings={bookingSettings}
       services={services}
       staff={staff}
+      workingDaysByJalali={workingDaysByJalali}
       todayJalali={getTehranTodayJalali()}
     />
   );

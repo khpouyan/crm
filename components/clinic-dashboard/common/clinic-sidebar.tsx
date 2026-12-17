@@ -6,6 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation"
 import {
   ArrowRight,
   Building2,
+  CalendarClock,
   CalendarDays,
   ChartColumn,
   ChevronRight,
@@ -182,6 +183,16 @@ const SINGLE_TOP_ITEMS: NavSingleItem[] = [
     name: "تقویم نوبت دهی",
     icon: CalendarDays,
     href: "/clinic-dashboard/calendar",
+    requiredAnyPermissions: [
+      "appointments.view",
+      "appointments.create",
+      "appointments.edit",
+    ],
+  },
+  {
+    name: "در انتظار نوبت‌دهی",
+    icon: CalendarClock,
+    href: "/clinic-dashboard/booking-requests",
     requiredAnyPermissions: [
       "appointments.view",
       "appointments.create",

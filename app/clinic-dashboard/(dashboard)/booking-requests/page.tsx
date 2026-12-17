@@ -1,0 +1,58 @@
+import { redirect } from "next/navigation";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClinicContext } from "@/lib/auth/session";
+import { hasPermission } from "@/lib/permissions";
+import {
+  BookingRequestsClient,
+  type BookingRequestRow,
+} from "@/components/clinic-dashboard/appointments/booking-requests-client";
+
+export const metadata = {
+  title: "در انتظار نوبت‌دهی | پنل کلینیک",
+};
+
+export default async function BookingRequestsPage() {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) redirect("/clinic-dashboard/login");
+
+  const canAccess =
+    ctx.clinicUser.isOwner ||
+    hasPermission(ctx.clinicUser, "appointments.view") ||
+    hasPermission(ctx.clinicUser, "appointments.create") ||
+    hasPermission(ctx.clinicUser, "appointments.edit");
+
+  if (!canAccess) {
+    redirect("/clinic-dashboard");
+  }
+
+  const rows = await prisma.bookingRequest.findMany({
+    where: { clinicId: ctx.clinicId },
+    orderBy: [{ createdAt: "desc" }],
+    take: 200,
+  });
+
+  const requests: BookingRequestRow[] = rows.map((r) => ({
+    id: r.id,
+    fullName: r.fullName,
+    phone: r.phone,
+    gender: r.gender,
+    nationalId: r.nationalId,
+    requestedItems: Array.isArray(r.requestedItems)
+      ? (r.requestedItems as BookingRequestRow["requestedItems"])
+      : [],
+    preferredDates: Array.isArray(r.preferredDates)
+      ? (r.preferredDates as BookingRequestRow["preferredDates"])
+      : [],
+    notes: r.notes,
+    status: r.status as BookingRequestRow["status"],
+    secretaryNote: r.secretaryNote,
+    createdAtIso: r.createdAt.toISOString(),
+  }));
+
+  return (
+    <BookingRequestsClient
+      clinicName={ctx.clinic.name}
+      initialRequests={requests}
+    />
+  );
+}

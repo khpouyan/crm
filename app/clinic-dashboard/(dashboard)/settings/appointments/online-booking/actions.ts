@@ -40,6 +40,8 @@ export interface SaveOnlineBookingSettingInput {
   requireOtp: boolean;
   allowMultiSubService: boolean;
   allowMultiService: boolean;
+  maxSecretaryRequestDates: number;
+  is24Hours: boolean;
   genderFieldMode: string;
   birthDateFieldMode: string;
   nationalIdFieldMode: string;
@@ -72,7 +74,6 @@ export async function saveOnlineBookingSettingAction(
       };
     }
 
-    // فقط انتخاب چند خدمت مختلف نیازمند ماژول smart_multi_booking است
     const hasSmartMultiBookingModule = await hasClinicModuleAccess(
       ctx.clinicId,
       "smart_multi_booking"
@@ -146,6 +147,18 @@ export async function saveOnlineBookingSettingAction(
       )
     );
 
+    const maxSecretaryRequestDates = Math.max(
+      1,
+      Math.min(
+        14,
+        Math.floor(
+          Number(
+            normalizePersianDigits(String(input.maxSecretaryRequestDates || 5))
+          ) || 5
+        )
+      )
+    );
+
     const activeStaff = await prisma.clinicUser.findMany({
       where: { clinicId: ctx.clinicId, deletedAt: null },
       select: { id: true },
@@ -199,6 +212,8 @@ export async function saveOnlineBookingSettingAction(
         requireOtp: Boolean(input.requireOtp),
         allowMultiSubService: Boolean(input.allowMultiSubService),
         allowMultiService: effectiveAllowMultiService,
+        maxSecretaryRequestDates,
+        is24Hours: Boolean(input.is24Hours),
         genderFieldMode,
         birthDateFieldMode,
         nationalIdFieldMode,
@@ -215,6 +230,8 @@ export async function saveOnlineBookingSettingAction(
         requireOtp: Boolean(input.requireOtp),
         allowMultiSubService: Boolean(input.allowMultiSubService),
         allowMultiService: effectiveAllowMultiService,
+        maxSecretaryRequestDates,
+        is24Hours: Boolean(input.is24Hours),
         genderFieldMode,
         birthDateFieldMode,
         nationalIdFieldMode,

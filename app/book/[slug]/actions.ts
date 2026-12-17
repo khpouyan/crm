@@ -204,7 +204,6 @@ export async function getPublicAvailableSlotsAction(params: {
           deletedAt: null,
           isActive: true,
           OR: [
-            { isOwner: true },
             { hasAllServicesAccess: true },
             { assignedServices: { some: { id: params.serviceId } } },
           ],
@@ -344,6 +343,186 @@ export async function sendBookingOtpAction(params: {
       success: false,
       error:
         err instanceof Error ? err.message : "خطا در ارسال کد تایید پیامکی.",
+    };
+  }
+}
+
+export interface SubmitSecretaryBookingRequestInput {
+  slug: string;
+  items: Array<{
+    serviceId: string;
+    serviceTitle: string;
+    subServiceIds: string[];
+    subServiceTitles: string[];
+    staffId: string;
+    staffName: string | null;
+  }>;
+  preferredDates: Array<{
+    jalaliDate: string;
+    shifts: Array<"MORNING" | "AFTERNOON" | "NIGHT">;
+  }>;
+  fullName: string;
+  phone: string;
+  otpCode?: string;
+  gender?: string;
+  birthDate?: string;
+  nationalId?: string;
+  notes?: string;
+}
+
+export async function submitSecretaryBookingRequestAction(
+  input: SubmitSecretaryBookingRequestInput
+): Promise<{
+  success: boolean;
+  error?: string;
+  clinicName?: string;
+}> {
+  try {
+    if (!Array.isArray(input.items) || input.items.length === 0) {
+      return { success: false, error: "حداقل یک خدمت باید انتخاب شود." };
+    }
+    if (!Array.isArray(input.preferredDates) || input.preferredDates.length === 0) {
+      return { success: false, error: "حداقل یک تاریخ پیشنهادی انتخاب کنید." };
+    }
+
+    const setting = await prisma.onlineBookingSetting.findUnique({
+      where: { slug: input.slug },
+      include: {
+        clinic: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+    });
+
+    if (!setting || !setting.isEnabled) {
+      return {
+        success: false,
+        error: "نوبت‌دهی آنلاین برای این کلینیک فعال نیست.",
+      };
+    }
+
+    const maxDates = setting.maxSecretaryRequestDates || 5;
+    if (input.preferredDates.length > maxDates) {
+      return {
+        success: false,
+        error: `حداکثر ${maxDates.toLocaleString("fa-IR")} تاریخ می‌توانید انتخاب کنید.`,
+      };
+    }
+
+    const fullName = String(input.fullName || "").trim();
+    if (fullName.length < 3) {
+      return {
+        success: false,
+        error: "وارد کردن نام و نام خانوادگی (حداقل ۳ حرف) الزامی است.",
+      };
+    }
+
+    const cleanPhone = normalizeIranPhone(input.phone || "");
+    if (!isValidIranPhone(cleanPhone)) {
+      return { success: false, error: "شماره موبایل وارد شده معتبر نیست." };
+    }
+
+    if (setting.requireOtp) {
+      const cleanOtp = normalizePersianDigits(input.otpCode || "").trim();
+      if (!cleanOtp) {
+        return { success: false, error: "وارد کردن کد تایید پیامکی الزامی است." };
+      }
+
+      const otpRecord = await prisma.otpVerification.findFirst({
+        where: {
+          phone: cleanPhone,
+          code: cleanOtp,
+          expiresAt: { gt: new Date() },
+        },
+        orderBy: { createdAt: "desc" },
+      });
+
+      if (!otpRecord) {
+        return {
+          success: false,
+          error: "کد تایید وارد شده نامعتبر یا منقضی شده است.",
+        };
+      }
+
+      await prisma.otpVerification.deleteMany({
+        where: { phone: cleanPhone },
+      });
+    }
+
+    const cleanGender = input.gender?.trim() || null;
+    if (setting.genderFieldMode === "REQUIRED" && !cleanGender) {
+      return { success: false, error: "انتخاب جنسیت الزامی است." };
+    }
+
+    let parsedBirthDate: Date | null = null;
+    if (input.birthDate?.trim()) {
+      const resolvedBirth = resolveCalendarDate(input.birthDate.trim());
+      if (!resolvedBirth) {
+        return {
+          success: false,
+          error: "فرمت تاریخ تولد معتبر نیست (مثلاً ۱۳۷۵/۰۵/۱۲).",
+        };
+      }
+      parsedBirthDate = resolvedBirth.utcMidnight;
+    } else if (setting.birthDateFieldMode === "REQUIRED") {
+      return { success: false, error: "وارد کردن تاریخ تولد الزامی است." };
+    }
+
+    const cleanNationalId =
+      normalizePersianDigits(input.nationalId || "").replace(/\D/g, "") || null;
+    if (setting.nationalIdFieldMode === "REQUIRED" && !cleanNationalId) {
+      return { success: false, error: "وارد کردن کد ملی الزامی است." };
+    }
+    if (cleanNationalId && !isValidNationalId(cleanNationalId)) {
+      return { success: false, error: "کد ملی وارد شده معتبر نیست." };
+    }
+
+    let existingClientId: string | null = null;
+    const existingUser = await prisma.user.findUnique({
+      where: { phone: cleanPhone },
+      select: { id: true },
+    });
+    if (existingUser) {
+      const existingClient = await prisma.client.findUnique({
+        where: {
+          userId_clinicId: {
+            userId: existingUser.id,
+            clinicId: setting.clinicId,
+          },
+        },
+        select: { id: true },
+      });
+      existingClientId = existingClient?.id ?? null;
+    }
+
+    await prisma.bookingRequest.create({
+      data: {
+        clinicId: setting.clinicId,
+        clientId: existingClientId,
+        fullName,
+        phone: cleanPhone,
+        gender: cleanGender,
+        birthDate: parsedBirthDate,
+        nationalId: cleanNationalId,
+        requestedItems: JSON.parse(JSON.stringify(input.items)),
+        preferredDates: JSON.parse(JSON.stringify(input.preferredDates)),
+        notes: input.notes?.trim() || null,
+        status: "PENDING",
+      },
+    });
+
+    revalidatePath("/clinic-dashboard/booking-requests");
+    return { success: true, clinicName: setting.clinic.name };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "خطا در ثبت درخواست نوبت برای منشی.",
     };
   }
 }

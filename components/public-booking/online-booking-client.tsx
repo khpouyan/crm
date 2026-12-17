@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
+  CalendarCheck2,
   CalendarDays,
   Check,
   CheckCircle2,
@@ -15,6 +16,7 @@ import {
   CreditCard,
   ExternalLink,
   Globe,
+  Headphones,
   Info,
   Loader2,
   MapPin,
@@ -26,6 +28,7 @@ import {
   Sparkles,
   Stethoscope,
   Sun,
+  Trash2,
   User,
   Users,
 } from "lucide-react";
@@ -63,6 +66,7 @@ import { isValidNationalId } from "@/lib/localization/national-id";
 import {
   sendBookingOtpAction,
   submitOnlineBookingAction,
+  submitSecretaryBookingRequestAction,
   type PublicSlotOption,
 } from "@/app/book/[slug]/actions";
 import type {
@@ -91,6 +95,14 @@ function InstagramIcon({ className }: { className?: string }) {
   );
 }
 
+export interface PublicWorkingDayInfo {
+  isClinicHoliday: boolean;
+  holidayNote: string | null;
+  hasMorning: boolean;
+  hasAfternoon: boolean;
+  hasNight: boolean;
+}
+
 export interface PublicBookingClinic {
   name: string;
   logoUrl: string | null;
@@ -108,6 +120,8 @@ export interface PublicBookingSettings {
   requireOtp: boolean;
   allowMultiSubService: boolean;
   allowMultiService: boolean;
+  maxSecretaryRequestDates: number;
+  is24Hours: boolean;
   genderFieldMode: "HIDDEN" | "OPTIONAL" | "REQUIRED";
   birthDateFieldMode: "HIDDEN" | "OPTIONAL" | "REQUIRED";
   nationalIdFieldMode: "HIDDEN" | "OPTIONAL" | "REQUIRED";
@@ -148,11 +162,17 @@ interface CartServiceItem {
   slot: PublicSlotOption | null;
 }
 
+interface SecretaryDateChoice {
+  jalaliDate: string;
+  shifts: Array<"MORNING" | "AFTERNOON" | "NIGHT">;
+}
+
 interface OnlineBookingClientProps {
   clinic: PublicBookingClinic;
   settings: PublicBookingSettings;
   services: PublicBookingService[];
   staff: PublicBookingStaff[];
+  workingDaysByJalali: Record<string, PublicWorkingDayInfo>;
   todayJalali: { jy: number; jm: number; jd: number };
 }
 
@@ -173,6 +193,12 @@ const PERSIAN_MONTHS = [
 ];
 
 const PERSIAN_WEEKDAYS_SHORT = ["ش", "ی", "د", "س", "چ", "پ", "ج"];
+
+const SHIFT_META: Record<"MORNING" | "AFTERNOON" | "NIGHT", string> = {
+  MORNING: "شیفت صبح",
+  AFTERNOON: "شیفت عصر",
+  NIGHT: "شیفت شب",
+};
 
 function formatJalaliKey(jy: number, jm: number, jd: number): string {
   return `${jy}/${String(jm).padStart(2, "0")}/${String(jd).padStart(2, "0")}`;
@@ -266,6 +292,7 @@ export function OnlineBookingClient({
   settings,
   services,
   staff,
+  workingDaysByJalali,
   todayJalali,
 }: OnlineBookingClientProps) {
   const { resolvedTheme, setTheme } = useTheme();
@@ -275,6 +302,12 @@ export function OnlineBookingClient({
     setMounted(true);
   }, []);
 
+  // حالت رزرو: null (صفحه ورودی دوگزینه‌ای) | "secretary" | "online"
+  const [bookingMode, setBookingMode] = React.useState<
+    null | "secretary" | "online"
+  >(null);
+
+  // مراحل: 1=خدمات، 2=پرسنل، 3=تاریخ/ساعت، 4=اطلاعات مراجع، 5=پرداخت (آنلاین)، 6=رسید
   const [step, setStep] = React.useState<1 | 2 | 3 | 4 | 5 | 6>(1);
   const [serviceSearch, setServiceSearch] = React.useState("");
   const [expandedServiceId, setExpandedServiceId] = React.useState<string>("");
@@ -284,17 +317,19 @@ export function OnlineBookingClient({
   const [multiTimeMode, setMultiTimeMode] = React.useState<"chain" | "manual">(
     "chain"
   );
-  // تاریخ پیش‌فرض خالی است تا کاربر ابتدا تاریخ را انتخاب کند و به سرور فشار نیاید
   const [chainDate, setChainDate] = React.useState<string>("");
+
+  // تاریخ‌های پیشنهادی برای حالت «منشی برایم نوبت رزرو کند»
+  const [secretaryDates, setSecretaryDates] = React.useState<
+    SecretaryDateChoice[]
+  >([]);
 
   const [viewMonth, setViewMonth] = React.useState<{ jy: number; jm: number }>({
     jy: todayJalali.jy,
     jm: todayJalali.jm,
   });
 
-  // کنترلر قطع واقعی جستجو روی سرور هنگام بازگشت یا تغییر تاریخ
   const searchAbortRef = React.useRef<AbortController | null>(null);
-
   const abortActiveSearch = React.useCallback(() => {
     if (searchAbortRef.current) {
       searchAbortRef.current.abort();
@@ -304,12 +339,10 @@ export function OnlineBookingClient({
     setChainLoading(false);
   }, []);
 
-  // اسلات‌های تک‌خدمتی / دستی
   const [slots, setSlots] = React.useState<PublicSlotOption[]>([]);
   const [slotsLoading, setSlotsLoading] = React.useState(false);
   const [slotsReason, setSlotsReason] = React.useState<string | null>(null);
 
-  // بسته‌های زنجیره‌ای هوشمند
   const [chainPackages, setChainPackages] = React.useState<
     ChainedBookingPackage[]
   >([]);
@@ -332,6 +365,7 @@ export function OnlineBookingClient({
 
   // ثبت نهایی
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [secretaryReceiptDone, setSecretaryReceiptDone] = React.useState(false);
   const [receipt, setReceipt] = React.useState<{
     clinicName: string;
     statusLabel: string;
@@ -354,6 +388,11 @@ export function OnlineBookingClient({
   const serviceMap = React.useMemo(
     () => new Map(services.map((s) => [s.id, s])),
     [services]
+  );
+
+  const staffMap = React.useMemo(
+    () => new Map(staff.map((st) => [st.id, st])),
+    [staff]
   );
 
   function getEligibleStaffForService(serviceId: string): PublicBookingStaff[] {
@@ -410,8 +449,15 @@ export function OnlineBookingClient({
   const canGoPrevMonth = monthsAhead > 0;
   const canGoNextMonth = monthsAhead < 6;
 
-  const isMultiChainView = cart.length > 1 && multiTimeMode === "chain";
+  const isMultiChainView =
+    bookingMode === "online" && cart.length > 1 && multiTimeMode === "chain";
   const activeCartItem = cart[activeSlotIdx] || null;
+
+  // در حالت منشی، همیشه انتخاب چند سرویس و چند زیرسرویس آزاد است
+  const effectiveAllowMultiService =
+    bookingMode === "secretary" ? true : settings.allowMultiService;
+  const effectiveAllowMultiSubService =
+    bookingMode === "secretary" ? true : settings.allowMultiSubService;
 
   function jumpToDate(nextDate: string) {
     abortActiveSearch();
@@ -446,6 +492,78 @@ export function OnlineBookingClient({
     setViewMonth({ jy: nextJy, jm: nextJm });
   }
 
+  function getAvailableShiftsForDate(
+    jalaliKey: string
+  ): Array<"MORNING" | "AFTERNOON" | "NIGHT"> {
+    const info = workingDaysByJalali[jalaliKey];
+    if (!info) {
+      // اگر برای این روز رکورد خاصی ثبت نشده، صبح و عصر (+ شب در صورت 24 ساعته) را نشان بده
+      return settings.is24Hours
+        ? ["MORNING", "AFTERNOON", "NIGHT"]
+        : ["MORNING", "AFTERNOON"];
+    }
+    const list: Array<"MORNING" | "AFTERNOON" | "NIGHT"> = [];
+    if (info.hasMorning) list.push("MORNING");
+    if (info.hasAfternoon) list.push("AFTERNOON");
+    if (info.hasNight || settings.is24Hours) list.push("NIGHT");
+    return list.length > 0 ? list : ["MORNING", "AFTERNOON"];
+  }
+
+  function handleToggleSecretaryDate(jalaliKey: string) {
+    const exists = secretaryDates.find((d) => d.jalaliDate === jalaliKey);
+    if (exists) {
+      setSecretaryDates((prev) =>
+        prev.filter((d) => d.jalaliDate !== jalaliKey)
+      );
+      return;
+    }
+
+    const maxDates = settings.maxSecretaryRequestDates || 5;
+    if (secretaryDates.length >= maxDates) {
+      toastManager.add({
+        type: "error",
+        title: "سقف انتخاب تاریخ",
+        description: `حداکثر ${maxDates.toLocaleString(
+          "fa-IR"
+        )} تاریخ می‌توانید انتخاب کنید.`,
+      });
+      return;
+    }
+
+    const availShifts = getAvailableShiftsForDate(jalaliKey);
+    setSecretaryDates((prev) =>
+      [...prev, { jalaliDate: jalaliKey, shifts: [availShifts[0]] }].sort(
+        (a, b) => a.jalaliDate.localeCompare(b.jalaliDate)
+      )
+    );
+  }
+
+  function handleToggleSecretaryShift(
+    jalaliKey: string,
+    shift: "MORNING" | "AFTERNOON" | "NIGHT"
+  ) {
+    setSecretaryDates((prev) =>
+      prev.map((d) => {
+        if (d.jalaliDate !== jalaliKey) return d;
+        const has = d.shifts.includes(shift);
+        if (has && d.shifts.length === 1) {
+          toastManager.add({
+            type: "error",
+            title: "حداقل یک شیفت",
+            description: "برای هر تاریخ باید حداقل یک شیفت انتخاب شده باشد.",
+          });
+          return d;
+        }
+        return {
+          ...d,
+          shifts: has
+            ? d.shifts.filter((s) => s !== shift)
+            : [...d.shifts, shift],
+        };
+      })
+    );
+  }
+
   const filteredServices = React.useMemo(() => {
     const q = serviceSearch.trim().toLowerCase();
     if (!q) return services;
@@ -457,6 +575,10 @@ export function OnlineBookingClient({
   }, [services, serviceSearch]);
 
   const effectivePaymentInfo = React.useMemo(() => {
+    if (bookingMode !== "online") {
+      return { amount: 0, policy: settings.noShowPolicy };
+    }
+
     let totalAmount = 0;
     let primaryPolicy: "FORFEIT" | "WALLET_CREDIT" | "REFUND" =
       settings.noShowPolicy;
@@ -490,11 +612,13 @@ export function OnlineBookingClient({
     }
 
     return { amount: totalAmount, policy: primaryPolicy };
-  }, [cart, settings, serviceMap]);
+  }, [bookingMode, cart, settings, serviceMap]);
 
-  const needsPaymentStep = effectivePaymentInfo.amount > 0;
+  const needsPaymentStep =
+    bookingMode === "online" && effectivePaymentInfo.amount > 0;
 
   function getStaffDepositBadge(staffId: string): string | null {
+    if (bookingMode !== "online") return null;
     const rule = settings.staffDepositRules.find(
       (r) => r.clinicUserId === staffId
     );
@@ -504,9 +628,9 @@ export function OnlineBookingClient({
     return "نیازمند بیعانه";
   }
 
-  // ۱. دریافت بسته‌های زنجیره‌ای هوشمند فقط پس از انتخاب تاریخ توسط کاربر (با AbortController)
+  // ۱. دریافت بسته‌های زنجیره‌ای هوشمند (فقط حالت آنلاین)
   React.useEffect(() => {
-    if (step !== 3 || !isMultiChainView || !chainDate) {
+    if (bookingMode !== "online" || step !== 3 || !isMultiChainView || !chainDate) {
       setChainPackages([]);
       setChainAltDays([]);
       setChainReason(null);
@@ -561,11 +685,12 @@ export function OnlineBookingClient({
     return () => {
       controller.abort();
     };
-  }, [step, isMultiChainView, chainDate, settings.slug, cart.length]);
+  }, [bookingMode, step, isMultiChainView, chainDate, settings.slug, cart.length]);
 
-  // ۲. دریافت اسلات‌های تک‌خدمتی یا حالت دستی فقط پس از انتخاب تاریخ (با AbortController)
+  // ۲. دریافت اسلات‌های تک‌خدمتی یا حالت دستی (فقط حالت آنلاین)
   React.useEffect(() => {
     if (
+      bookingMode !== "online" ||
       step !== 3 ||
       isMultiChainView ||
       !activeCartItem ||
@@ -641,6 +766,7 @@ export function OnlineBookingClient({
       controller.abort();
     };
   }, [
+    bookingMode,
     step,
     isMultiChainView,
     settings.slug,
@@ -696,7 +822,7 @@ export function OnlineBookingClient({
       srv.subServices.length === 1 ? [srv.subServices[0].id] : [];
     const defaultStaffId = getDefaultStaffIdForService(srv.id);
 
-    if (!settings.allowMultiService) {
+    if (!effectiveAllowMultiService) {
       setCart([
         {
           serviceId: srv.id,
@@ -729,7 +855,7 @@ export function OnlineBookingClient({
   function handleToggleSubService(srv: PublicBookingService, subId: string) {
     const defaultStaffId = getDefaultStaffIdForService(srv.id);
 
-    if (!settings.allowMultiService && !settings.allowMultiSubService) {
+    if (!effectiveAllowMultiService && !effectiveAllowMultiSubService) {
       setCart([
         {
           serviceId: srv.id,
@@ -753,12 +879,12 @@ export function OnlineBookingClient({
           dateInput: "",
           slot: null,
         };
-        return settings.allowMultiService ? [...prev, nextItem] : [nextItem];
+        return effectiveAllowMultiService ? [...prev, nextItem] : [nextItem];
       }
 
       const hasSub = existing.subServiceIds.includes(subId);
       let nextSubIds: string[];
-      if (settings.allowMultiSubService) {
+      if (effectiveAllowMultiSubService) {
         nextSubIds = hasSub
           ? existing.subServiceIds.filter((id) => id !== subId)
           : [...existing.subServiceIds, subId];
@@ -903,6 +1029,47 @@ export function OnlineBookingClient({
     return true;
   }
 
+  async function finalizeSecretaryRequest() {
+    setIsSubmitting(true);
+    const res = await submitSecretaryBookingRequestAction({
+      slug: settings.slug,
+      items: cart.map((it) => {
+        const srv = serviceMap.get(it.serviceId);
+        const m = getCartItemMetrics(it);
+        const st = it.staffId !== "ANY" ? staffMap.get(it.staffId) : null;
+        return {
+          serviceId: it.serviceId,
+          serviceTitle: srv?.title || "خدمت",
+          subServiceIds: it.subServiceIds,
+          subServiceTitles: m.subTitles,
+          staffId: it.staffId,
+          staffName: st?.fullName || null,
+        };
+      }),
+      preferredDates: secretaryDates,
+      fullName: fullName.trim(),
+      phone,
+      otpCode: settings.requireOtp ? otpCode : undefined,
+      gender: gender !== "NONE" ? gender : undefined,
+      birthDate: birthDate.trim() || undefined,
+      nationalId: normalizedNationalId || undefined,
+      notes: notes.trim() || undefined,
+    });
+    setIsSubmitting(false);
+
+    if (!res.success) {
+      toastManager.add({
+        type: "error",
+        title: "خطا در ثبت درخواست",
+        description: res.error || "ثبت درخواست با خطا مواجه شد.",
+      });
+      return;
+    }
+
+    setSecretaryReceiptDone(true);
+    setStep(6);
+  }
+
   async function finalizeBooking(paymentTrackingCode?: string) {
     if (cart.length === 0 || cart.some((it) => !it.slot)) return;
     setIsSubmitting(true);
@@ -951,11 +1118,28 @@ export function OnlineBookingClient({
     e.preventDefault();
     if (!validateClientForm()) return;
 
+    if (bookingMode === "secretary") {
+      void finalizeSecretaryRequest();
+      return;
+    }
+
     if (needsPaymentStep) {
       setStep(5);
     } else {
       void finalizeBooking();
     }
+  }
+
+  function resetAll() {
+    abortActiveSearch();
+    setBookingMode(null);
+    setStep(1);
+    setCart([]);
+    setSecretaryDates([]);
+    setActiveSlotIdx(0);
+    setChainDate("");
+    setReceipt(null);
+    setSecretaryReceiptDone(false);
   }
 
   const fullAddressText = [clinic.province, clinic.city, clinic.address]
@@ -1042,8 +1226,92 @@ export function OnlineBookingClient({
           </div>
         )}
 
+        {/* صفحه ورودی دوگزینه‌ای (طراحی‌شده با UI/UX Pro Max) */}
+        {bookingMode === null && (
+          <section className="space-y-4 rounded-2xl border border-border/80 bg-card p-5 shadow-2xs sm:p-6">
+            <div className="space-y-1 text-center">
+              <h2 className="text-base font-bold tracking-tight text-foreground sm:text-lg">
+                روش رزرو نوبت خود را انتخاب کنید
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                می‌توانید به‌صورت آنلاین ساعت دقیق انتخاب کنید یا درخواست خود را برای هماهنگی به منشی بسپارید
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3.5 pt-2 sm:grid-cols-2">
+              {/* گزینه ۱: منشی برایم نوبت رزرو کند */}
+              <button
+                type="button"
+                onClick={() => {
+                  setBookingMode("secretary");
+                  setStep(1);
+                }}
+                className="group flex flex-col justify-between gap-4 rounded-2xl border-2 border-border/80 bg-background p-5 text-start transition-all duration-200 hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="flex size-12 items-center justify-center rounded-xl bg-primary/12 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                      <Headphones className="size-6" />
+                    </span>
+                    <Badge variant="secondary" className="text-[10px]">
+                      هماهنگی با پذیرش
+                    </Badge>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <h3 className="text-sm font-bold text-foreground sm:text-base">
+                      منشی برایم نوبت رزرو کند
+                    </h3>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      خدمات و روزهای پیشنهادی خود (صبح / عصر) را ثبت کنید تا پذیرش کلینیک بهترین زمان را برایتان هماهنگ کند.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
+                  <span>شروع ثبت درخواست</span>
+                  <ArrowLeft className="size-4 transition-transform group-hover:-translate-x-1" />
+                </div>
+              </button>
+
+              {/* گزینه ۲: آنلاین نوبت رزرو می‌کنم */}
+              <button
+                type="button"
+                onClick={() => {
+                  setBookingMode("online");
+                  setStep(1);
+                }}
+                className="group flex flex-col justify-between gap-4 rounded-2xl border-2 border-primary/40 bg-primary/5 p-5 text-start transition-all duration-200 hover:border-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="flex size-12 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs">
+                      <CalendarCheck2 className="size-6" />
+                    </span>
+                    <Badge className="text-[10px]">رزرو مستقیم</Badge>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <h3 className="text-sm font-bold text-foreground sm:text-base">
+                      آنلاین نوبت رزرو می‌کنم
+                    </h3>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      ساعت‌های خالی تقویم کلینیک را به‌صورت لحظه‌ای ببینید و نوبت دقیق خود را همین الان رزرو کنید.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
+                  <span>مشاهده ساعت‌های خالی</span>
+                  <ArrowLeft className="size-4 transition-transform group-hover:-translate-x-1" />
+                </div>
+              </button>
+            </div>
+          </section>
+        )}
+
         {/* نوار پیشرفت مراحل */}
-        {step < 6 && (
+        {bookingMode !== null && step < 6 && (
           <div className="space-y-2.5 rounded-2xl border border-border/80 bg-card px-4 py-3.5 shadow-2xs">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-primary">
@@ -1053,8 +1321,11 @@ export function OnlineBookingClient({
               <span className="font-medium text-muted-foreground">
                 {step === 1 && "انتخاب خدمات"}
                 {step === 2 && "انتخاب متخصص / پرسنل"}
-                {step === 3 && "انتخاب تاریخ و ساعت"}
-                {step === 4 && "اطلاعات مراجع"}
+                {step === 3 &&
+                  (bookingMode === "secretary"
+                    ? "انتخاب روزها و شیفت‌های پیشنهادی"
+                    : "انتخاب تاریخ و ساعت")}
+                {step === 4 && "توضیحات و اطلاعات مراجع"}
                 {step === 5 && "پرداخت بیعانه / هزینه"}
               </span>
             </div>
@@ -1068,7 +1339,7 @@ export function OnlineBookingClient({
         )}
 
         {/* مرحله ۱: انتخاب خدمات */}
-        {step === 1 && (
+        {bookingMode !== null && step === 1 && (
           <section className="space-y-4 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex items-center gap-2">
               <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
@@ -1076,15 +1347,15 @@ export function OnlineBookingClient({
               </span>
               <div>
                 <h2 className="text-sm font-bold text-foreground">
-                  {settings.allowMultiService
+                  {effectiveAllowMultiService
                     ? "خدمات مورد نظر خود را انتخاب کنید"
                     : "خدمت مورد نظر خود را انتخاب کنید"}
                 </h2>
                 <p className="text-[11px] text-muted-foreground">
-                  {settings.allowMultiService
-                    ? "می‌توانید چند خدمت و زیرسرویس را هم‌زمان انتخاب کنید تا زمان پیوسته پیشنهاد شود"
-                    : settings.allowMultiSubService
-                    ? "می‌توانید چند زیرسرویس را هم‌زمان انتخاب کنید تا مجموع زمان آن‌ها محاسبه شود"
+                  {effectiveAllowMultiService
+                    ? "می‌توانید چند خدمت و زیرسرویس را هم‌زمان انتخاب کنید"
+                    : effectiveAllowMultiSubService
+                    ? "می‌توانید چند زیرسرویس را هم‌زمان انتخاب کنید"
                     : "برای شروع رزرو، خدمت مورد نظر را انتخاب کنید"}
                 </p>
               </div>
@@ -1160,7 +1431,7 @@ export function OnlineBookingClient({
                       {isExpanded && srv.subServices.length > 1 && (
                         <div className="space-y-2 border-t border-border/70 px-3.5 py-3">
                           <div className="text-[11px] font-semibold text-muted-foreground">
-                            {settings.allowMultiSubService
+                            {effectiveAllowMultiSubService
                               ? "زیرخدمت‌های مورد نظر را انتخاب کنید (امکان انتخاب چند مورد):"
                               : "زیرخدمت مورد نظر را انتخاب کنید:"}
                           </div>
@@ -1252,11 +1523,23 @@ export function OnlineBookingClient({
                 </Button>
               </div>
             )}
+
+            <div className="border-t border-border/70 pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full gap-2 rounded-xl text-xs font-semibold sm:w-auto sm:px-5"
+                onClick={resetAll}
+              >
+                <ArrowRight className="size-4" />
+                بازگشت به انتخاب روش رزرو
+              </Button>
+            </div>
           </section>
         )}
 
         {/* مرحله ۲: انتخاب پرسنل */}
-        {step === 2 && (
+        {bookingMode !== null && step === 2 && (
           <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex items-center gap-2">
               <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
@@ -1437,15 +1720,228 @@ export function OnlineBookingClient({
                   setStep(3);
                 }}
               >
-                ادامه و انتخاب تاریخ و ساعت
+                {bookingMode === "secretary"
+                  ? "ادامه و انتخاب روزهای پیشنهادی"
+                  : "ادامه و انتخاب تاریخ و ساعت"}
                 <ArrowLeft className="size-4" />
               </Button>
             </div>
           </section>
         )}
 
-        {/* مرحله ۳: انتخاب تاریخ و ساعت */}
-        {step === 3 && activeCartItem && (
+        {/* مرحله ۳ (حالت منشی): انتخاب چند تاریخ + شیفت صبح/عصر/شب بر اساس ساعات کاری کلینیک */}
+        {bookingMode === "secretary" && step === 3 && (
+          <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                  <CalendarDays className="size-4" />
+                </span>
+                <div>
+                  <h2 className="text-sm font-bold text-foreground">
+                    روزها و شیفت‌های پیشنهادی خود را انتخاب کنید
+                  </h2>
+                  <p className="text-[11px] text-muted-foreground">
+                    می‌توانید تا{" "}
+                    {settings.maxSecretaryRequestDates.toLocaleString("fa-IR")}{" "}
+                    تاریخ کاری کلینیک را انتخاب و شیفت مناسب هر روز را مشخص کنید
+                  </p>
+                </div>
+              </div>
+              <Badge variant="secondary" className="shrink-0 tabular-nums text-xs">
+                {secretaryDates.length.toLocaleString("fa-IR")} /{" "}
+                {settings.maxSecretaryRequestDates.toLocaleString("fa-IR")}
+              </Badge>
+            </div>
+
+            {/* تقویم ماهانه شمسی با لحاظ تعطیلات کلینیک */}
+            <div className="space-y-3 rounded-xl border border-border/80 bg-muted/25 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  className="size-9 rounded-lg"
+                  disabled={!canGoPrevMonth}
+                  onClick={handlePrevMonth}
+                  aria-label="ماه قبل"
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+
+                <div className="text-sm font-bold text-foreground">
+                  {PERSIAN_MONTHS[viewMonth.jm]}{" "}
+                  {viewMonth.jy.toLocaleString("fa-IR", { useGrouping: false })}
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  className="size-9 rounded-lg"
+                  disabled={!canGoNextMonth}
+                  onClick={handleNextMonth}
+                  aria-label="ماه بعد"
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-muted-foreground">
+                {PERSIAN_WEEKDAYS_SHORT.map((day, idx) => (
+                  <div
+                    key={day}
+                    className={cn("py-1", idx === 6 && "text-destructive")}
+                  >
+                    {day}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-1.5">
+                {monthCells.map((cell) => {
+                  if (cell.empty) {
+                    return <div key={cell.key} className="h-10" />;
+                  }
+
+                  const dayInfo = workingDaysByJalali[cell.jalaliKey];
+                  const isHoliday = Boolean(dayInfo?.isClinicHoliday);
+                  const disabled = cell.isPast || isHoliday;
+                  const isSelected = secretaryDates.some(
+                    (d) => d.jalaliDate === cell.jalaliKey
+                  );
+
+                  return (
+                    <button
+                      key={cell.key}
+                      type="button"
+                      disabled={disabled}
+                      title={
+                        isHoliday
+                          ? dayInfo?.holidayNote || "تعطیل کلینیک"
+                          : undefined
+                      }
+                      onClick={() => handleToggleSecretaryDate(cell.jalaliKey)}
+                      className={cn(
+                        "relative flex h-10 items-center justify-center rounded-lg border text-xs font-semibold tabular-nums transition-all duration-150",
+                        disabled
+                          ? "cursor-not-allowed border-transparent bg-transparent text-muted-foreground/35 line-through"
+                          : isSelected
+                          ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                          : cell.isFriday
+                          ? "border-destructive/25 bg-destructive/5 text-destructive hover:border-destructive/50"
+                          : "border-border/70 bg-card hover:border-primary/50"
+                      )}
+                    >
+                      <span>{cell.dayNum.toLocaleString("fa-IR")}</span>
+                      {cell.isToday && !isSelected && (
+                        <span className="absolute bottom-1 size-1 rounded-full bg-primary" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* لیست تاریخ‌های انتخاب‌شده + انتخاب شیفت صبح/عصر/شب */}
+            {secretaryDates.length === 0 ? (
+              <div className="rounded-xl border border-dashed bg-muted/20 p-5 text-center text-xs text-muted-foreground">
+                روی تاریخ‌های دلخواه در تقویم بالا کلیک کنید تا شیفت (صبح / عصر) آن‌ها را مشخص کنید.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {secretaryDates.map((item) => {
+                  const availShifts = getAvailableShiftsForDate(
+                    item.jalaliDate
+                  );
+                  return (
+                    <div
+                      key={item.jalaliDate}
+                      className="flex flex-col gap-2.5 rounded-xl border border-border/80 bg-background p-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-sm font-bold text-foreground">
+                          {item.jalaliDate}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          className="text-destructive sm:hidden"
+                          onClick={() =>
+                            handleToggleSecretaryDate(item.jalaliDate)
+                          }
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {availShifts.map((sh) => {
+                          const active = item.shifts.includes(sh);
+                          return (
+                            <button
+                              key={sh}
+                              type="button"
+                              onClick={() =>
+                                handleToggleSecretaryShift(item.jalaliDate, sh)
+                              }
+                              className={cn(
+                                "h-8 rounded-lg border px-3 text-xs font-semibold transition-colors",
+                                active
+                                  ? "border-primary bg-primary text-primary-foreground"
+                                  : "border-border/80 bg-card text-muted-foreground hover:border-primary/50"
+                              )}
+                            >
+                              {SHIFT_META[sh]}
+                            </button>
+                          );
+                        })}
+
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          className="hidden text-destructive sm:inline-flex"
+                          onClick={() =>
+                            handleToggleSecretaryDate(item.jalaliDate)
+                          }
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse gap-2.5 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full gap-2 rounded-xl text-xs font-semibold sm:w-auto sm:px-5"
+                onClick={() => setStep(2)}
+              >
+                <ArrowRight className="size-4" />
+                بازگشت به انتخاب پرسنل
+              </Button>
+
+              <Button
+                type="button"
+                disabled={secretaryDates.length === 0}
+                className="h-11 w-full gap-2 rounded-xl text-xs font-bold sm:w-auto sm:px-6"
+                onClick={() => setStep(4)}
+              >
+                ادامه و تکمیل اطلاعات
+                <ArrowLeft className="size-4" />
+              </Button>
+            </div>
+          </section>
+        )}
+
+        {/* مرحله ۳ (حالت آنلاین): انتخاب تاریخ و ساعت */}
+        {bookingMode === "online" && step === 3 && activeCartItem && (
           <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex items-center gap-2">
               <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
@@ -1612,7 +2108,6 @@ export function OnlineBookingClient({
               </div>
             </div>
 
-            {/* وضعیت قبل از انتخاب تاریخ */}
             {!selectedCalendarDate ? (
               <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-primary/30 bg-primary/5 p-6 text-center text-xs text-muted-foreground">
                 <CalendarDays className="size-6 text-primary" />
@@ -1859,8 +2354,8 @@ export function OnlineBookingClient({
           </section>
         )}
 
-        {/* مرحله ۴: اطلاعات مراجع */}
-        {step === 4 && (
+        {/* مرحله ۴: اطلاعات مراجع و توضیحات (مشترک برای هر دو حالت) */}
+        {bookingMode !== null && step === 4 && (
           <form
             onSubmit={handleContinueFromClientForm}
             className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5"
@@ -1874,11 +2369,14 @@ export function OnlineBookingClient({
                   تکمیل اطلاعات مراجع
                 </h2>
                 <p className="text-[11px] text-muted-foreground">
-                  مشخصات خود را برای ثبت نهایی نوبت وارد کنید
+                  {bookingMode === "secretary"
+                    ? "مشخصات و توضیحات خود را وارد کنید تا منشی با شما هماهنگ کند"
+                    : "مشخصات خود را برای ثبت نهایی نوبت وارد کنید"}
                 </p>
               </div>
             </div>
 
+            {/* خلاصه انتخاب‌ها */}
             <div className="space-y-2 rounded-xl border border-border/70 bg-muted/35 p-3.5 text-xs">
               {cart.map((it) => {
                 const srv = serviceMap.get(it.serviceId);
@@ -1894,12 +2392,24 @@ export function OnlineBookingClient({
                         ? ` (${m.subTitles.join("، ")})`
                         : ""}
                     </span>
-                    <span className="font-mono font-semibold text-primary tabular-nums">
-                      {it.dateInput} — {it.slot?.startTime}
-                    </span>
+                    {bookingMode === "online" && it.slot && (
+                      <span className="font-mono font-semibold text-primary tabular-nums">
+                        {it.dateInput} — {it.slot.startTime}
+                      </span>
+                    )}
                   </div>
                 );
               })}
+
+              {bookingMode === "secretary" && secretaryDates.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 border-t border-border/60 pt-2">
+                  {secretaryDates.map((d) => (
+                    <Badge key={d.jalaliDate} variant="secondary" className="text-[10px]">
+                      {d.jalaliDate} ({d.shifts.map((s) => SHIFT_META[s]).join(" / ")})
+                    </Badge>
+                  ))}
+                </div>
+              )}
             </div>
 
             <FieldGroup>
@@ -2071,7 +2581,7 @@ export function OnlineBookingClient({
                 onClick={() => setStep(3)}
               >
                 <ArrowRight className="size-4" />
-                بازگشت به تاریخ و ساعت
+                بازگشت به مرحله قبل
               </Button>
 
               <Button
@@ -2082,14 +2592,18 @@ export function OnlineBookingClient({
                 {isSubmitting && (
                   <Loader2 className="ml-2 size-4 animate-spin" />
                 )}
-                {needsPaymentStep ? "ادامه و پرداخت بیعانه" : "ثبت نهایی نوبت"}
+                {bookingMode === "secretary"
+                  ? "ثبت درخواست برای منشی"
+                  : needsPaymentStep
+                  ? "ادامه و پرداخت بیعانه"
+                  : "ثبت نهایی نوبت"}
               </Button>
             </div>
           </form>
         )}
 
-        {/* مرحله ۵: پرداخت بیعانه */}
-        {step === 5 && (
+        {/* مرحله ۵: پرداخت بیعانه (فقط حالت آنلاین) */}
+        {bookingMode === "online" && step === 5 && (
           <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex items-center gap-2">
               <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
@@ -2168,75 +2682,86 @@ export function OnlineBookingClient({
           </section>
         )}
 
-        {/* مرحله ۶: رسید نهایی */}
-        {step === 6 && receipt && (
+        {/* مرحله ۶: رسید نهایی (درخواست منشی یا رزرو آنلاین) */}
+        {step === 6 && (secretaryReceiptDone || receipt) && (
           <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-6 text-center shadow-2xs">
             <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-primary/15 text-primary">
               <CheckCircle2 className="size-8" />
             </div>
 
-            <div className="space-y-1">
-              <h2 className="text-lg font-bold text-foreground">
-                درخواست نوبت شما با موفقیت ثبت شد
-              </h2>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                نوبت شما در وضعیت «{receipt.statusLabel}» ثبت گردید و پس از بررسی پذیرش کلینیک نهایی خواهد شد.
-              </p>
-            </div>
-
-            <div className="space-y-3 rounded-xl border border-border/70 bg-muted/35 p-4 text-right text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">کلینیک:</span>
-                <strong className="text-foreground">{receipt.clinicName}</strong>
+            {secretaryReceiptDone ? (
+              <div className="space-y-2">
+                <h2 className="text-lg font-bold text-foreground">
+                  درخواست نوبت شما برای پذیرش ثبت شد
+                </h2>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  منشی کلینیک {clinic.name} روزها و شیفت‌های پیشنهادی شما را بررسی کرده و برای هماهنگی زمان دقیق با شما تماس خواهد گرفت.
+                </p>
               </div>
-
-              {receipt.items.map((it, idx) => (
-                <div
-                  key={idx}
-                  className="space-y-1 border-t border-border/70 pt-2.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <strong className="text-foreground">
-                      {it.serviceTitle}
-                    </strong>
-                    <span className="font-mono text-foreground tabular-nums">
-                      {it.jalaliDate} — {it.startTime} تا {it.endTime}
-                    </span>
+            ) : (
+              receipt && (
+                <>
+                  <div className="space-y-1">
+                    <h2 className="text-lg font-bold text-foreground">
+                      درخواست نوبت شما با موفقیت ثبت شد
+                    </h2>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      نوبت شما در وضعیت «{receipt.statusLabel}» ثبت گردید و پس از بررسی پذیرش کلینیک نهایی خواهد شد.
+                    </p>
                   </div>
-                  {it.subServiceTitles.length > 0 && (
-                    <div className="text-[11px] text-muted-foreground">
-                      زیرسرویس‌ها: {it.subServiceTitles.join("، ")}
-                    </div>
-                  )}
-                </div>
-              ))}
 
-              {receipt.totalDepositAmount > 0 && (
-                <div className="flex items-center justify-between border-t border-border/70 pt-2.5">
-                  <span className="text-muted-foreground">
-                    بیعانه پرداخت‌شده:
-                  </span>
-                  <strong className="inline-flex items-center gap-1 font-mono text-primary tabular-nums">
-                    {receipt.totalDepositAmount.toLocaleString("fa-IR")}
-                    <TomanIcon className="size-3.5" />
-                  </strong>
-                </div>
-              )}
-            </div>
+                  <div className="space-y-3 rounded-xl border border-border/70 bg-muted/35 p-4 text-right text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">کلینیک:</span>
+                      <strong className="text-foreground">
+                        {receipt.clinicName}
+                      </strong>
+                    </div>
+
+                    {receipt.items.map((it, idx) => (
+                      <div
+                        key={idx}
+                        className="space-y-1 border-t border-border/70 pt-2.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <strong className="text-foreground">
+                            {it.serviceTitle}
+                          </strong>
+                          <span className="font-mono text-foreground tabular-nums">
+                            {it.jalaliDate} — {it.startTime} تا {it.endTime}
+                          </span>
+                        </div>
+                        {it.subServiceTitles.length > 0 && (
+                          <div className="text-[11px] text-muted-foreground">
+                            زیرسرویس‌ها: {it.subServiceTitles.join("، ")}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+
+                    {receipt.totalDepositAmount > 0 && (
+                      <div className="flex items-center justify-between border-t border-border/70 pt-2.5">
+                        <span className="text-muted-foreground">
+                          بیعانه پرداخت‌شده:
+                        </span>
+                        <strong className="inline-flex items-center gap-1 font-mono text-primary tabular-nums">
+                          {receipt.totalDepositAmount.toLocaleString("fa-IR")}
+                          <TomanIcon className="size-3.5" />
+                        </strong>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )
+            )}
 
             <Button
               type="button"
               variant="outline"
               className="h-11 rounded-xl px-6"
-              onClick={() => {
-                setStep(1);
-                setCart([]);
-                setActiveSlotIdx(0);
-                setChainDate("");
-                setReceipt(null);
-              }}
+              onClick={resetAll}
             >
-              رزرو نوبت جدید
+              بازگشت به صفحه اصلی رزرو
             </Button>
           </section>
         )}

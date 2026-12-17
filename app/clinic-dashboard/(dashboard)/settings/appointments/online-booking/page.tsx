@@ -68,6 +68,8 @@ export default async function OnlineBookingSettingsPage() {
         requireOtp: setting?.requireOtp ?? false,
         allowMultiSubService: setting?.allowMultiSubService ?? true,
         allowMultiService: setting?.allowMultiService ?? false,
+        maxSecretaryRequestDates: setting?.maxSecretaryRequestDates ?? 5,
+        is24Hours: setting?.is24Hours ?? false,
         genderFieldMode: setting?.genderFieldMode ?? "OPTIONAL",
         birthDateFieldMode: setting?.birthDateFieldMode ?? "OPTIONAL",
         nationalIdFieldMode: setting?.nationalIdFieldMode ?? "OPTIONAL",

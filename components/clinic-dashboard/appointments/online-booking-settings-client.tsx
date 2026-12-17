@@ -72,6 +72,8 @@ interface OnlineBookingSettingsClientProps {
     requireOtp: boolean;
     allowMultiSubService: boolean;
     allowMultiService: boolean;
+    maxSecretaryRequestDates: number;
+    is24Hours: boolean;
     genderFieldMode: string;
     birthDateFieldMode: string;
     nationalIdFieldMode: string;
@@ -127,6 +129,9 @@ export function OnlineBookingSettingsClient({
   const [allowMultiService, setAllowMultiService] = React.useState(
     hasSmartMultiBookingModule ? initialSetting.allowMultiService : false
   );
+  const [maxSecretaryRequestDates, setMaxSecretaryRequestDates] =
+    React.useState(String(initialSetting.maxSecretaryRequestDates || 5));
+  const [is24Hours, setIs24Hours] = React.useState(initialSetting.is24Hours);
   const [genderFieldMode, setGenderFieldMode] = React.useState(
     initialSetting.genderFieldMode
   );
@@ -155,7 +160,6 @@ export function OnlineBookingSettingsClient({
     initialSetting.welcomeMessage
   );
 
-  // مودال چک‌لیست پیش‌نیازها قبل از فعال‌سازی
   const [prereqModalTarget, setPrereqModalTarget] = React.useState<
     "ENABLE_BOOKING" | "ENABLE_MULTI_SERVICE" | null
   >(null);
@@ -258,6 +262,8 @@ export function OnlineBookingSettingsClient({
         requireOtp,
         allowMultiSubService,
         allowMultiService,
+        maxSecretaryRequestDates: Number(maxSecretaryRequestDates) || 5,
+        is24Hours,
         genderFieldMode,
         birthDateFieldMode,
         nationalIdFieldMode,
@@ -297,7 +303,7 @@ export function OnlineBookingSettingsClient({
             تنظیمات نوبت‌دهی آنلاین
           </h1>
           <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-            پیکربندی لینک اختصاصی، رزرو چندخدمتی، احراز هویت پیامکی، فیلدهای فرم مراجع و بیعانه آنلاین برای {clinicName}
+            پیکربندی لینک اختصاصی، درخواست نوبت منشی، رزرو چندخدمتی، احراز هویت پیامکی و بیعانه آنلاین برای {clinicName}
           </p>
         </div>
 
@@ -334,7 +340,7 @@ export function OnlineBookingSettingsClient({
               />
             </Field>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <Field>
                 <FieldLabel htmlFor="ob-slug">اسلاگ اختصاصی کلینیک *</FieldLabel>
                 <Input
@@ -346,7 +352,7 @@ export function OnlineBookingSettingsClient({
                   required
                 />
                 <FieldDescription className="text-[11px]">
-                  فقط حروف انگلیسی، عدد و خط تیره (-). آدرس صفحه:{" "}
+                  آدرس:{" "}
                   <span dir="ltr" className="font-mono text-foreground">
                     {bookingPath}
                   </span>
@@ -355,7 +361,7 @@ export function OnlineBookingSettingsClient({
 
               <Field>
                 <FieldLabel htmlFor="ob-max-pending">
-                  سقف نوبت «در انتظار تایید» هم‌زمان برای هر مراجع
+                  سقف نوبت در انتظار تایید
                 </FieldLabel>
                 <Input
                   id="ob-max-pending"
@@ -367,10 +373,47 @@ export function OnlineBookingSettingsClient({
                   onChange={(e) => setMaxPendingPerClient(e.target.value)}
                 />
                 <FieldDescription className="text-[11px]">
-                  جلوگیری از قفل کردن اسلات‌های متعدد توسط یک شماره موبایل
+                  برای هر شماره موبایل
+                </FieldDescription>
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="ob-max-sec-dates">
+                  سقف تاریخ در درخواست منشی
+                </FieldLabel>
+                <Input
+                  id="ob-max-sec-dates"
+                  type="number"
+                  min={1}
+                  max={14}
+                  dir="ltr"
+                  value={maxSecretaryRequestDates}
+                  onChange={(e) => setMaxSecretaryRequestDates(e.target.value)}
+                />
+                <FieldDescription className="text-[11px]">
+                  تعداد تاریخ قابل انتخاب (مثلاً ۵ روز)
                 </FieldDescription>
               </Field>
             </div>
+
+            <Field
+              orientation="horizontal"
+              className="justify-between rounded-xl border border-border/80 bg-muted/20 p-4"
+            >
+              <FieldContent>
+                <FieldLabel htmlFor="ob-24h" className="cursor-pointer font-bold">
+                  کلینیک ۲۴ ساعته است (نمایش شیفت شب)
+                </FieldLabel>
+                <FieldDescription className="text-xs">
+                  در صورت فعال بودن، مراجع در حالت «منشی برایم نوبت رزرو کند» علاوه بر شیفت صبح و عصر، امکان انتخاب شیفت شب را هم خواهد داشت.
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="ob-24h"
+                checked={is24Hours}
+                onCheckedChange={(v) => setIs24Hours(Boolean(v))}
+              />
+            </Field>
 
             {slug && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed bg-muted/30 p-3.5">
