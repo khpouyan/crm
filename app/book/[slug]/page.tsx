@@ -125,6 +125,8 @@ export default async function PublicOnlineBookingPage({
   const bookingSettings: PublicBookingSettings = {
     slug: setting.slug,
     requireOtp: setting.requireOtp,
+    allowMultiSubService: setting.allowMultiSubService,
+    allowMultiService: setting.allowMultiService,
     genderFieldMode: setting.genderFieldMode as "HIDDEN" | "OPTIONAL" | "REQUIRED",
     birthDateFieldMode: setting.birthDateFieldMode as
       | "HIDDEN"

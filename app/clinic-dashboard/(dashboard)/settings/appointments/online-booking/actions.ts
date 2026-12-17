@@ -37,6 +37,8 @@ export interface SaveOnlineBookingSettingInput {
   isEnabled: boolean;
   slug: string;
   requireOtp: boolean;
+  allowMultiSubService: boolean;
+  allowMultiService: boolean;
   genderFieldMode: string;
   birthDateFieldMode: string;
   nationalIdFieldMode: string;
@@ -130,7 +132,6 @@ export async function saveOnlineBookingSettingAction(
       )
     );
 
-    // اعتبارسنجی قوانین اختصاصی پرسنل در محدوده همین کلینیک
     const activeStaff = await prisma.clinicUser.findMany({
       where: { clinicId: ctx.clinicId, deletedAt: null },
       select: { id: true },
@@ -178,6 +179,8 @@ export async function saveOnlineBookingSettingAction(
         isEnabled: Boolean(input.isEnabled),
         slug: cleanSlug,
         requireOtp: Boolean(input.requireOtp),
+        allowMultiSubService: Boolean(input.allowMultiSubService),
+        allowMultiService: Boolean(input.allowMultiService),
         genderFieldMode,
         birthDateFieldMode,
         nationalIdFieldMode,
@@ -192,6 +195,8 @@ export async function saveOnlineBookingSettingAction(
         isEnabled: Boolean(input.isEnabled),
         slug: cleanSlug,
         requireOtp: Boolean(input.requireOtp),
+        allowMultiSubService: Boolean(input.allowMultiSubService),
+        allowMultiService: Boolean(input.allowMultiService),
         genderFieldMode,
         birthDateFieldMode,
         nationalIdFieldMode,

@@ -9,6 +9,7 @@ import {
   CreditCard,
   ExternalLink,
   Globe,
+  Layers,
   Loader2,
   Plus,
   Save,
@@ -55,6 +56,8 @@ interface OnlineBookingSettingsClientProps {
     isEnabled: boolean;
     slug: string;
     requireOtp: boolean;
+    allowMultiSubService: boolean;
+    allowMultiService: boolean;
     genderFieldMode: string;
     birthDateFieldMode: string;
     nationalIdFieldMode: string;
@@ -103,6 +106,12 @@ export function OnlineBookingSettingsClient({
   const [isEnabled, setIsEnabled] = React.useState(initialSetting.isEnabled);
   const [slug, setSlug] = React.useState(initialSetting.slug);
   const [requireOtp, setRequireOtp] = React.useState(initialSetting.requireOtp);
+  const [allowMultiSubService, setAllowMultiSubService] = React.useState(
+    initialSetting.allowMultiSubService
+  );
+  const [allowMultiService, setAllowMultiService] = React.useState(
+    initialSetting.allowMultiService
+  );
   const [genderFieldMode, setGenderFieldMode] = React.useState(
     initialSetting.genderFieldMode
   );
@@ -193,6 +202,8 @@ export function OnlineBookingSettingsClient({
         isEnabled,
         slug,
         requireOtp,
+        allowMultiSubService,
+        allowMultiService,
         genderFieldMode,
         birthDateFieldMode,
         nationalIdFieldMode,
@@ -232,7 +243,7 @@ export function OnlineBookingSettingsClient({
             تنظیمات نوبت‌دهی آنلاین
           </h1>
           <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-            پیکربندی لینک اختصاصی، احراز هویت پیامکی، فیلدهای فرم مراجع و بیعانه آنلاین برای {clinicName}
+            پیکربندی لینک اختصاصی، رزرو چندخدمتی، احراز هویت پیامکی، فیلدهای فرم مراجع و بیعانه آنلاین برای {clinicName}
           </p>
         </div>
 
@@ -336,6 +347,7 @@ export function OnlineBookingSettingsClient({
                     type="button"
                     variant="secondary"
                     size="sm"
+                    nativeButton={false}
                     className="gap-1.5 text-xs"
                     render={<Link href={bookingPath} target="_blank" />}
                   >
@@ -361,7 +373,55 @@ export function OnlineBookingSettingsClient({
           </FieldGroup>
         </div>
 
-        {/* کارت ۲: احراز هویت OTP و فیلدهای فرم مراجع */}
+        {/* کارت ۲: انتخاب هم‌زمان چند سرویس و زیرسرویس */}
+        <div className="space-y-5 rounded-2xl border bg-card p-5 shadow-2xs">
+          <div className="flex items-center gap-2 border-b pb-3">
+            <Layers className="size-5 text-primary" />
+            <h2 className="text-sm font-bold">تنظیمات انتخاب چند زیرسرویس و چند خدمت</h2>
+          </div>
+
+          <FieldGroup>
+            <Field
+              orientation="horizontal"
+              className="justify-between rounded-xl border border-border/80 bg-muted/20 p-4"
+            >
+              <FieldContent>
+                <FieldLabel htmlFor="ob-multi-sub" className="cursor-pointer font-bold">
+                  امکان انتخاب چند زیرسرویس هم‌زمان
+                </FieldLabel>
+                <FieldDescription className="text-xs">
+                  مثلاً در خدمت لیزر، مراجع بتواند هم‌زمان چند ناحیه (بیکینی + زیربغل + پا) را انتخاب کند و مجموع زمان آن‌ها به‌صورت خودکار محاسبه شود.
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="ob-multi-sub"
+                checked={allowMultiSubService}
+                onCheckedChange={(v) => setAllowMultiSubService(Boolean(v))}
+              />
+            </Field>
+
+            <Field
+              orientation="horizontal"
+              className="justify-between rounded-xl border border-border/80 bg-muted/20 p-4"
+            >
+              <FieldContent>
+                <FieldLabel htmlFor="ob-multi-srv" className="cursor-pointer font-bold">
+                  امکان انتخاب چند خدمت مختلف در یک رزرو
+                </FieldLabel>
+                <FieldDescription className="text-xs">
+                  مثلاً مراجع بتواند هم‌زمان «ژل لب» و «لیزر» را انتخاب کند و سیستم زمان‌های خالی پیوسته و متناسب برای هر اتاق را به او پیشنهاد دهد.
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="ob-multi-srv"
+                checked={allowMultiService}
+                onCheckedChange={(v) => setAllowMultiService(Boolean(v))}
+              />
+            </Field>
+          </FieldGroup>
+        </div>
+
+        {/* کارت ۳: احراز هویت OTP و فیلدهای فرم مراجع */}
         <div className="space-y-5 rounded-2xl border bg-card p-5 shadow-2xs">
           <div className="flex items-center gap-2 border-b pb-3">
             <UserCheck className="size-5 text-primary" />
@@ -461,7 +521,7 @@ export function OnlineBookingSettingsClient({
           </FieldGroup>
         </div>
 
-        {/* کارت ۳: تنظیمات بیعانه، قانون عدم مراجعه و استثنای پرسنل */}
+        {/* کارت ۴: تنظیمات بیعانه، قانون عدم مراجعه و استثنای پرسنل */}
         <div className="space-y-5 rounded-2xl border bg-card p-5 shadow-2xs">
           <div className="flex items-center gap-2 border-b pb-3">
             <CreditCard className="size-5 text-primary" />
@@ -544,13 +604,9 @@ export function OnlineBookingSettingsClient({
                     ))}
                   </SelectContent>
                 </Select>
-                <FieldDescription className="text-[11px]">
-                  این قانون قبل از پرداخت به مراجع نمایش داده می‌شود و هنگام تغییر وضعیت نوبت به «عدم مراجعه» یا «لغو شده» در تقویم به‌صورت خودکار اعمال می‌گردد.
-                </FieldDescription>
               </Field>
             </div>
 
-            {/* قوانین اختصاصی بیعانه برای پرسنل خاص */}
             <div className="space-y-3 rounded-xl border border-border/80 bg-muted/20 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -560,7 +616,7 @@ export function OnlineBookingSettingsClient({
                       قانون اختصاصی بیعانه به تفکیک پرسنل
                     </div>
                     <p className="text-[11px] text-muted-foreground">
-                      می‌توانید برای پرسنل شلوغ بیعانه فعال کنید و برای سایرین رایگان بگذارید (یا برعکس).
+                      می‌توانید برای پرسنل شلوغ بیعانه فعال کنید و برای سایرین رایگان بگذارید.
                     </p>
                   </div>
                 </div>

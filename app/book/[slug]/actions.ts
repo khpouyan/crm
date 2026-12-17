@@ -14,6 +14,7 @@ import {
   evaluateAppointmentSlot,
   findAvailableSlotsForDate,
   resolveCalendarDate,
+  timeToMinutes,
   type AvailableSlotSuggestion,
 } from "@/lib/domain/scheduling/availability";
 import { sendOTPWithKavenegar } from "@/lib/integrations/kavenegar/kavenegar";
@@ -25,6 +26,7 @@ export interface PublicSlotOption {
   therapistId: string | null;
   therapistName: string | null;
   spaceId: string | null;
+  isSuggestedConsecutive?: boolean;
 }
 
 function resolveEffectivePaymentPolicy(params: {
@@ -35,7 +37,7 @@ function resolveEffectivePaymentPolicy(params: {
     staffDepositRules: unknown;
   };
   therapistId: string | null;
-  subServicePrice: number;
+  serviceTotalPrice: number;
 }): {
   payableAmount: number;
   noShowPolicy: "FORFEIT" | "WALLET_CREDIT" | "REFUND";
@@ -69,10 +71,10 @@ function resolveEffectivePaymentPolicy(params: {
   } else if (mode === "DEPOSIT_PERCENT") {
     payableAmount = Math.max(
       0,
-      Math.round((params.subServicePrice * amountSetting) / 100)
+      Math.round((params.serviceTotalPrice * amountSetting) / 100)
     );
   } else if (mode === "FULL") {
-    payableAmount = Math.max(0, params.subServicePrice);
+    payableAmount = Math.max(0, params.serviceTotalPrice);
   }
 
   return { payableAmount, noShowPolicy };
@@ -82,8 +84,13 @@ export async function getPublicAvailableSlotsAction(params: {
   slug: string;
   serviceId: string;
   subServiceId?: string | null;
-  therapistId?: string | null; // "ANY" یا شناسه پرسنل
-  dateInput: string; // YYYY/MM/DD شمسی
+  therapistId?: string | null;
+  dateInput: string;
+  durationOverrideMinutes?: number | null;
+  /** بازه‌های اشغال‌شده توسط خدمات قبلی همین سبد رزرو در همان روز */
+  excludeWindows?: Array<{ startTime: string; endTime: string }>;
+  /** ساعت پایان خدمت قبلی در همین روز برای پیشنهاد زمان‌های پیوسته */
+  preferredAfterTime?: string | null;
 }): Promise<{
   success: boolean;
   slots: PublicSlotOption[];
@@ -107,8 +114,32 @@ export async function getPublicAvailableSlotsAction(params: {
     }
 
     const clinicId = setting.clinicId;
+    const excluded = (params.excludeWindows || []).map((w) => ({
+      startMin: timeToMinutes(w.startTime),
+      endMin: timeToMinutes(w.endTime),
+    }));
+    const preferredMin = params.preferredAfterTime
+      ? timeToMinutes(params.preferredAfterTime)
+      : null;
 
-    // اگر کاربر گزینه «فرقی ندارد / اولین نوبت آزاد» را زده باشد
+    function filterAndTag(rawSlots: PublicSlotOption[]): PublicSlotOption[] {
+      return rawSlots
+        .filter((s) => {
+          const sMin = timeToMinutes(s.startTime);
+          const eMin = timeToMinutes(s.endTime);
+          return !excluded.some((ex) => sMin < ex.endMin && ex.startMin < eMin);
+        })
+        .map((s) => {
+          const sMin = timeToMinutes(s.startTime);
+          const isConsecutive =
+            preferredMin !== null &&
+            sMin >= preferredMin &&
+            sMin <= preferredMin + 30;
+          return { ...s, isSuggestedConsecutive: isConsecutive };
+        })
+        .sort((a, b) => a.startTime.localeCompare(b.startTime));
+    }
+
     if (!params.therapistId || params.therapistId === "ANY") {
       const eligibleStaff = await prisma.clinicUser.findMany({
         where: {
@@ -130,7 +161,6 @@ export async function getPublicAvailableSlotsAction(params: {
       let firstReason: string | undefined;
 
       for (const st of eligibleStaff) {
-        // stepMinutes ارسال نمی‌شود تا دقیقاً بر اساس زمان اختصاصی همین پرسنل و سرویس محاسبه شود
         const res = await findAvailableSlotsForDate({
           clinicId,
           serviceId: params.serviceId,
@@ -138,6 +168,7 @@ export async function getPublicAvailableSlotsAction(params: {
           therapistId: st.id,
           dateInput: normalizePersianDigits(params.dateInput),
           includeConditionalOnCall: false,
+          durationOverrideMinutes: params.durationOverrideMinutes,
         });
 
         if (res.slots.length === 0 && !firstReason && res.blockingReasons[0]) {
@@ -157,15 +188,12 @@ export async function getPublicAvailableSlotsAction(params: {
         }
       }
 
-      const sorted = Array.from(mergedByStart.values()).sort((a, b) =>
-        a.startTime.localeCompare(b.startTime)
-      );
-
+      const finalSlots = filterAndTag(Array.from(mergedByStart.values()));
       return {
         success: true,
-        slots: sorted,
+        slots: finalSlots,
         reason:
-          sorted.length === 0
+          finalSlots.length === 0
             ? firstReason || "در این تاریخ زمان خالی برای این خدمت یافت نشد."
             : undefined,
       };
@@ -178,6 +206,7 @@ export async function getPublicAvailableSlotsAction(params: {
       therapistId: params.therapistId,
       dateInput: normalizePersianDigits(params.dateInput),
       includeConditionalOnCall: false,
+      durationOverrideMinutes: params.durationOverrideMinutes,
     });
 
     const mapped: PublicSlotOption[] = res.slots.map(
@@ -190,11 +219,13 @@ export async function getPublicAvailableSlotsAction(params: {
       })
     );
 
+    const finalSlots = filterAndTag(mapped);
+
     return {
       success: true,
-      slots: mapped,
+      slots: finalSlots,
       reason:
-        mapped.length === 0
+        finalSlots.length === 0
           ? res.blockingReasons[0] ||
             "در این تاریخ زمان خالی برای پرسنل انتخاب‌شده یافت نشد."
           : undefined,
@@ -260,14 +291,19 @@ export async function sendBookingOtpAction(params: {
   }
 }
 
-export interface SubmitOnlineBookingInput {
-  slug: string;
+export interface BookingItemPayload {
   serviceId: string;
-  subServiceId?: string | null;
+  subServiceIds: string[];
   therapistId?: string | null;
   spaceId?: string | null;
   dateInput: string;
   startTime: string;
+  durationOverrideMinutes?: number | null;
+}
+
+export interface SubmitOnlineBookingInput {
+  slug: string;
+  items: BookingItemPayload[];
   fullName: string;
   phone: string;
   otpCode?: string;
@@ -283,18 +319,24 @@ export async function submitOnlineBookingAction(
 ): Promise<{
   success: boolean;
   error?: string;
-  appointmentId?: string;
   bookingSummary?: {
     clinicName: string;
-    serviceTitle: string;
-    jalaliDate: string;
-    startTime: string;
-    endTime: string;
     statusLabel: string;
-    depositAmount: number;
+    totalDepositAmount: number;
+    items: Array<{
+      serviceTitle: string;
+      subServiceTitles: string[];
+      jalaliDate: string;
+      startTime: string;
+      endTime: string;
+    }>;
   };
 }> {
   try {
+    if (!Array.isArray(input.items) || input.items.length === 0) {
+      return { success: false, error: "حداقل یک خدمت باید انتخاب شود." };
+    }
+
     const setting = await prisma.onlineBookingSetting.findUnique({
       where: { slug: input.slug },
       include: {
@@ -318,7 +360,6 @@ export async function submitOnlineBookingAction(
 
     const clinicId = setting.clinicId;
 
-    // ۱. اعتبارسنجی فیلدهای اجباری
     const fullName = String(input.fullName || "").trim();
     if (fullName.length < 3) {
       return {
@@ -335,7 +376,6 @@ export async function submitOnlineBookingAction(
       };
     }
 
-    // ۲. اعتبارسنجی OTP در صورت فعال بودن
     if (setting.requireOtp) {
       const cleanOtp = normalizePersianDigits(input.otpCode || "").trim();
       if (!cleanOtp) {
@@ -363,7 +403,6 @@ export async function submitOnlineBookingAction(
       });
     }
 
-    // ۳. اعتبارسنجی فیلدهای داینامیک
     const cleanGender = input.gender?.trim() || null;
     if (setting.genderFieldMode === "REQUIRED" && !cleanGender) {
       return { success: false, error: "انتخاب جنسیت الزامی است." };
@@ -392,16 +431,14 @@ export async function submitOnlineBookingAction(
       return { success: false, error: "کد ملی وارد شده معتبر نیست." };
     }
 
-    // ۴. بررسی سقف نوبت‌های PENDING هم‌زمان برای این شماره موبایل در این کلینیک
+    // بررسی سقف نوبت‌های PENDING هم‌زمان
     const existingUser = await prisma.user.findUnique({
       where: { phone: cleanPhone },
       select: { id: true },
     });
     if (existingUser) {
       const existingClient = await prisma.client.findUnique({
-        where: {
-          userId_clinicId: { userId: existingUser.id, clinicId },
-        },
+        where: { userId_clinicId: { userId: existingUser.id, clinicId } },
         select: { id: true },
       });
       if (existingClient) {
@@ -425,82 +462,122 @@ export async function submitOnlineBookingAction(
       }
     }
 
-    // ۵. بررسی تاریخ، سرویس و اسلات خالی
-    const resolvedDate = resolveCalendarDate(input.dateInput);
-    if (!resolvedDate) {
-      return { success: false, error: "تاریخ انتخاب‌شده معتبر نیست." };
-    }
+    // ارزیابی تمام آیتم‌های سبد رزرو
+    const evaluatedItems: Array<{
+      serviceId: string;
+      serviceTitle: string;
+      primarySubServiceId: string | null;
+      subServiceTitles: string[];
+      therapistId: string | null;
+      spaceId: string | null;
+      utcMidnight: Date;
+      jalaliDate: string;
+      computed: NonNullable<Awaited<ReturnType<typeof evaluateAppointmentSlot>>["computed"]>;
+      timing: NonNullable<Awaited<ReturnType<typeof evaluateAppointmentSlot>>["timing"]>;
+      depositAmount: number;
+      depositPolicy: "FORFEIT" | "WALLET_CREDIT" | "REFUND";
+    }> = [];
 
-    const resolvedTherapistId =
-      input.therapistId && input.therapistId !== "ANY"
-        ? input.therapistId
-        : null;
+    let totalDepositAmount = 0;
 
-    const [service, subService, evaluation] = await Promise.all([
-      prisma.service.findFirst({
-        where: { id: input.serviceId, clinicId },
-        select: { id: true, title: true },
-      }),
-      input.subServiceId
-        ? prisma.subService.findFirst({
-            where: { id: input.subServiceId, serviceId: input.serviceId },
-            select: { id: true, price: true },
-          })
-        : Promise.resolve(null),
-      evaluateAppointmentSlot({
+    for (const item of input.items) {
+      const resolvedDate = resolveCalendarDate(item.dateInput);
+      if (!resolvedDate) {
+        return { success: false, error: "یکی از تاریخ‌های انتخاب‌شده معتبر نیست." };
+      }
+
+      const resolvedTherapistId =
+        item.therapistId && item.therapistId !== "ANY"
+          ? item.therapistId
+          : null;
+
+      const service = await prisma.service.findFirst({
+        where: { id: item.serviceId, clinicId },
+        include: {
+          subServices: {
+            where:
+              item.subServiceIds.length > 0
+                ? { id: { in: item.subServiceIds } }
+                : { id: "__none__" },
+          },
+        },
+      });
+
+      if (!service) {
+        return { success: false, error: "یکی از خدمات انتخاب‌شده یافت نشد." };
+      }
+
+      const subServiceTitles = service.subServices.map((s) => s.title);
+      const totalSubPrice = service.subServices.reduce(
+        (acc, s) => acc + (s.price || 0),
+        0
+      );
+      const primarySubServiceId = service.subServices[0]?.id ?? null;
+
+      // اگر بیش از ۱ زیرسرویس انتخاب شده باشد، مجموع زمان آن‌ها محاسبه می‌شود
+      let computedDurationOverride: number | null =
+        item.durationOverrideMinutes ?? null;
+      if (service.subServices.length > 1) {
+        computedDurationOverride = service.subServices.reduce(
+          (acc, s) => acc + (s.durationMinutes ?? service.durationMinutes),
+          0
+        );
+      }
+
+      const evaluation = await evaluateAppointmentSlot({
         clinicId,
-        serviceId: input.serviceId,
-        subServiceId: input.subServiceId || null,
+        serviceId: service.id,
+        subServiceId: primarySubServiceId,
         therapistId: resolvedTherapistId,
-        spaceId: input.spaceId || null,
+        spaceId: item.spaceId || null,
         dateInput: resolvedDate.utcMidnight,
-        startTime: input.startTime,
+        startTime: item.startTime,
         bookingSource: AppointmentBookingSource.AUTO,
-      }),
-    ]);
+        durationOverrideMinutes: computedDurationOverride,
+      });
 
-    if (!service) {
-      return { success: false, error: "خدمت انتخاب‌شده یافت نشد." };
+      if (!evaluation.valid || !evaluation.computed || !evaluation.timing) {
+        return {
+          success: false,
+          error:
+            evaluation.reasons[0] ||
+            `متاسفانه ساعت انتخاب‌شده برای «${service.title}» دیگر خالی نیست.`,
+        };
+      }
+
+      const paymentPolicy = resolveEffectivePaymentPolicy({
+        setting,
+        therapistId: resolvedTherapistId,
+        serviceTotalPrice: totalSubPrice,
+      });
+
+      totalDepositAmount += paymentPolicy.payableAmount;
+
+      evaluatedItems.push({
+        serviceId: service.id,
+        serviceTitle: service.title,
+        primarySubServiceId,
+        subServiceTitles,
+        therapistId: resolvedTherapistId,
+        spaceId: evaluation.resolvedSpaceId,
+        utcMidnight: resolvedDate.utcMidnight,
+        jalaliDate: resolvedDate.jalaliDisplay,
+        computed: evaluation.computed,
+        timing: evaluation.timing,
+        depositAmount: paymentPolicy.payableAmount,
+        depositPolicy: paymentPolicy.noShowPolicy,
+      });
     }
 
-    if (!evaluation.valid || !evaluation.computed || !evaluation.timing) {
-      return {
-        success: false,
-        error:
-          evaluation.reasons[0] ||
-          "متاسفانه این ساعت دیگر خالی نیست. لطفاً ساعت دیگری انتخاب کنید.",
-      };
-    }
-
-    // ۶. محاسبه سمت سرور مبلغ بیعانه و قانون عدم مراجعه
-    const paymentPolicy = resolveEffectivePaymentPolicy({
-      setting,
-      therapistId: resolvedTherapistId,
-      subServicePrice: subService?.price ?? 0,
-    });
-
-    if (paymentPolicy.payableAmount > 0 && !input.paymentTrackingCode) {
+    if (totalDepositAmount > 0 && !input.paymentTrackingCode) {
       return {
         success: false,
         error: "برای تکمیل این نوبت، پرداخت مبلغ بیعانه الزامی است.",
       };
     }
 
-    const paymentNote =
-      paymentPolicy.payableAmount > 0 && input.paymentTrackingCode
-        ? `[بیعانه آنلاین: ${paymentPolicy.payableAmount.toLocaleString(
-            "fa-IR"
-          )} تومان | کد پیگیری: ${input.paymentTrackingCode}]`
-        : null;
-
-    const finalNotes = [paymentNote, input.notes?.trim()]
-      .filter(Boolean)
-      .join("\n");
-
-    const appointmentId = await prisma.$transaction(async (tx) => {
-      let user = await tx.user.findUnique({
-        where: { phone: cleanPhone },
-      });
+    await prisma.$transaction(async (tx) => {
+      let user = await tx.user.findUnique({ where: { phone: cleanPhone } });
 
       if (!user) {
         user = await tx.user.create({
@@ -523,12 +600,7 @@ export async function submitOnlineBookingAction(
       }
 
       let client = await tx.client.findUnique({
-        where: {
-          userId_clinicId: {
-            userId: user.id,
-            clinicId,
-          },
-        },
+        where: { userId_clinicId: { userId: user.id, clinicId } },
       });
 
       if (!client) {
@@ -569,54 +641,68 @@ export async function submitOnlineBookingAction(
         });
       }
 
-      const created = await tx.appointment.create({
-        data: {
-          clinicId,
-          clientId: client.id,
-          serviceId: service.id,
-          subServiceId: input.subServiceId || null,
-          therapistId: resolvedTherapistId,
-          spaceId: evaluation.resolvedSpaceId,
-          bookingSource: AppointmentBookingSource.AUTO,
-          status: AppointmentStatus.PENDING,
-          date: resolvedDate.utcMidnight,
-          arrivalTime: evaluation.computed!.arrivalTime,
-          startTime: evaluation.computed!.startTime,
-          endTime: evaluation.computed!.endTime,
-          blockEndTime: evaluation.computed!.blockEndTime,
-          timingMode: evaluation.timing!.timingMode,
-          prepBeforeMinutes: evaluation.timing!.prepBeforeMinutes,
-          durationMinutes: evaluation.timing!.durationMinutes,
-          stage1Minutes: evaluation.timing!.stage1Minutes,
-          freeGapMinutes: evaluation.timing!.freeGapMinutes,
-          stage2Minutes: evaluation.timing!.stage2Minutes,
-          restAfterMinutes: evaluation.timing!.restAfterMinutes,
-          requiresPrivacy: evaluation.timing!.requiresPrivacy,
-          depositAmount: paymentPolicy.payableAmount,
-          depositPolicy:
-            paymentPolicy.payableAmount > 0 ? paymentPolicy.noShowPolicy : null,
-          depositStatus: paymentPolicy.payableAmount > 0 ? "PAID" : null,
-          notes: finalNotes || null,
-        },
-        select: { id: true },
-      });
+      for (const ev of evaluatedItems) {
+        const subNote =
+          ev.subServiceTitles.length > 1
+            ? `[زیرسرویس‌های انتخابی: ${ev.subServiceTitles.join("، ")}]`
+            : null;
+        const payNote =
+          ev.depositAmount > 0 && input.paymentTrackingCode
+            ? `[بیعانه آنلاین: ${ev.depositAmount.toLocaleString(
+                "fa-IR"
+              )} تومان | کد پیگیری: ${input.paymentTrackingCode}]`
+            : null;
+        const noteText = [subNote, payNote, input.notes?.trim()]
+          .filter(Boolean)
+          .join("\n");
 
-      return created.id;
+        await tx.appointment.create({
+          data: {
+            clinicId,
+            clientId: client.id,
+            serviceId: ev.serviceId,
+            subServiceId: ev.primarySubServiceId,
+            therapistId: ev.therapistId,
+            spaceId: ev.spaceId,
+            bookingSource: AppointmentBookingSource.AUTO,
+            status: AppointmentStatus.PENDING,
+            date: ev.utcMidnight,
+            arrivalTime: ev.computed.arrivalTime,
+            startTime: ev.computed.startTime,
+            endTime: ev.computed.endTime,
+            blockEndTime: ev.computed.blockEndTime,
+            timingMode: ev.timing.timingMode,
+            prepBeforeMinutes: ev.timing.prepBeforeMinutes,
+            durationMinutes: ev.timing.durationMinutes,
+            stage1Minutes: ev.timing.stage1Minutes,
+            freeGapMinutes: ev.timing.freeGapMinutes,
+            stage2Minutes: ev.timing.stage2Minutes,
+            restAfterMinutes: ev.timing.restAfterMinutes,
+            requiresPrivacy: ev.timing.requiresPrivacy,
+            depositAmount: ev.depositAmount,
+            depositPolicy: ev.depositAmount > 0 ? ev.depositPolicy : null,
+            depositStatus: ev.depositAmount > 0 ? "PAID" : null,
+            notes: noteText || null,
+          },
+        });
+      }
     });
 
     revalidatePath("/clinic-dashboard/calendar");
 
     return {
       success: true,
-      appointmentId,
       bookingSummary: {
         clinicName: setting.clinic.name,
-        serviceTitle: service.title,
-        jalaliDate: resolvedDate.jalaliDisplay,
-        startTime: evaluation.computed.startTime,
-        endTime: evaluation.computed.endTime,
         statusLabel: "در انتظار تایید کلینیک",
-        depositAmount: paymentPolicy.payableAmount,
+        totalDepositAmount,
+        items: evaluatedItems.map((ev) => ({
+          serviceTitle: ev.serviceTitle,
+          subServiceTitles: ev.subServiceTitles,
+          jalaliDate: ev.jalaliDate,
+          startTime: ev.computed.startTime,
+          endTime: ev.computed.endTime,
+        })),
       },
     };
   } catch (err: unknown) {

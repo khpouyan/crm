@@ -63,6 +63,8 @@ export default async function OnlineBookingSettingsPage() {
         isEnabled: setting?.isEnabled ?? false,
         slug: setting?.slug ?? defaultSlug,
         requireOtp: setting?.requireOtp ?? false,
+        allowMultiSubService: setting?.allowMultiSubService ?? true,
+        allowMultiService: setting?.allowMultiService ?? false,
         genderFieldMode: setting?.genderFieldMode ?? "OPTIONAL",
         birthDateFieldMode: setting?.birthDateFieldMode ?? "OPTIONAL",
         nationalIdFieldMode: setting?.nationalIdFieldMode ?? "OPTIONAL",

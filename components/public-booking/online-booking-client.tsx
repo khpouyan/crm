@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useTheme } from "next-themes";
 import {
+  ArrowLeft,
   ArrowRight,
   Building2,
   CalendarDays,
@@ -102,6 +103,8 @@ export interface PublicBookingClinic {
 export interface PublicBookingSettings {
   slug: string;
   requireOtp: boolean;
+  allowMultiSubService: boolean;
+  allowMultiService: boolean;
   genderFieldMode: "HIDDEN" | "OPTIONAL" | "REQUIRED";
   birthDateFieldMode: "HIDDEN" | "OPTIONAL" | "REQUIRED";
   nationalIdFieldMode: "HIDDEN" | "OPTIONAL" | "REQUIRED";
@@ -132,6 +135,14 @@ export interface PublicBookingStaff {
   avatarUrl: string | null;
   hasAllServicesAccess: boolean;
   assignedServiceIds: string[];
+}
+
+interface CartServiceItem {
+  serviceId: string;
+  subServiceIds: string[];
+  staffId: string; // "ANY" یا شناسه پرسنل
+  dateInput: string;
+  slot: PublicSlotOption | null;
 }
 
 interface OnlineBookingClientProps {
@@ -236,8 +247,7 @@ function formatInstagramUrl(raw: string): string {
   if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
     return trimmed;
   }
-  const handle = trimmed.replace(/^@/, "");
-  return `https://instagram.com/${handle}`;
+  return `https://instagram.com/${trimmed.replace(/^@/, "")}`;
 }
 
 function formatWebsiteUrl(raw: string): string {
@@ -262,23 +272,26 @@ export function OnlineBookingClient({
     setMounted(true);
   }, []);
 
+  const todayKey = React.useMemo(
+    () => formatJalaliKey(todayJalali.jy, todayJalali.jm, todayJalali.jd),
+    [todayJalali]
+  );
+
   const [step, setStep] = React.useState<1 | 2 | 3 | 4 | 5 | 6>(1);
   const [serviceSearch, setServiceSearch] = React.useState("");
+  const [expandedServiceId, setExpandedServiceId] = React.useState<string>("");
 
-  // انتخاب‌های کاربر
-  const [selectedServiceId, setSelectedServiceId] = React.useState<string>("");
-  const [selectedSubServiceId, setSelectedSubServiceId] =
-    React.useState<string>("");
-  const [selectedStaffId, setSelectedStaffId] = React.useState<string>("ANY");
+  // سبد خدمات انتخابی
+  const [cart, setCart] = React.useState<CartServiceItem[]>([]);
+  // اندیس خدمت فعال در مرحله ۳ (انتخاب تاریخ و ساعت)
+  const [activeSlotIdx, setActiveSlotIdx] = React.useState(0);
+
   const [viewMonth, setViewMonth] = React.useState<{ jy: number; jm: number }>({
     jy: todayJalali.jy,
     jm: todayJalali.jm,
   });
-  const [selectedDate, setSelectedDate] = React.useState<string>("");
-  const [selectedSlot, setSelectedSlot] =
-    React.useState<PublicSlotOption | null>(null);
 
-  // اسلات‌های آزاد
+  // اسلات‌های آزاد برای خدمت فعال
   const [slots, setSlots] = React.useState<PublicSlotOption[]>([]);
   const [slotsLoading, setSlotsLoading] = React.useState(false);
   const [slotsReason, setSlotsReason] = React.useState<string | null>(null);
@@ -298,12 +311,15 @@ export function OnlineBookingClient({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [receipt, setReceipt] = React.useState<{
     clinicName: string;
-    serviceTitle: string;
-    jalaliDate: string;
-    startTime: string;
-    endTime: string;
     statusLabel: string;
-    depositAmount: number;
+    totalDepositAmount: number;
+    items: Array<{
+      serviceTitle: string;
+      subServiceTitles: string[];
+      jalaliDate: string;
+      startTime: string;
+      endTime: string;
+    }>;
   } | null>(null);
 
   const normalizedNationalId = normalizePersianDigits(nationalId)
@@ -312,10 +328,42 @@ export function OnlineBookingClient({
   const isNationalIdInvalid =
     normalizedNationalId !== "" && !isValidNationalId(normalizedNationalId);
 
-  const todayKey = React.useMemo(
-    () => formatJalaliKey(todayJalali.jy, todayJalali.jm, todayJalali.jd),
-    [todayJalali]
+  const serviceMap = React.useMemo(
+    () => new Map(services.map((s) => [s.id, s])),
+    [services]
   );
+
+  function getCartItemMetrics(item: CartServiceItem) {
+    const srv = serviceMap.get(item.serviceId);
+    if (!srv) return { duration: 30, price: 0, subTitles: [] as string[] };
+    const selectedSubs = srv.subServices.filter((s) =>
+      item.subServiceIds.includes(s.id)
+    );
+    if (selectedSubs.length === 0) {
+      return { duration: srv.durationMinutes, price: 0, subTitles: [] };
+    }
+    const duration = selectedSubs.reduce(
+      (acc, s) => acc + (s.durationMinutes ?? srv.durationMinutes),
+      0
+    );
+    const price = selectedSubs.reduce((acc, s) => acc + (s.price || 0), 0);
+    return {
+      duration,
+      price,
+      subTitles: selectedSubs.map((s) => s.title),
+    };
+  }
+
+  const cartSummary = React.useMemo(() => {
+    let totalDuration = 0;
+    let totalPrice = 0;
+    for (const item of cart) {
+      const m = getCartItemMetrics(item);
+      totalDuration += m.duration;
+      totalPrice += m.price;
+    }
+    return { totalDuration, totalPrice, count: cart.length };
+  }, [cart, serviceMap]);
 
   const monthCells = React.useMemo(
     () => buildJalaliMonthCells(viewMonth.jy, viewMonth.jm, todayJalali),
@@ -327,6 +375,16 @@ export function OnlineBookingClient({
   const canGoPrevMonth = monthsAhead > 0;
   const canGoNextMonth = monthsAhead < 6;
 
+  const activeCartItem = cart[activeSlotIdx] || null;
+
+  function updateActiveItemDate(nextDate: string) {
+    setCart((prev) =>
+      prev.map((it, idx) =>
+        idx === activeSlotIdx ? { ...it, dateInput: nextDate, slot: null } : it
+      )
+    );
+  }
+
   function handlePrevMonth() {
     if (!canGoPrevMonth) return;
     const nextJy = viewMonth.jm === 1 ? viewMonth.jy - 1 : viewMonth.jy;
@@ -334,7 +392,7 @@ export function OnlineBookingClient({
     setViewMonth({ jy: nextJy, jm: nextJm });
     const isCurrentMonth =
       nextJy === todayJalali.jy && nextJm === todayJalali.jm;
-    setSelectedDate(
+    updateActiveItemDate(
       isCurrentMonth ? todayKey : formatJalaliKey(nextJy, nextJm, 1)
     );
   }
@@ -344,30 +402,8 @@ export function OnlineBookingClient({
     const nextJy = viewMonth.jm === 12 ? viewMonth.jy + 1 : viewMonth.jy;
     const nextJm = viewMonth.jm === 12 ? 1 : viewMonth.jm + 1;
     setViewMonth({ jy: nextJy, jm: nextJm });
-    setSelectedDate(formatJalaliKey(nextJy, nextJm, 1));
+    updateActiveItemDate(formatJalaliKey(nextJy, nextJm, 1));
   }
-
-  const selectedService = React.useMemo(
-    () => services.find((s) => s.id === selectedServiceId) || null,
-    [services, selectedServiceId]
-  );
-
-  const selectedSubService = React.useMemo(
-    () =>
-      selectedService?.subServices.find(
-        (sub) => sub.id === selectedSubServiceId
-      ) || null,
-    [selectedService, selectedSubServiceId]
-  );
-
-  const eligibleStaff = React.useMemo(() => {
-    if (!selectedServiceId) return [];
-    return staff.filter(
-      (st) =>
-        st.hasAllServicesAccess ||
-        st.assignedServiceIds.includes(selectedServiceId)
-    );
-  }, [staff, selectedServiceId]);
 
   const filteredServices = React.useMemo(() => {
     const q = serviceSearch.trim().toLowerCase();
@@ -379,37 +415,42 @@ export function OnlineBookingClient({
     );
   }, [services, serviceSearch]);
 
+  // محاسبه مجموع بیعانه برای کل سبد
   const effectivePaymentInfo = React.useMemo(() => {
-    const resolvedTherapistId =
-      selectedSlot?.therapistId ||
-      (selectedStaffId !== "ANY" ? selectedStaffId : null);
+    let totalAmount = 0;
+    let primaryPolicy: "FORFEIT" | "WALLET_CREDIT" | "REFUND" =
+      settings.noShowPolicy;
 
-    const staffRule = resolvedTherapistId
-      ? settings.staffDepositRules.find(
-          (r) => r.clinicUserId === resolvedTherapistId
-        )
-      : undefined;
+    for (const item of cart) {
+      const resolvedTherapistId =
+        item.slot?.therapistId || (item.staffId !== "ANY" ? item.staffId : null);
+      const staffRule = resolvedTherapistId
+        ? settings.staffDepositRules.find(
+            (r) => r.clinicUserId === resolvedTherapistId
+          )
+        : undefined;
 
-    const mode = staffRule ? staffRule.paymentMode : settings.paymentMode;
-    const depositVal = staffRule
-      ? staffRule.depositAmount
-      : settings.depositAmount;
-    const policy: "FORFEIT" | "WALLET_CREDIT" | "REFUND" =
-      staffRule &&
-      staffRule.noShowPolicy &&
-      staffRule.noShowPolicy !== "INHERIT"
-        ? staffRule.noShowPolicy
-        : settings.noShowPolicy;
+      const mode = staffRule ? staffRule.paymentMode : settings.paymentMode;
+      const depositVal = staffRule
+        ? staffRule.depositAmount
+        : settings.depositAmount;
+      if (
+        staffRule &&
+        staffRule.noShowPolicy &&
+        staffRule.noShowPolicy !== "INHERIT"
+      ) {
+        primaryPolicy = staffRule.noShowPolicy;
+      }
 
-    const basePrice = selectedSubService?.price ?? 0;
-    let amount = 0;
-    if (mode === "DEPOSIT_FIXED") amount = Math.max(0, depositVal);
-    else if (mode === "DEPOSIT_PERCENT")
-      amount = Math.max(0, Math.round((basePrice * depositVal) / 100));
-    else if (mode === "FULL") amount = Math.max(0, basePrice);
+      const { price } = getCartItemMetrics(item);
+      if (mode === "DEPOSIT_FIXED") totalAmount += Math.max(0, depositVal);
+      else if (mode === "DEPOSIT_PERCENT")
+        totalAmount += Math.max(0, Math.round((price * depositVal) / 100));
+      else if (mode === "FULL") totalAmount += Math.max(0, price);
+    }
 
-    return { amount, policy };
-  }, [settings, selectedSlot, selectedStaffId, selectedSubService]);
+    return { amount: totalAmount, policy: primaryPolicy };
+  }, [cart, settings, serviceMap]);
 
   const needsPaymentStep = effectivePaymentInfo.amount > 0;
 
@@ -423,20 +464,47 @@ export function OnlineBookingClient({
     return "نیازمند بیعانه";
   }
 
+  // دریافت خودکار اسلات‌ها برای خدمت فعال در مرحله ۳
   React.useEffect(() => {
-    if (step !== 3 || !selectedServiceId || !selectedDate) return;
+    if (step !== 3 || !activeCartItem || !activeCartItem.dateInput) return;
 
     let cancelled = false;
     setSlotsLoading(true);
     setSlotsReason(null);
-    setSelectedSlot(null);
+
+    const metrics = getCartItemMetrics(activeCartItem);
+    const durationOverride =
+      activeCartItem.subServiceIds.length > 1 ? metrics.duration : null;
+
+    // بازه‌های انتخاب‌شده توسط خدمات قبلی در همین روز
+    const sameDayOtherSlots = cart
+      .filter(
+        (it, idx) =>
+          idx !== activeSlotIdx &&
+          it.slot !== null &&
+          it.dateInput === activeCartItem.dateInput
+      )
+      .map((it) => ({
+        startTime: it.slot!.startTime,
+        endTime: it.slot!.endTime,
+      }));
+
+    // ساعت پایان خدمت قبلی در همین روز برای پیشنهاد پیوسته
+    const prevItem = activeSlotIdx > 0 ? cart[activeSlotIdx - 1] : null;
+    const preferredAfterTime =
+      prevItem?.slot && prevItem.dateInput === activeCartItem.dateInput
+        ? prevItem.slot.endTime
+        : null;
 
     getPublicAvailableSlotsAction({
       slug: settings.slug,
-      serviceId: selectedServiceId,
-      subServiceId: selectedSubServiceId || null,
-      therapistId: selectedStaffId,
-      dateInput: selectedDate,
+      serviceId: activeCartItem.serviceId,
+      subServiceId: activeCartItem.subServiceIds[0] || null,
+      therapistId: activeCartItem.staffId,
+      dateInput: activeCartItem.dateInput,
+      durationOverrideMinutes: durationOverride,
+      excludeWindows: sameDayOtherSlots,
+      preferredAfterTime,
     })
       .then((res) => {
         if (cancelled) return;
@@ -458,12 +526,17 @@ export function OnlineBookingClient({
   }, [
     step,
     settings.slug,
-    selectedServiceId,
-    selectedSubServiceId,
-    selectedStaffId,
-    selectedDate,
+    activeSlotIdx,
+    activeCartItem?.serviceId,
+    activeCartItem?.staffId,
+    activeCartItem?.dateInput,
+    activeCartItem?.subServiceIds.join(","),
   ]);
 
+  const suggestedSlots = React.useMemo(
+    () => slots.filter((s) => s.isSuggestedConsecutive),
+    [slots]
+  );
   const morningSlots = React.useMemo(
     () => slots.filter((s) => Number(s.startTime.split(":")[0]) < 13),
     [slots]
@@ -472,6 +545,126 @@ export function OnlineBookingClient({
     () => slots.filter((s) => Number(s.startTime.split(":")[0]) >= 13),
     [slots]
   );
+
+  function handleSelectServiceHeader(srv: PublicBookingService) {
+    if (srv.subServices.length > 1) {
+      setExpandedServiceId((prev) => (prev === srv.id ? "" : srv.id));
+      return;
+    }
+
+    const singleSubIds =
+      srv.subServices.length === 1 ? [srv.subServices[0].id] : [];
+
+    if (!settings.allowMultiService) {
+      setCart([
+        {
+          serviceId: srv.id,
+          subServiceIds: singleSubIds,
+          staffId: "ANY",
+          dateInput: todayKey,
+          slot: null,
+        },
+      ]);
+      setStep(2);
+      return;
+    }
+
+    setCart((prev) => {
+      const exists = prev.some((it) => it.serviceId === srv.id);
+      if (exists) return prev.filter((it) => it.serviceId !== srv.id);
+      return [
+        ...prev,
+        {
+          serviceId: srv.id,
+          subServiceIds: singleSubIds,
+          staffId: "ANY",
+          dateInput: todayKey,
+          slot: null,
+        },
+      ];
+    });
+  }
+
+  function handleToggleSubService(srv: PublicBookingService, subId: string) {
+    if (!settings.allowMultiService && !settings.allowMultiSubService) {
+      setCart([
+        {
+          serviceId: srv.id,
+          subServiceIds: [subId],
+          staffId: "ANY",
+          dateInput: todayKey,
+          slot: null,
+        },
+      ]);
+      setStep(2);
+      return;
+    }
+
+    setCart((prev) => {
+      const existing = prev.find((it) => it.serviceId === srv.id);
+      if (!existing) {
+        const nextItem: CartServiceItem = {
+          serviceId: srv.id,
+          subServiceIds: [subId],
+          staffId: "ANY",
+          dateInput: todayKey,
+          slot: null,
+        };
+        return settings.allowMultiService ? [...prev, nextItem] : [nextItem];
+      }
+
+      const hasSub = existing.subServiceIds.includes(subId);
+      let nextSubIds: string[];
+      if (settings.allowMultiSubService) {
+        nextSubIds = hasSub
+          ? existing.subServiceIds.filter((id) => id !== subId)
+          : [...existing.subServiceIds, subId];
+      } else {
+        nextSubIds = hasSub ? [] : [subId];
+      }
+
+      if (nextSubIds.length === 0) {
+        return prev.filter((it) => it.serviceId !== srv.id);
+      }
+
+      return prev.map((it) =>
+        it.serviceId === srv.id
+          ? { ...it, subServiceIds: nextSubIds, slot: null }
+          : it
+      );
+    });
+  }
+
+  function handlePickSlot(slot: PublicSlotOption) {
+    const updated = cart.map((it, idx) =>
+      idx === activeSlotIdx ? { ...it, slot } : it
+    );
+    setCart(updated);
+
+    // اگر خدمت بعدی در سبد وجود دارد که هنوز ساعت نگرفته، برو سراغ بعدی
+    const nextUnscheduledIdx = updated.findIndex(
+      (it, idx) => idx > activeSlotIdx && !it.slot
+    );
+    if (nextUnscheduledIdx !== -1) {
+      // تاریخ خدمت بعدی را پیش‌فرض روی همان تاریخ بگذار تا پیشنهاد پیوسته بدهد
+      const chosenDate = updated[activeSlotIdx].dateInput;
+      setCart((prev) =>
+        prev.map((it, idx) =>
+          idx === nextUnscheduledIdx ? { ...it, dateInput: chosenDate } : it
+        )
+      );
+      setActiveSlotIdx(nextUnscheduledIdx);
+      return;
+    }
+
+    const anyRemaining = updated.findIndex((it) => !it.slot);
+    if (anyRemaining !== -1) {
+      setActiveSlotIdx(anyRemaining);
+      return;
+    }
+
+    setStep(4);
+  }
 
   async function handleSendOtp() {
     const cleanPhone = normalizeIranPhone(phone);
@@ -569,17 +762,24 @@ export function OnlineBookingClient({
   }
 
   async function finalizeBooking(paymentTrackingCode?: string) {
-    if (!selectedSlot) return;
+    if (cart.length === 0 || cart.some((it) => !it.slot)) return;
     setIsSubmitting(true);
 
     const res = await submitOnlineBookingAction({
       slug: settings.slug,
-      serviceId: selectedServiceId,
-      subServiceId: selectedSubServiceId || null,
-      therapistId: selectedSlot.therapistId || selectedStaffId,
-      spaceId: selectedSlot.spaceId,
-      dateInput: selectedDate,
-      startTime: selectedSlot.startTime,
+      items: cart.map((it) => {
+        const metrics = getCartItemMetrics(it);
+        return {
+          serviceId: it.serviceId,
+          subServiceIds: it.subServiceIds,
+          therapistId: it.slot?.therapistId || it.staffId,
+          spaceId: it.slot?.spaceId || null,
+          dateInput: it.dateInput,
+          startTime: it.slot!.startTime,
+          durationOverrideMinutes:
+            it.subServiceIds.length > 1 ? metrics.duration : null,
+        };
+      }),
       fullName: fullName.trim(),
       phone,
       otpCode: settings.requireOtp ? otpCode : undefined,
@@ -636,7 +836,6 @@ export function OnlineBookingClient({
 
   const totalSteps = needsPaymentStep ? 5 : 4;
   const progressPercent = Math.min(100, Math.round((step / totalSteps) * 100));
-
   const isDark = mounted && resolvedTheme === "dark";
 
   return (
@@ -645,7 +844,7 @@ export function OnlineBookingClient({
       className="min-h-screen bg-background text-foreground transition-colors duration-200"
     >
       <div className="mx-auto w-full max-w-2xl space-y-5 px-4 py-5 pb-12 sm:py-8">
-        {/* هدر کلینیک با دکمه تغییر تم روشن/تیره */}
+        {/* هدر کلینیک */}
         <header className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
           <div className="flex min-w-0 items-center gap-3.5">
             <div className="flex size-13 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/80 bg-muted/40">
@@ -706,7 +905,7 @@ export function OnlineBookingClient({
                 {totalSteps.toLocaleString("fa-IR")}
               </span>
               <span className="font-medium text-muted-foreground">
-                {step === 1 && "انتخاب خدمت"}
+                {step === 1 && "انتخاب خدمات"}
                 {step === 2 && "انتخاب متخصص / پرسنل"}
                 {step === 3 && "انتخاب تاریخ و ساعت"}
                 {step === 4 && "اطلاعات مراجع"}
@@ -722,7 +921,7 @@ export function OnlineBookingClient({
           </div>
         )}
 
-        {/* مرحله ۱: انتخاب خدمت */}
+        {/* مرحله ۱: انتخاب خدمت / زیرسرویس‌ها */}
         {step === 1 && (
           <section className="space-y-4 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex items-center gap-2">
@@ -731,10 +930,14 @@ export function OnlineBookingClient({
               </span>
               <div>
                 <h2 className="text-sm font-bold text-foreground">
-                  خدمت مورد نظر خود را انتخاب کنید
+                  {settings.allowMultiService
+                    ? "خدمات مورد نظر خود را انتخاب کنید"
+                    : "خدمت مورد نظر خود را انتخاب کنید"}
                 </h2>
                 <p className="text-[11px] text-muted-foreground">
-                  برای شروع رزرو، یکی از خدمات کلینیک را لمس کنید
+                  {settings.allowMultiSubService
+                    ? "می‌توانید چند زیرسرویس را هم‌زمان انتخاب کنید تا مجموع زمان آن‌ها محاسبه شود"
+                    : "برای شروع رزرو، خدمت مورد نظر را انتخاب کنید"}
                 </p>
               </div>
             </div>
@@ -756,35 +959,40 @@ export function OnlineBookingClient({
                 </div>
               ) : (
                 filteredServices.map((srv) => {
-                  const isSelected = selectedServiceId === srv.id;
+                  const inCart = cart.find((it) => it.serviceId === srv.id);
+                  const isExpanded =
+                    expandedServiceId === srv.id || Boolean(inCart);
+
                   return (
                     <div
                       key={srv.id}
                       className={cn(
                         "rounded-xl border transition-all duration-150",
-                        isSelected
+                        inCart
                           ? "border-primary bg-primary/5 ring-1 ring-primary/20"
                           : "border-border/80 bg-background/50 hover:border-primary/40"
                       )}
                     >
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedServiceId(srv.id);
-                          setSelectedSubServiceId(
-                            srv.subServices.length === 1
-                              ? srv.subServices[0].id
-                              : ""
-                          );
-                          if (srv.subServices.length <= 1) {
-                            setStep(2);
-                          }
-                        }}
+                        onClick={() => handleSelectServiceHeader(srv)}
                         className="flex min-h-[56px] w-full items-center justify-between gap-3 p-3.5 text-start"
                       >
                         <div className="space-y-1">
-                          <div className="text-sm font-bold text-foreground">
-                            {srv.title}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-foreground">
+                              {srv.title}
+                            </span>
+                            {inCart && (
+                              <Badge className="text-[10px]">
+                                انتخاب‌شده
+                                {inCart.subServiceIds.length > 1
+                                  ? ` (${inCart.subServiceIds.length.toLocaleString(
+                                      "fa-IR"
+                                    )} مورد)`
+                                  : ""}
+                              </Badge>
+                            )}
                           </div>
                           <div className="flex items-center gap-2 text-xs text-muted-foreground">
                             <span className="inline-flex items-center gap-1 tabular-nums">
@@ -801,36 +1009,64 @@ export function OnlineBookingClient({
                         <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
                       </button>
 
-                      {isSelected && srv.subServices.length > 1 && (
+                      {isExpanded && srv.subServices.length > 1 && (
                         <div className="space-y-2 border-t border-border/70 px-3.5 py-3">
                           <div className="text-[11px] font-semibold text-muted-foreground">
-                            زیرخدمت مورد نظر را انتخاب کنید:
+                            {settings.allowMultiSubService
+                              ? "زیرخدمت‌های مورد نظر را انتخاب کنید (امکان انتخاب چند مورد):"
+                              : "زیرخدمت مورد نظر را انتخاب کنید:"}
                           </div>
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            {srv.subServices.map((sub) => (
-                              <button
-                                key={sub.id}
-                                type="button"
-                                onClick={() => {
-                                  setSelectedSubServiceId(sub.id);
-                                  setStep(2);
-                                }}
-                                className={cn(
-                                  "flex min-h-[44px] items-center justify-between rounded-xl border px-3 py-2.5 text-xs transition-colors",
-                                  selectedSubServiceId === sub.id
-                                    ? "border-primary bg-primary text-primary-foreground"
-                                    : "border-border/80 bg-card hover:border-primary/50"
-                                )}
-                              >
-                                <span className="font-medium">{sub.title}</span>
-                                {sub.price > 0 && (
-                                  <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                                    {sub.price.toLocaleString("fa-IR")}
-                                    <TomanIcon className="size-3.5" />
-                                  </span>
-                                )}
-                              </button>
-                            ))}
+                            {srv.subServices.map((sub) => {
+                              const checked = Boolean(
+                                inCart?.subServiceIds.includes(sub.id)
+                              );
+                              const subDuration =
+                                sub.durationMinutes ?? srv.durationMinutes;
+                              return (
+                                <button
+                                  key={sub.id}
+                                  type="button"
+                                  onClick={() =>
+                                    handleToggleSubService(srv, sub.id)
+                                  }
+                                  className={cn(
+                                    "flex min-h-[46px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition-colors",
+                                    checked
+                                      ? "border-primary bg-primary text-primary-foreground"
+                                      : "border-border/80 bg-card hover:border-primary/50"
+                                  )}
+                                >
+                                  <div className="flex items-center gap-2 text-start">
+                                    <span
+                                      className={cn(
+                                        "flex size-4 shrink-0 items-center justify-center rounded border",
+                                        checked
+                                          ? "border-primary-foreground bg-primary-foreground text-primary"
+                                          : "border-muted-foreground/40"
+                                      )}
+                                    >
+                                      {checked && <Check className="size-3" />}
+                                    </span>
+                                    <div>
+                                      <div className="font-medium">
+                                        {sub.title}
+                                      </div>
+                                      <div className="text-[10px] opacity-80 tabular-nums">
+                                        {subDuration.toLocaleString("fa-IR")}{" "}
+                                        دقیقه
+                                      </div>
+                                    </div>
+                                  </div>
+                                  {sub.price > 0 && (
+                                    <span className="inline-flex shrink-0 items-center gap-1 font-mono tabular-nums">
+                                      {sub.price.toLocaleString("fa-IR")}
+                                      <TomanIcon className="size-3.5" />
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
                           </div>
                         </div>
                       )}
@@ -839,12 +1075,42 @@ export function OnlineBookingClient({
                 })
               )}
             </div>
+
+            {/* نوار خلاصه سبد خدمات و دکمه ادامه */}
+            {cart.length > 0 && (
+              <div className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-0.5 text-xs">
+                  <div className="font-bold text-foreground">
+                    {cartSummary.count.toLocaleString("fa-IR")} خدمت انتخاب‌شده —{" "}
+                    <span className="text-primary tabular-nums">
+                      مجموع {cartSummary.totalDuration.toLocaleString("fa-IR")}{" "}
+                      دقیقه
+                    </span>
+                  </div>
+                  {cartSummary.totalPrice > 0 && (
+                    <div className="inline-flex items-center gap-1 text-muted-foreground tabular-nums">
+                      مبلغ کل خدمات: {cartSummary.totalPrice.toLocaleString("fa-IR")}
+                      <TomanIcon className="size-3.5" />
+                    </div>
+                  )}
+                </div>
+
+                <Button
+                  type="button"
+                  className="h-11 gap-2 rounded-xl px-5 text-xs font-bold"
+                  onClick={() => setStep(2)}
+                >
+                  ادامه و انتخاب پرسنل
+                  <ArrowLeft className="size-4" />
+                </Button>
+              </div>
+            )}
           </section>
         )}
 
-        {/* مرحله ۲: انتخاب پرسنل */}
+        {/* مرحله ۲: انتخاب پرسنل برای هر خدمت در سبد */}
         {step === 2 && (
-          <section className="space-y-4 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
+          <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex items-center gap-2">
               <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
                 <Users className="size-4" />
@@ -854,91 +1120,148 @@ export function OnlineBookingClient({
                   انتخاب متخصص / پرسنل
                 </h2>
                 <p className="text-[11px] text-muted-foreground">
-                  خدمت انتخاب‌شده: {selectedService?.title}
-                  {selectedSubService ? ` (${selectedSubService.title})` : ""}
+                  {cart.length > 1
+                    ? "برای هر خدمت، متخصص مورد نظر خود را مشخص کنید"
+                    : "متخصص مورد نظر خود را انتخاب کنید"}
                 </p>
               </div>
             </div>
 
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedStaffId("ANY");
-                  setViewMonth({ jy: todayJalali.jy, jm: todayJalali.jm });
-                  setSelectedDate(todayKey);
-                  setStep(3);
-                }}
-                className={cn(
-                  "flex min-h-[60px] w-full items-center justify-between rounded-xl border p-3.5 text-start transition-all duration-150",
-                  selectedStaffId === "ANY"
-                    ? "border-primary bg-primary/5"
-                    : "border-border/80 bg-background/50 hover:border-primary/40"
-                )}
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-                    <Sparkles className="size-4" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-bold text-foreground">
-                      اولین نوبت آزاد (فرقی ندارد)
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      نمایش سریع‌ترین زمان‌های خالی تمام پرسنل این خدمت
-                    </div>
-                  </div>
-                </div>
-                <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
-              </button>
+            <div className="space-y-4">
+              {cart.map((item, idx) => {
+                const srv = serviceMap.get(item.serviceId);
+                const eligible = staff.filter(
+                  (st) =>
+                    st.hasAllServicesAccess ||
+                    st.assignedServiceIds.includes(item.serviceId)
+                );
 
-              {eligibleStaff.map((st) => {
-                const depositBadge = getStaffDepositBadge(st.id);
                 return (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedStaffId(st.id);
-                      setViewMonth({ jy: todayJalali.jy, jm: todayJalali.jm });
-                      setSelectedDate(todayKey);
-                      setStep(3);
-                    }}
-                    className={cn(
-                      "flex min-h-[60px] w-full items-center justify-between rounded-xl border p-3.5 text-start transition-all duration-150",
-                      selectedStaffId === st.id
-                        ? "border-primary bg-primary/5"
-                        : "border-border/80 bg-background/50 hover:border-primary/40"
-                    )}
+                  <div
+                    key={item.serviceId}
+                    className="space-y-2.5 rounded-xl border border-border/80 bg-muted/20 p-3.5"
                   >
-                    <div className="flex items-center gap-3">
-                      <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                        <User className="size-4" />
-                      </div>
-                      <div className="space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-bold text-foreground">
-                            {st.fullName}
-                          </span>
-                          {depositBadge && (
-                            <Badge variant="secondary" className="text-[10px]">
-                              {depositBadge}
-                            </Badge>
-                          )}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {st.specialty || st.jobTitle}
-                        </div>
-                      </div>
+                    <div className="flex items-center justify-between text-xs">
+                      <strong className="text-foreground">
+                        {cart.length > 1
+                          ? `${(idx + 1).toLocaleString("fa-IR")}. `
+                          : ""}
+                        {srv?.title}
+                      </strong>
+                      <span className="text-muted-foreground tabular-nums">
+                        {getCartItemMetrics(item).duration.toLocaleString("fa-IR")}{" "}
+                        دقیقه
+                      </span>
                     </div>
-                    <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
-                  </button>
+
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCart((prev) =>
+                            prev.map((c, i) =>
+                              i === idx ? { ...c, staffId: "ANY", slot: null } : c
+                            )
+                          );
+                          if (cart.length === 1) {
+                            setActiveSlotIdx(0);
+                            setViewMonth({
+                              jy: todayJalali.jy,
+                              jm: todayJalali.jm,
+                            });
+                            setStep(3);
+                          }
+                        }}
+                        className={cn(
+                          "flex min-h-[54px] w-full items-center justify-between rounded-xl border p-3 text-start transition-all",
+                          item.staffId === "ANY"
+                            ? "border-primary bg-primary/8 ring-1 ring-primary/20"
+                            : "border-border/80 bg-card hover:border-primary/40"
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+                            <Sparkles className="size-4" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold text-foreground">
+                              اولین نوبت آزاد (فرقی ندارد)
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">
+                              سریع‌ترین زمان خالی این خدمت
+                            </div>
+                          </div>
+                        </div>
+                        {item.staffId === "ANY" && (
+                          <Check className="size-4 text-primary" />
+                        )}
+                      </button>
+
+                      {eligible.map((st) => {
+                        const depositBadge = getStaffDepositBadge(st.id);
+                        const active = item.staffId === st.id;
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => {
+                              setCart((prev) =>
+                                prev.map((c, i) =>
+                                  i === idx
+                                    ? { ...c, staffId: st.id, slot: null }
+                                    : c
+                                )
+                              );
+                              if (cart.length === 1) {
+                                setActiveSlotIdx(0);
+                                setViewMonth({
+                                  jy: todayJalali.jy,
+                                  jm: todayJalali.jm,
+                                });
+                                setStep(3);
+                              }
+                            }}
+                            className={cn(
+                              "flex min-h-[54px] w-full items-center justify-between rounded-xl border p-3 text-start transition-all",
+                              active
+                                ? "border-primary bg-primary/8 ring-1 ring-primary/20"
+                                : "border-border/80 bg-card hover:border-primary/40"
+                            )}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                                <User className="size-4" />
+                              </div>
+                              <div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-xs font-bold text-foreground">
+                                    {st.fullName}
+                                  </span>
+                                  {depositBadge && (
+                                    <Badge
+                                      variant="secondary"
+                                      className="text-[10px]"
+                                    >
+                                      {depositBadge}
+                                    </Badge>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-muted-foreground">
+                                  {st.specialty || st.jobTitle}
+                                </div>
+                              </div>
+                            </div>
+                            {active && <Check className="size-4 text-primary" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 );
               })}
             </div>
 
-            {/* فوتر بازگشت در پایین کارت */}
-            <div className="border-t border-border/70 pt-3">
+            <div className="flex flex-col-reverse gap-2.5 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
               <Button
                 type="button"
                 variant="outline"
@@ -946,14 +1269,27 @@ export function OnlineBookingClient({
                 onClick={() => setStep(1)}
               >
                 <ArrowRight className="size-4" />
-                بازگشت به انتخاب خدمت
+                بازگشت به انتخاب خدمات
+              </Button>
+
+              <Button
+                type="button"
+                className="h-11 w-full gap-2 rounded-xl text-xs font-bold sm:w-auto sm:px-6"
+                onClick={() => {
+                  setActiveSlotIdx(0);
+                  setViewMonth({ jy: todayJalali.jy, jm: todayJalali.jm });
+                  setStep(3);
+                }}
+              >
+                ادامه و انتخاب تاریخ و ساعت
+                <ArrowLeft className="size-4" />
               </Button>
             </div>
           </section>
         )}
 
-        {/* مرحله ۳: انتخاب ماه، روز و نمایش خودکار ساعت‌های خالی */}
-        {step === 3 && (
+        {/* مرحله ۳: انتخاب تاریخ و ساعت (با پشتیبانی از چند خدمت و پیشنهاد پیوسته) */}
+        {step === 3 && activeCartItem && (
           <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex items-center gap-2">
               <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
@@ -964,10 +1300,49 @@ export function OnlineBookingClient({
                   انتخاب تاریخ و ساعت
                 </h2>
                 <p className="text-[11px] text-muted-foreground">
-                  روز مورد نظر را انتخاب کنید تا ساعت‌های آزاد نمایش داده شوند
+                  {cart.length > 1
+                    ? `تعیین زمان برای «${
+                        serviceMap.get(activeCartItem.serviceId)?.title
+                      }» (${(activeSlotIdx + 1).toLocaleString("fa-IR")} از ${cart.length.toLocaleString(
+                        "fa-IR"
+                      )})`
+                    : "روز مورد نظر را انتخاب کنید تا ساعت‌های آزاد نمایش داده شوند"}
                 </p>
               </div>
             </div>
+
+            {/* تب‌های جابه‌جایی بین خدمات در حالت چندخدمتی */}
+            {cart.length > 1 && (
+              <div className="flex flex-wrap gap-2">
+                {cart.map((it, idx) => {
+                  const srv = serviceMap.get(it.serviceId);
+                  const isActive = idx === activeSlotIdx;
+                  return (
+                    <button
+                      key={it.serviceId}
+                      type="button"
+                      onClick={() => setActiveSlotIdx(idx)}
+                      className={cn(
+                        "flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors",
+                        isActive
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : it.slot
+                          ? "border-primary/40 bg-primary/10 text-primary"
+                          : "border-border bg-muted/30 text-muted-foreground"
+                      )}
+                    >
+                      {it.slot && <Check className="size-3.5" />}
+                      <span>{srv?.title}</span>
+                      {it.slot && (
+                        <span className="font-mono text-[11px] opacity-90">
+                          ({it.slot.startTime})
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {/* تقویم ماهانه شمسی */}
             <div className="space-y-3 rounded-xl border border-border/80 bg-muted/25 p-3.5">
@@ -1019,14 +1394,14 @@ export function OnlineBookingClient({
                     return <div key={cell.key} className="h-10" />;
                   }
 
-                  const active = selectedDate === cell.jalaliKey;
+                  const active = activeCartItem.dateInput === cell.jalaliKey;
 
                   return (
                     <button
                       key={cell.key}
                       type="button"
                       disabled={cell.isPast}
-                      onClick={() => setSelectedDate(cell.jalaliKey)}
+                      onClick={() => updateActiveItemDate(cell.jalaliKey)}
                       className={cn(
                         "relative flex h-10 items-center justify-center rounded-lg border text-xs font-semibold tabular-nums transition-all duration-150",
                         cell.isPast
@@ -1063,6 +1438,28 @@ export function OnlineBookingClient({
                 </div>
               ) : (
                 <>
+                  {/* پیشنهاد پیوسته بلافاصله بعد از خدمت قبلی */}
+                  {suggestedSlots.length > 0 && (
+                    <div className="space-y-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
+                        <Sparkles className="size-3.5" />
+                        پیشنهاد پیوسته (متناسب با نوبت قبلی شما)
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                        {suggestedSlots.map((slot) => (
+                          <button
+                            key={`sug-${slot.startTime}-${slot.therapistId}`}
+                            type="button"
+                            onClick={() => handlePickSlot(slot)}
+                            className="flex h-11 items-center justify-center rounded-xl border border-primary bg-primary/10 font-mono text-sm font-bold text-primary tabular-nums transition-all hover:bg-primary hover:text-primary-foreground"
+                          >
+                            {slot.startTime}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {morningSlots.length > 0 && (
                     <div className="space-y-2">
                       <div className="text-xs font-semibold text-muted-foreground">
@@ -1071,15 +1468,12 @@ export function OnlineBookingClient({
                       <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                         {morningSlots.map((slot) => {
                           const active =
-                            selectedSlot?.startTime === slot.startTime;
+                            activeCartItem.slot?.startTime === slot.startTime;
                           return (
                             <button
                               key={`${slot.startTime}-${slot.therapistId}`}
                               type="button"
-                              onClick={() => {
-                                setSelectedSlot(slot);
-                                setStep(4);
-                              }}
+                              onClick={() => handlePickSlot(slot)}
                               className={cn(
                                 "flex h-11 items-center justify-center rounded-xl border font-mono text-sm font-semibold tabular-nums transition-all duration-150",
                                 active
@@ -1103,15 +1497,12 @@ export function OnlineBookingClient({
                       <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                         {afternoonSlots.map((slot) => {
                           const active =
-                            selectedSlot?.startTime === slot.startTime;
+                            activeCartItem.slot?.startTime === slot.startTime;
                           return (
                             <button
                               key={`${slot.startTime}-${slot.therapistId}`}
                               type="button"
-                              onClick={() => {
-                                setSelectedSlot(slot);
-                                setStep(4);
-                              }}
+                              onClick={() => handlePickSlot(slot)}
                               className={cn(
                                 "flex h-11 items-center justify-center rounded-xl border font-mono text-sm font-semibold tabular-nums transition-all duration-150",
                                 active
@@ -1130,7 +1521,6 @@ export function OnlineBookingClient({
               )}
             </div>
 
-            {/* فوتر بازگشت در پایین کارت */}
             <div className="border-t border-border/70 pt-3">
               <Button
                 type="button"
@@ -1165,14 +1555,28 @@ export function OnlineBookingClient({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/35 px-3.5 py-2.5 text-xs">
-              <span className="font-semibold text-foreground">
-                {selectedService?.title}
-                {selectedSubService ? ` (${selectedSubService.title})` : ""}
-              </span>
-              <span className="font-mono font-semibold text-primary tabular-nums">
-                {selectedDate} — ساعت {selectedSlot?.startTime}
-              </span>
+            {/* خلاصه خدمات انتخاب‌شده */}
+            <div className="space-y-2 rounded-xl border border-border/70 bg-muted/35 p-3.5 text-xs">
+              {cart.map((it) => {
+                const srv = serviceMap.get(it.serviceId);
+                const m = getCartItemMetrics(it);
+                return (
+                  <div
+                    key={it.serviceId}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span className="font-semibold text-foreground">
+                      {srv?.title}
+                      {m.subTitles.length > 0
+                        ? ` (${m.subTitles.join("، ")})`
+                        : ""}
+                    </span>
+                    <span className="font-mono font-semibold text-primary tabular-nums">
+                      {it.dateInput} — {it.slot?.startTime}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
 
             <FieldGroup>
@@ -1256,7 +1660,10 @@ export function OnlineBookingClient({
                       ]}
                       onValueChange={(v) => setGender(v || "NONE")}
                     >
-                      <SelectTrigger id="bk-gender" className="h-11 w-full rounded-xl">
+                      <SelectTrigger
+                        id="bk-gender"
+                        className="h-11 w-full rounded-xl"
+                      >
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1333,7 +1740,6 @@ export function OnlineBookingClient({
               </Field>
             </FieldGroup>
 
-            {/* فوتر دکمه‌های اقدام و بازگشت در پایین کارت */}
             <div className="flex flex-col-reverse gap-2.5 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
               <Button
                 type="button"
@@ -1359,7 +1765,7 @@ export function OnlineBookingClient({
           </form>
         )}
 
-        {/* مرحله ۵: پرداخت بیعانه یا هزینه کل (شرطی) */}
+        {/* مرحله ۵: پرداخت بیعانه */}
         {step === 5 && (
           <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex items-center gap-2">
@@ -1377,18 +1783,21 @@ export function OnlineBookingClient({
             </div>
 
             <div className="space-y-3 rounded-xl border border-border/70 bg-muted/35 p-4 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">خدمت:</span>
-                <strong className="text-foreground">
-                  {selectedService?.title}
-                </strong>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">زمان نوبت:</span>
-                <span className="font-mono text-foreground tabular-nums">
-                  {selectedDate} — ساعت {selectedSlot?.startTime}
-                </span>
-              </div>
+              {cart.map((it) => {
+                const srv = serviceMap.get(it.serviceId);
+                return (
+                  <div
+                    key={it.serviceId}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <strong className="text-foreground">{srv?.title}</strong>
+                    <span className="font-mono text-foreground tabular-nums">
+                      {it.dateInput} — {it.slot?.startTime}
+                    </span>
+                  </div>
+                );
+              })}
+
               <div className="flex items-center justify-between border-t border-border/70 pt-3 text-sm">
                 <span className="font-bold text-foreground">
                   مبلغ قابل پرداخت:
@@ -1405,7 +1814,6 @@ export function OnlineBookingClient({
               <span>{getPolicyDescription(effectivePaymentInfo.policy)}</span>
             </div>
 
-            {/* فوتر دکمه‌های پرداخت و بازگشت در پایین کارت */}
             <div className="flex flex-col-reverse gap-2.5 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
               <Button
                 type="button"
@@ -1453,36 +1861,40 @@ export function OnlineBookingClient({
               </p>
             </div>
 
-            <div className="space-y-2.5 rounded-xl border border-border/70 bg-muted/35 p-4 text-right text-xs">
+            <div className="space-y-3 rounded-xl border border-border/70 bg-muted/35 p-4 text-right text-xs">
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">کلینیک:</span>
                 <strong className="text-foreground">{receipt.clinicName}</strong>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">خدمت:</span>
-                <strong className="text-foreground">
-                  {receipt.serviceTitle}
-                </strong>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">تاریخ:</span>
-                <strong className="font-mono text-foreground tabular-nums">
-                  {receipt.jalaliDate}
-                </strong>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">ساعت:</span>
-                <strong className="font-mono text-foreground tabular-nums">
-                  {receipt.startTime} تا {receipt.endTime}
-                </strong>
-              </div>
-              {receipt.depositAmount > 0 && (
+
+              {receipt.items.map((it, idx) => (
+                <div
+                  key={idx}
+                  className="space-y-1 border-t border-border/70 pt-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <strong className="text-foreground">
+                      {it.serviceTitle}
+                    </strong>
+                    <span className="font-mono text-foreground tabular-nums">
+                      {it.jalaliDate} — {it.startTime} تا {it.endTime}
+                    </span>
+                  </div>
+                  {it.subServiceTitles.length > 0 && (
+                    <div className="text-[11px] text-muted-foreground">
+                      زیرسرویس‌ها: {it.subServiceTitles.join("، ")}
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {receipt.totalDepositAmount > 0 && (
                 <div className="flex items-center justify-between border-t border-border/70 pt-2.5">
                   <span className="text-muted-foreground">
                     بیعانه پرداخت‌شده:
                   </span>
                   <strong className="inline-flex items-center gap-1 font-mono text-primary tabular-nums">
-                    {receipt.depositAmount.toLocaleString("fa-IR")}
+                    {receipt.totalDepositAmount.toLocaleString("fa-IR")}
                     <TomanIcon className="size-3.5" />
                   </strong>
                 </div>
@@ -1495,9 +1907,8 @@ export function OnlineBookingClient({
               className="h-11 rounded-xl px-6"
               onClick={() => {
                 setStep(1);
-                setSelectedServiceId("");
-                setSelectedSubServiceId("");
-                setSelectedSlot(null);
+                setCart([]);
+                setActiveSlotIdx(0);
                 setReceipt(null);
               }}
             >
@@ -1524,7 +1935,6 @@ export function OnlineBookingClient({
             </div>
 
             <div className="space-y-3 text-xs">
-              {/* شماره‌های تماس */}
               {(clinic.landlinePhone || clinic.secondaryPhone) && (
                 <div className="flex flex-wrap items-center gap-2">
                   {clinic.landlinePhone && (
@@ -1548,7 +1958,6 @@ export function OnlineBookingClient({
                 </div>
               )}
 
-              {/* آدرس و مسیریابی */}
               {fullAddressText && (
                 <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-3.5">
                   <div className="flex items-start gap-2 leading-relaxed text-foreground">
@@ -1561,6 +1970,7 @@ export function OnlineBookingClient({
                       type="button"
                       variant="secondary"
                       size="sm"
+                      nativeButton={false}
                       className="h-9 gap-1.5 rounded-lg text-xs"
                       render={
                         <a
@@ -1579,6 +1989,7 @@ export function OnlineBookingClient({
                       type="button"
                       variant="outline"
                       size="sm"
+                      nativeButton={false}
                       className="h-9 gap-1.5 rounded-lg text-xs"
                       render={
                         <a
@@ -1596,7 +2007,6 @@ export function OnlineBookingClient({
                 </div>
               )}
 
-              {/* اینستاگرام و وب‌سایت */}
               {(clinic.instagram || clinic.website) && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   {clinic.instagram && (

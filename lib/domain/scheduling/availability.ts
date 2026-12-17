@@ -39,9 +39,7 @@ export interface ComputedAppointmentSchedule {
   startMinutes: number;
   endMinutes: number;
   blockEndMinutes: number;
-  /** بازه‌های زمانی که پرسنل و فضا عملاً درگیر انجام کار هستند (در SPLIT_STAGE تایم آزاد میانی اشغال نیست) */
   activeOccupiedWindows: TimeWindow[];
-  /** بازه‌های اشغال فضای فیزیکی (شامل رعایت پرایوسی در صورت نیاز) */
   spaceOccupiedWindows: TimeWindow[];
 }
 
@@ -73,13 +71,13 @@ export interface EvaluateSlotInput {
   subServiceId?: string | null;
   therapistId?: string | null;
   spaceId?: string | null;
-  /** تاریخ به صورت YYYY-MM-DD (UTC midnight) یا تاریخ شمسی YYYY/MM/DD */
   dateInput: string | Date;
-  /** ساعت شروع سرویس (HH:mm) — اگر arrivalIncluded = true باشد، ساعت حضور محسوب می‌شود */
   startTime: string;
   bookingSource: AppointmentBookingSource;
   allowManualOverride?: boolean;
   excludeAppointmentId?: string;
+  /** در صورت انتخاب چند زیرسرویس هم‌زمان، مجموع مدت‌زمان (دقیقه) اینجا پاس داده می‌شود */
+  durationOverrideMinutes?: number | null;
 }
 
 export interface EvaluateSlotResult {
@@ -166,13 +164,10 @@ function getTehranNowDateAndMinutes(): {
   };
 }
 
-/**
- * تبدیل ورودی تاریخ به تاریخ UTC midnight روز تقویمی + برچسب شمسی خوانا
- */
 export function resolveCalendarDate(input: string | Date): {
   utcMidnight: Date;
   jalaliDisplay: string;
-  weekday: number; // 0=شنبه .. 6=جمعه
+  weekday: number;
 } | null {
   if (input instanceof Date) {
     if (Number.isNaN(input.getTime())) return null;
@@ -205,7 +200,6 @@ export function resolveCalendarDate(input: string | Date): {
 
   const norm = normalizePersianDigits(String(input || "")).trim();
 
-  // فرمت YYYY-MM-DD (میلادی)
   const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(norm);
   if (isoMatch) {
     const gy = Number(isoMatch[1]);
@@ -229,7 +223,6 @@ export function resolveCalendarDate(input: string | Date): {
     };
   }
 
-  // فرمت YYYY/MM/DD یا YYYY-MM-DD شمسی
   const jMatch = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(norm);
   if (jMatch) {
     const jy = Number(jMatch[1]);
@@ -265,12 +258,6 @@ export function resolveCalendarDate(input: string | Date): {
   return null;
 }
 
-/**
- * محاسبه زمان‌بندی مؤثر سرویس بر اساس اولویت:
- * ۱. شخصی‌سازی پرسنل (ClinicStaffServiceTiming)
- * ۲. زیرسرویس (SubService)
- * ۳. پیش‌فرض خدمت اصلی (Service)
- */
 export function resolveEffectiveTiming(params: {
   service: {
     timingMode: ServiceTimingMode;
@@ -375,9 +362,6 @@ export function resolveEffectiveTiming(params: {
   };
 }
 
-/**
- * محاسبه دقیق ساعات شروع، پایان و بازه‌های اشغال (شامل تایم آزاد میانی در SPLIT_STAGE)
- */
 export function computeAppointmentSchedule(
   serviceStartTime: string,
   timing: EffectiveServiceTiming
@@ -530,9 +514,6 @@ function addIssue(issues: ValidationIssue[], issue: ValidationIssue) {
   issues.push(issue);
 }
 
-/**
- * اعتبارسنجی جامع یک نوبت پیشنهادی (برای رزرو دستی و اتوماتیک) با اعلام دقیق علت هر خطا
- */
 export async function evaluateAppointmentSlot(
   input: EvaluateSlotInput
 ): Promise<EvaluateSlotResult> {
@@ -647,11 +628,23 @@ export async function evaluateAppointmentSlot(
     };
   }
 
-  const timing = resolveEffectiveTiming({
+  let timing = resolveEffectiveTiming({
     service,
     subService,
     staffTiming: therapist?.staffServiceTimings[0] ?? null,
   });
+
+  if (
+    typeof input.durationOverrideMinutes === "number" &&
+    Number.isFinite(input.durationOverrideMinutes) &&
+    input.durationOverrideMinutes >= 5
+  ) {
+    timing = {
+      ...timing,
+      timingMode: ServiceTimingMode.SINGLE_STAGE,
+      durationMinutes: Math.min(480, Math.floor(input.durationOverrideMinutes)),
+    };
+  }
 
   const computed = computeAppointmentSchedule(cleanStart, timing);
 
@@ -709,7 +702,7 @@ export async function evaluateAppointmentSlot(
     }
   }
 
-  // ۲. بررسی وضعیت پرسنل / پزشک در صورت انتخاب
+  // ۲. بررسی وضعیت پرسنل / پزشک
   let matchedStaffStatus: StaffScheduleStatus | null = null;
   let resolvedSpaceId: string | null =
     input.spaceId && input.spaceId !== "NONE" ? input.spaceId : null;
@@ -809,7 +802,7 @@ export async function evaluateAppointmentSlot(
             blocking: false,
             message: `هشدار وضعیت آنکال: ${
               therapist.user.fullName || therapist.jobTitle
-            } در این بازه «آنکال بیمارستان» است و در صورت فراخوان بیمارستان ممکن است نیاز به هماهنگی یا جابه‌جایی نوبت باشد.`,
+            } در این بازه «آنکال بیمارستان» است.`,
           });
         }
       }
@@ -840,7 +833,7 @@ export async function evaluateAppointmentSlot(
     }
   }
 
-  // ۳. بررسی مکان / اتاق / یونیت در صورت تعیین فضا
+  // ۳. بررسی مکان / اتاق / یونیت
   if (resolvedSpaceId) {
     const space = await prisma.clinicSpace.findFirst({
       where: { id: resolvedSpaceId, clinicId: input.clinicId },
@@ -896,22 +889,20 @@ export async function evaluateAppointmentSlot(
           addIssue(issues, {
             code: "SPACE_PRIVACY_CONFLICT",
             blocking: true,
-            message: `علت تداخل فضا/پرایوسی: فضای «${space.name}» در بازه درخواستی مشغول است و به دلیل نیاز به فضای خالی یا تنظیمات اتاق، امکان هم‌پوشانی وجود ندارد.`,
+            message: `علت تداخل فضا/پرایوسی: فضای «${space.name}» در بازه درخواستی مشغول است.`,
           });
         } else if (overlappingAppts.length >= Math.max(1, space.capacity)) {
           addIssue(issues, {
             code: "SPACE_CAPACITY_FULL",
             blocking: true,
-            message: `علت تکمیل ظرفیت فضا: ظرفیت فضای «${
-              space.name
-            }» (${space.capacity} یونیت/مراجع هم‌زمان) در این بازه زمانی تکمیل شده است.`,
+            message: `علت تکمیل ظرفیت فضا: ظرفیت فضای «${space.name}» در این بازه زمانی تکمیل شده است.`,
           });
         }
       }
     }
   }
 
-  // ۴. بررسی تداخل زمانی برای همان مراجع در صورت ارسال clientId
+  // ۴. بررسی تداخل زمانی مراجع
   if (input.clientId) {
     const clientAppts = existingAppointments.filter(
       (a) => a.clientId === input.clientId
@@ -927,7 +918,7 @@ export async function evaluateAppointmentSlot(
       addIssue(issues, {
         code: "CLIENT_TIME_CONFLICT",
         blocking: true,
-        message: `علت تداخل نوبت مراجع: این مراجع در بازه ${clientConflict.startTime} تا ${clientConflict.blockEndTime} در همین روز نوبت فعال دیگری دارد.`,
+        message: `علت تداخل نوبت مراجع: این مراجع در بازه ${clientConflict.startTime} تا ${clientConflict.blockEndTime} نوبت فعال دیگری دارد.`,
       });
     }
   }
@@ -953,10 +944,6 @@ export async function evaluateAppointmentSlot(
   };
 }
 
-/**
- * یافتن اسلات‌های معتبر و آزاد در یک روز مشخص برای نوبت‌دهی اتوماتیک یا پیشنهاد سریع
- * اگر stepMinutes ارسال نشود، گام حرکت به‌صورت خودکار برابر با زمان‌بندی اختصاصی همان پرسنل/سرویس محاسبه می‌شود.
- */
 export async function findAvailableSlotsForDate(params: {
   clinicId: string;
   serviceId: string;
@@ -966,6 +953,7 @@ export async function findAvailableSlotsForDate(params: {
   dateInput: string | Date;
   stepMinutes?: number;
   includeConditionalOnCall?: boolean;
+  durationOverrideMinutes?: number | null;
 }): Promise<{
   slots: AvailableSlotSuggestion[];
   blockingReasons: string[];
@@ -979,42 +967,49 @@ export async function findAvailableSlotsForDate(params: {
     };
   }
 
-  // محاسبه گام حرکت: اگر صراحتاً ارسال نشد، از زمان‌بندی مؤثر پرسنل/زیرخدمت/خدمت خوانده می‌شود
   let step = params.stepMinutes;
   if (typeof step !== "number" || !Number.isFinite(step) || step <= 0) {
-    const [srv, subSrv, staffTiming] = await Promise.all([
-      prisma.service.findFirst({
-        where: { id: params.serviceId, clinicId: params.clinicId },
-      }),
-      params.subServiceId
-        ? prisma.subService.findFirst({
-            where: { id: params.subServiceId, serviceId: params.serviceId },
-          })
-        : Promise.resolve(null),
-      params.therapistId
-        ? prisma.clinicStaffServiceTiming.findUnique({
-            where: {
-              clinicUserId_serviceId: {
-                clinicUserId: params.therapistId,
-                serviceId: params.serviceId,
-              },
-            },
-          })
-        : Promise.resolve(null),
-    ]);
-
-    if (srv) {
-      const effective = resolveEffectiveTiming({
-        service: srv,
-        subService: subSrv,
-        staffTiming,
-      });
-      step =
-        effective.timingMode === ServiceTimingMode.SPLIT_STAGE
-          ? effective.stage1Minutes
-          : effective.durationMinutes + effective.restAfterMinutes;
+    if (
+      typeof params.durationOverrideMinutes === "number" &&
+      Number.isFinite(params.durationOverrideMinutes) &&
+      params.durationOverrideMinutes >= 5
+    ) {
+      step = Math.min(30, Math.max(10, Math.floor(params.durationOverrideMinutes)));
     } else {
-      step = 15;
+      const [srv, subSrv, staffTiming] = await Promise.all([
+        prisma.service.findFirst({
+          where: { id: params.serviceId, clinicId: params.clinicId },
+        }),
+        params.subServiceId
+          ? prisma.subService.findFirst({
+              where: { id: params.subServiceId, serviceId: params.serviceId },
+            })
+          : Promise.resolve(null),
+        params.therapistId
+          ? prisma.clinicStaffServiceTiming.findUnique({
+              where: {
+                clinicUserId_serviceId: {
+                  clinicUserId: params.therapistId,
+                  serviceId: params.serviceId,
+                },
+              },
+            })
+          : Promise.resolve(null),
+      ]);
+
+      if (srv) {
+        const effective = resolveEffectiveTiming({
+          service: srv,
+          subService: subSrv,
+          staffTiming,
+        });
+        step =
+          effective.timingMode === ServiceTimingMode.SPLIT_STAGE
+            ? effective.stage1Minutes
+            : effective.durationMinutes + effective.restAfterMinutes;
+      } else {
+        step = 15;
+      }
     }
   }
   step = Math.max(5, Math.min(180, Math.floor(step)));
@@ -1077,7 +1072,6 @@ export async function findAvailableSlotsForDate(params: {
     const startMin = timeToMinutes(st);
     const endMin = timeToMinutes(en);
 
-    // حفظ هم‌ترازی اسلات‌ها با ابتدای شیفت کلینیک در روز جاری
     let effectiveStartMin = startMin;
     if (isToday && nowMinutes > startMin) {
       const stepsPassed = Math.ceil((nowMinutes - startMin) / step);
@@ -1095,6 +1089,7 @@ export async function findAvailableSlotsForDate(params: {
         dateInput: resolvedDate.utcMidnight,
         startTime: candidateTime,
         bookingSource: AppointmentBookingSource.AUTO,
+        durationOverrideMinutes: params.durationOverrideMinutes,
       });
 
       if (!evalRes.computed || !evalRes.timing) continue;
