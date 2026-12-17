@@ -62,10 +62,15 @@ import {
 import { isValidNationalId } from "@/lib/localization/national-id";
 import {
   getPublicAvailableSlotsAction,
+  getPublicChainedSlotsAction,
   sendBookingOtpAction,
   submitOnlineBookingAction,
   type PublicSlotOption,
 } from "@/app/book/[slug]/actions";
+import type {
+  AlternativeDaySuggestion,
+  ChainedBookingPackage,
+} from "@/lib/domain/scheduling/chain-solver";
 import type { StaffDepositRuleItem } from "@/app/clinic-dashboard/(dashboard)/settings/appointments/online-booking/actions";
 
 function InstagramIcon({ className }: { className?: string }) {
@@ -140,7 +145,7 @@ export interface PublicBookingStaff {
 interface CartServiceItem {
   serviceId: string;
   subServiceIds: string[];
-  staffId: string; // "ANY" یا شناسه پرسنل
+  staffId: string;
   dateInput: string;
   slot: PublicSlotOption | null;
 }
@@ -281,20 +286,33 @@ export function OnlineBookingClient({
   const [serviceSearch, setServiceSearch] = React.useState("");
   const [expandedServiceId, setExpandedServiceId] = React.useState<string>("");
 
-  // سبد خدمات انتخابی
   const [cart, setCart] = React.useState<CartServiceItem[]>([]);
-  // اندیس خدمت فعال در مرحله ۳ (انتخاب تاریخ و ساعت)
   const [activeSlotIdx, setActiveSlotIdx] = React.useState(0);
+  // حالت انتخاب زمان برای چندخدمتی: هوشمند یکجا (chain) یا دستی جداگانه (manual)
+  const [multiTimeMode, setMultiTimeMode] = React.useState<"chain" | "manual">(
+    "chain"
+  );
+  const [chainDate, setChainDate] = React.useState<string>(todayKey);
 
   const [viewMonth, setViewMonth] = React.useState<{ jy: number; jm: number }>({
     jy: todayJalali.jy,
     jm: todayJalali.jm,
   });
 
-  // اسلات‌های آزاد برای خدمت فعال
+  // اسلات‌های تک‌خدمتی / دستی
   const [slots, setSlots] = React.useState<PublicSlotOption[]>([]);
   const [slotsLoading, setSlotsLoading] = React.useState(false);
   const [slotsReason, setSlotsReason] = React.useState<string | null>(null);
+
+  // بسته‌های زنجیره‌ای هوشمند
+  const [chainPackages, setChainPackages] = React.useState<
+    ChainedBookingPackage[]
+  >([]);
+  const [chainAltDays, setChainAltDays] = React.useState<
+    AlternativeDaySuggestion[]
+  >([]);
+  const [chainLoading, setChainLoading] = React.useState(false);
+  const [chainReason, setChainReason] = React.useState<string | null>(null);
 
   // اطلاعات مراجع و OTP
   const [fullName, setFullName] = React.useState("");
@@ -375,14 +393,23 @@ export function OnlineBookingClient({
   const canGoPrevMonth = monthsAhead > 0;
   const canGoNextMonth = monthsAhead < 6;
 
+  const isMultiChainView = cart.length > 1 && multiTimeMode === "chain";
   const activeCartItem = cart[activeSlotIdx] || null;
 
-  function updateActiveItemDate(nextDate: string) {
-    setCart((prev) =>
-      prev.map((it, idx) =>
-        idx === activeSlotIdx ? { ...it, dateInput: nextDate, slot: null } : it
-      )
-    );
+  function jumpToDate(nextDate: string) {
+    const parts = nextDate.split("/").map(Number);
+    if (parts.length === 3 && parts[0] && parts[1]) {
+      setViewMonth({ jy: parts[0], jm: parts[1] });
+    }
+    if (isMultiChainView) {
+      setChainDate(nextDate);
+    } else {
+      setCart((prev) =>
+        prev.map((it, idx) =>
+          idx === activeSlotIdx ? { ...it, dateInput: nextDate, slot: null } : it
+        )
+      );
+    }
   }
 
   function handlePrevMonth() {
@@ -392,9 +419,7 @@ export function OnlineBookingClient({
     setViewMonth({ jy: nextJy, jm: nextJm });
     const isCurrentMonth =
       nextJy === todayJalali.jy && nextJm === todayJalali.jm;
-    updateActiveItemDate(
-      isCurrentMonth ? todayKey : formatJalaliKey(nextJy, nextJm, 1)
-    );
+    jumpToDate(isCurrentMonth ? todayKey : formatJalaliKey(nextJy, nextJm, 1));
   }
 
   function handleNextMonth() {
@@ -402,7 +427,7 @@ export function OnlineBookingClient({
     const nextJy = viewMonth.jm === 12 ? viewMonth.jy + 1 : viewMonth.jy;
     const nextJm = viewMonth.jm === 12 ? 1 : viewMonth.jm + 1;
     setViewMonth({ jy: nextJy, jm: nextJm });
-    updateActiveItemDate(formatJalaliKey(nextJy, nextJm, 1));
+    jumpToDate(formatJalaliKey(nextJy, nextJm, 1));
   }
 
   const filteredServices = React.useMemo(() => {
@@ -415,7 +440,6 @@ export function OnlineBookingClient({
     );
   }, [services, serviceSearch]);
 
-  // محاسبه مجموع بیعانه برای کل سبد
   const effectivePaymentInfo = React.useMemo(() => {
     let totalAmount = 0;
     let primaryPolicy: "FORFEIT" | "WALLET_CREDIT" | "REFUND" =
@@ -464,9 +488,59 @@ export function OnlineBookingClient({
     return "نیازمند بیعانه";
   }
 
-  // دریافت خودکار اسلات‌ها برای خدمت فعال در مرحله ۳
+  // ۱. دریافت بسته‌های زنجیره‌ای هوشمند در حالت چندخدمتی
   React.useEffect(() => {
-    if (step !== 3 || !activeCartItem || !activeCartItem.dateInput) return;
+    if (step !== 3 || !isMultiChainView || !chainDate) return;
+
+    let cancelled = false;
+    setChainLoading(true);
+    setChainReason(null);
+    setChainPackages([]);
+    setChainAltDays([]);
+
+    getPublicChainedSlotsAction({
+      slug: settings.slug,
+      dateInput: chainDate,
+      items: cart.map((it) => {
+        const m = getCartItemMetrics(it);
+        return {
+          serviceId: it.serviceId,
+          subServiceId: it.subServiceIds[0] || null,
+          therapistId: it.staffId,
+          durationOverrideMinutes:
+            it.subServiceIds.length > 1 ? m.duration : null,
+        };
+      }),
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setChainPackages(res.packages || []);
+        setChainAltDays(res.alternativeDays || []);
+        setChainReason(res.reason || null);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setChainReason("خطا در محاسبه پیشنهادهای هوشمند.");
+      })
+      .finally(() => {
+        if (!cancelled) setChainLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [step, isMultiChainView, chainDate, settings.slug, cart.length]);
+
+  // ۲. دریافت اسلات‌های تک‌خدمتی یا حالت دستی
+  React.useEffect(() => {
+    if (
+      step !== 3 ||
+      isMultiChainView ||
+      !activeCartItem ||
+      !activeCartItem.dateInput
+    ) {
+      return;
+    }
 
     let cancelled = false;
     setSlotsLoading(true);
@@ -476,7 +550,6 @@ export function OnlineBookingClient({
     const durationOverride =
       activeCartItem.subServiceIds.length > 1 ? metrics.duration : null;
 
-    // بازه‌های انتخاب‌شده توسط خدمات قبلی در همین روز
     const sameDayOtherSlots = cart
       .filter(
         (it, idx) =>
@@ -489,7 +562,6 @@ export function OnlineBookingClient({
         endTime: it.slot!.endTime,
       }));
 
-    // ساعت پایان خدمت قبلی در همین روز برای پیشنهاد پیوسته
     const prevItem = activeSlotIdx > 0 ? cart[activeSlotIdx - 1] : null;
     const preferredAfterTime =
       prevItem?.slot && prevItem.dateInput === activeCartItem.dateInput
@@ -525,6 +597,7 @@ export function OnlineBookingClient({
     };
   }, [
     step,
+    isMultiChainView,
     settings.slug,
     activeSlotIdx,
     activeCartItem?.serviceId,
@@ -545,6 +618,27 @@ export function OnlineBookingClient({
     () => slots.filter((s) => Number(s.startTime.split(":")[0]) >= 13),
     [slots]
   );
+
+  function handleSelectChainedPackage(pkg: ChainedBookingPackage) {
+    setCart((prev) =>
+      prev.map((it) => {
+        const leg = pkg.legs.find((l) => l.serviceId === it.serviceId);
+        if (!leg) return it;
+        return {
+          ...it,
+          dateInput: chainDate,
+          slot: {
+            startTime: leg.startTime,
+            endTime: leg.endTime,
+            therapistId: leg.therapistId,
+            therapistName: leg.therapistName,
+            spaceId: leg.spaceId,
+          },
+        };
+      })
+    );
+    setStep(4);
+  }
 
   function handleSelectServiceHeader(srv: PublicBookingService) {
     if (srv.subServices.length > 1) {
@@ -641,12 +735,10 @@ export function OnlineBookingClient({
     );
     setCart(updated);
 
-    // اگر خدمت بعدی در سبد وجود دارد که هنوز ساعت نگرفته، برو سراغ بعدی
     const nextUnscheduledIdx = updated.findIndex(
       (it, idx) => idx > activeSlotIdx && !it.slot
     );
     if (nextUnscheduledIdx !== -1) {
-      // تاریخ خدمت بعدی را پیش‌فرض روی همان تاریخ بگذار تا پیشنهاد پیوسته بدهد
       const chosenDate = updated[activeSlotIdx].dateInput;
       setCart((prev) =>
         prev.map((it, idx) =>
@@ -838,6 +930,10 @@ export function OnlineBookingClient({
   const progressPercent = Math.min(100, Math.round((step / totalSteps) * 100));
   const isDark = mounted && resolvedTheme === "dark";
 
+  const selectedCalendarDate = isMultiChainView
+    ? chainDate
+    : activeCartItem?.dateInput || todayKey;
+
   return (
     <div
       dir="rtl"
@@ -921,7 +1017,7 @@ export function OnlineBookingClient({
           </div>
         )}
 
-        {/* مرحله ۱: انتخاب خدمت / زیرسرویس‌ها */}
+        {/* مرحله ۱: انتخاب خدمات */}
         {step === 1 && (
           <section className="space-y-4 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex items-center gap-2">
@@ -935,7 +1031,9 @@ export function OnlineBookingClient({
                     : "خدمت مورد نظر خود را انتخاب کنید"}
                 </h2>
                 <p className="text-[11px] text-muted-foreground">
-                  {settings.allowMultiSubService
+                  {settings.allowMultiService
+                    ? "می‌توانید چند خدمت و زیرسرویس را هم‌زمان انتخاب کنید تا زمان پیوسته پیشنهاد شود"
+                    : settings.allowMultiSubService
                     ? "می‌توانید چند زیرسرویس را هم‌زمان انتخاب کنید تا مجموع زمان آن‌ها محاسبه شود"
                     : "برای شروع رزرو، خدمت مورد نظر را انتخاب کنید"}
                 </p>
@@ -1076,7 +1174,6 @@ export function OnlineBookingClient({
               )}
             </div>
 
-            {/* نوار خلاصه سبد خدمات و دکمه ادامه */}
             {cart.length > 0 && (
               <div className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="space-y-0.5 text-xs">
@@ -1108,7 +1205,7 @@ export function OnlineBookingClient({
           </section>
         )}
 
-        {/* مرحله ۲: انتخاب پرسنل برای هر خدمت در سبد */}
+        {/* مرحله ۲: انتخاب پرسنل */}
         {step === 2 && (
           <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex items-center gap-2">
@@ -1277,6 +1374,8 @@ export function OnlineBookingClient({
                 className="h-11 w-full gap-2 rounded-xl text-xs font-bold sm:w-auto sm:px-6"
                 onClick={() => {
                   setActiveSlotIdx(0);
+                  setMultiTimeMode("chain");
+                  setChainDate(todayKey);
                   setViewMonth({ jy: todayJalali.jy, jm: todayJalali.jm });
                   setStep(3);
                 }}
@@ -1288,7 +1387,7 @@ export function OnlineBookingClient({
           </section>
         )}
 
-        {/* مرحله ۳: انتخاب تاریخ و ساعت (با پشتیبانی از چند خدمت و پیشنهاد پیوسته) */}
+        {/* مرحله ۳: انتخاب تاریخ و ساعت */}
         {step === 3 && activeCartItem && (
           <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex items-center gap-2">
@@ -1300,19 +1399,47 @@ export function OnlineBookingClient({
                   انتخاب تاریخ و ساعت
                 </h2>
                 <p className="text-[11px] text-muted-foreground">
-                  {cart.length > 1
-                    ? `تعیین زمان برای «${
-                        serviceMap.get(activeCartItem.serviceId)?.title
-                      }» (${(activeSlotIdx + 1).toLocaleString("fa-IR")} از ${cart.length.toLocaleString(
-                        "fa-IR"
-                      )})`
+                  {isMultiChainView
+                    ? "بسته‌های زمانی پیوسته برای انجام هم‌زمان همه خدمات شما"
                     : "روز مورد نظر را انتخاب کنید تا ساعت‌های آزاد نمایش داده شوند"}
                 </p>
               </div>
             </div>
 
-            {/* تب‌های جابه‌جایی بین خدمات در حالت چندخدمتی */}
+            {/* سوییچ بین حالت هوشمند یکجا و انتخاب دستی جداگانه (فقط برای چندخدمتی) */}
             {cart.length > 1 && (
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-border/80 bg-muted/30 p-1">
+                <button
+                  type="button"
+                  onClick={() => setMultiTimeMode("chain")}
+                  className={cn(
+                    "flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-all",
+                    multiTimeMode === "chain"
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Sparkles className="size-3.5" />
+                  پیشنهاد هوشمند یکجا
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMultiTimeMode("manual")}
+                  className={cn(
+                    "flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-all",
+                    multiTimeMode === "manual"
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <CalendarDays className="size-3.5" />
+                  انتخاب دستی جداگانه
+                </button>
+              </div>
+            )}
+
+            {/* تب‌های جابه‌جایی بین خدمات در حالت دستی */}
+            {cart.length > 1 && multiTimeMode === "manual" && (
               <div className="flex flex-wrap gap-2">
                 {cart.map((it, idx) => {
                   const srv = serviceMap.get(it.serviceId);
@@ -1394,14 +1521,14 @@ export function OnlineBookingClient({
                     return <div key={cell.key} className="h-10" />;
                   }
 
-                  const active = activeCartItem.dateInput === cell.jalaliKey;
+                  const active = selectedCalendarDate === cell.jalaliKey;
 
                   return (
                     <button
                       key={cell.key}
                       type="button"
                       disabled={cell.isPast}
-                      onClick={() => updateActiveItemDate(cell.jalaliKey)}
+                      onClick={() => jumpToDate(cell.jalaliKey)}
                       className={cn(
                         "relative flex h-10 items-center justify-center rounded-lg border text-xs font-semibold tabular-nums transition-all duration-150",
                         cell.isPast
@@ -1423,103 +1550,214 @@ export function OnlineBookingClient({
               </div>
             </div>
 
-            {/* ساعت‌های خالی تاریخ انتخاب‌شده */}
-            <div className="space-y-4">
-              {slotsLoading ? (
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                  {Array.from({ length: 8 }).map((_, i) => (
-                    <Skeleton key={i} className="h-11 rounded-xl" />
-                  ))}
-                </div>
-              ) : slots.length === 0 ? (
-                <div className="rounded-xl border border-dashed bg-muted/20 p-6 text-center text-xs leading-relaxed text-muted-foreground">
-                  {slotsReason ||
-                    "در این تاریخ زمان خالی یافت نشد. لطفاً روز دیگری را انتخاب کنید."}
-                </div>
-              ) : (
-                <>
-                  {/* پیشنهاد پیوسته بلافاصله بعد از خدمت قبلی */}
-                  {suggestedSlots.length > 0 && (
-                    <div className="space-y-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
-                        <Sparkles className="size-3.5" />
-                        پیشنهاد پیوسته (متناسب با نوبت قبلی شما)
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                        {suggestedSlots.map((slot) => (
-                          <button
-                            key={`sug-${slot.startTime}-${slot.therapistId}`}
-                            type="button"
-                            onClick={() => handlePickSlot(slot)}
-                            className="flex h-11 items-center justify-center rounded-xl border border-primary bg-primary/10 font-mono text-sm font-bold text-primary tabular-nums transition-all hover:bg-primary hover:text-primary-foreground"
-                          >
-                            {slot.startTime}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+            {/* نمایش بسته‌های زنجیره‌ای هوشمند + پیشنهاد روز جایگزین */}
+            {isMultiChainView ? (
+              <div className="space-y-3">
+                {chainLoading ? (
+                  <div className="space-y-2.5">
+                    <Skeleton className="h-24 w-full rounded-xl" />
+                    <Skeleton className="h-24 w-full rounded-xl" />
+                  </div>
+                ) : chainPackages.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {chainPackages.map((pkg, idx) => (
+                      <div
+                        key={pkg.id}
+                        className="space-y-3 rounded-xl border border-border/80 bg-background/60 p-3.5 transition-colors hover:border-primary/50"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-sm font-bold text-primary tabular-nums">
+                              {pkg.startTime} تا {pkg.endTime}
+                            </span>
+                            {pkg.totalGapMinutes === 0 && (
+                              <Badge className="text-[10px]">
+                                پیوسته بدون معطلی
+                              </Badge>
+                            )}
+                            {pkg.hasMergedLegs && (
+                              <Badge variant="secondary" className="text-[10px]">
+                                ادغام‌شده هم‌پرسنل
+                              </Badge>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-muted-foreground">
+                            پیشنهاد {(idx + 1).toLocaleString("fa-IR")}
+                          </span>
+                        </div>
 
-                  {morningSlots.length > 0 && (
-                    <div className="space-y-2">
-                      <div className="text-xs font-semibold text-muted-foreground">
-                        نوبت صبح
+                        <div className="space-y-1.5 border-t border-border/60 pt-2.5 text-xs">
+                          {pkg.legs.map((leg) => (
+                            <div
+                              key={leg.serviceId}
+                              className="flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <span className="font-medium text-foreground">
+                                {serviceMap.get(leg.serviceId)?.title}
+                                {leg.therapistName ? (
+                                  <span className="text-muted-foreground">
+                                    {" "}
+                                    ({leg.therapistName})
+                                  </span>
+                                ) : null}
+                              </span>
+                              <span className="font-mono text-muted-foreground tabular-nums">
+                                {leg.startTime} تا {leg.endTime}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-10 w-full rounded-xl text-xs font-bold"
+                          onClick={() => handleSelectChainedPackage(pkg)}
+                        >
+                          <Check className="ml-1.5 size-4" />
+                          انتخاب این بسته زمانی
+                        </Button>
                       </div>
-                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                        {morningSlots.map((slot) => {
-                          const active =
-                            activeCartItem.slot?.startTime === slot.startTime;
-                          return (
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-4 rounded-xl border border-dashed border-primary/30 bg-primary/5 p-4 text-xs">
+                    <div className="flex items-start gap-2 leading-relaxed text-foreground">
+                      <Info className="mt-0.5 size-4 shrink-0 text-primary" />
+                      <span>
+                        {chainReason ||
+                          "در این تاریخ امکان انجام هم‌زمان همه خدمات وجود ندارد."}
+                      </span>
+                    </div>
+
+                    {chainAltDays.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="font-bold text-primary">
+                          نزدیک‌ترین روزهای آزاد برای کل خدمات شما:
+                        </div>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                          {chainAltDays.map((alt) => (
                             <button
-                              key={`${slot.startTime}-${slot.therapistId}`}
+                              key={alt.jalaliDate}
+                              type="button"
+                              onClick={() => jumpToDate(alt.jalaliDate)}
+                              className="flex flex-col items-start gap-1 rounded-xl border border-primary/30 bg-card p-3 text-start transition-colors hover:border-primary hover:bg-primary/5"
+                            >
+                              <span className="font-bold text-foreground">
+                                {alt.weekdayName} {alt.jalaliDate}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground">
+                                شروع از{" "}
+                                <strong className="font-mono text-primary">
+                                  {alt.firstStartTime}
+                                </strong>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* نمایش اسلات‌های تک‌خدمتی یا حالت دستی */
+              <div className="space-y-4">
+                {slotsLoading ? (
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                    {Array.from({ length: 8 }).map((_, i) => (
+                      <Skeleton key={i} className="h-11 rounded-xl" />
+                    ))}
+                  </div>
+                ) : slots.length === 0 ? (
+                  <div className="rounded-xl border border-dashed bg-muted/20 p-6 text-center text-xs leading-relaxed text-muted-foreground">
+                    {slotsReason ||
+                      "در این تاریخ زمان خالی یافت نشد. لطفاً روز دیگری را انتخاب کنید."}
+                  </div>
+                ) : (
+                  <>
+                    {suggestedSlots.length > 0 && (
+                      <div className="space-y-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
+                          <Sparkles className="size-3.5" />
+                          پیشنهاد پیوسته (متناسب با نوبت قبلی شما)
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                          {suggestedSlots.map((slot) => (
+                            <button
+                              key={`sug-${slot.startTime}-${slot.therapistId}`}
                               type="button"
                               onClick={() => handlePickSlot(slot)}
-                              className={cn(
-                                "flex h-11 items-center justify-center rounded-xl border font-mono text-sm font-semibold tabular-nums transition-all duration-150",
-                                active
-                                  ? "border-primary bg-primary text-primary-foreground"
-                                  : "border-border/80 bg-background hover:border-primary hover:bg-primary/5"
-                              )}
+                              className="flex h-11 items-center justify-center rounded-xl border border-primary bg-primary/10 font-mono text-sm font-bold text-primary tabular-nums transition-all hover:bg-primary hover:text-primary-foreground"
                             >
                               {slot.startTime}
                             </button>
-                          );
-                        })}
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
-                  {afternoonSlots.length > 0 && (
-                    <div className="space-y-2">
-                      <div className="text-xs font-semibold text-muted-foreground">
-                        نوبت عصر
+                    {morningSlots.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="text-xs font-semibold text-muted-foreground">
+                          نوبت صبح
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                          {morningSlots.map((slot) => {
+                            const active =
+                              activeCartItem.slot?.startTime === slot.startTime;
+                            return (
+                              <button
+                                key={`${slot.startTime}-${slot.therapistId}`}
+                                type="button"
+                                onClick={() => handlePickSlot(slot)}
+                                className={cn(
+                                  "flex h-11 items-center justify-center rounded-xl border font-mono text-sm font-semibold tabular-nums transition-all duration-150",
+                                  active
+                                    ? "border-primary bg-primary text-primary-foreground"
+                                    : "border-border/80 bg-background hover:border-primary hover:bg-primary/5"
+                                )}
+                              >
+                                {slot.startTime}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                        {afternoonSlots.map((slot) => {
-                          const active =
-                            activeCartItem.slot?.startTime === slot.startTime;
-                          return (
-                            <button
-                              key={`${slot.startTime}-${slot.therapistId}`}
-                              type="button"
-                              onClick={() => handlePickSlot(slot)}
-                              className={cn(
-                                "flex h-11 items-center justify-center rounded-xl border font-mono text-sm font-semibold tabular-nums transition-all duration-150",
-                                active
-                                  ? "border-primary bg-primary text-primary-foreground"
-                                  : "border-border/80 bg-background hover:border-primary hover:bg-primary/5"
-                              )}
-                            >
-                              {slot.startTime}
-                            </button>
-                          );
-                        })}
+                    )}
+
+                    {afternoonSlots.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="text-xs font-semibold text-muted-foreground">
+                          نوبت عصر
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                          {afternoonSlots.map((slot) => {
+                            const active =
+                              activeCartItem.slot?.startTime === slot.startTime;
+                            return (
+                              <button
+                                key={`${slot.startTime}-${slot.therapistId}`}
+                                type="button"
+                                onClick={() => handlePickSlot(slot)}
+                                className={cn(
+                                  "flex h-11 items-center justify-center rounded-xl border font-mono text-sm font-semibold tabular-nums transition-all duration-150",
+                                  active
+                                    ? "border-primary bg-primary text-primary-foreground"
+                                    : "border-border/80 bg-background hover:border-primary hover:bg-primary/5"
+                                )}
+                              >
+                                {slot.startTime}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
 
             <div className="border-t border-border/70 pt-3">
               <Button
@@ -1535,7 +1773,7 @@ export function OnlineBookingClient({
           </section>
         )}
 
-        {/* مرحله ۴: اطلاعات مراجع و OTP شرطی */}
+        {/* مرحله ۴: اطلاعات مراجع */}
         {step === 4 && (
           <form
             onSubmit={handleContinueFromClientForm}
@@ -1555,7 +1793,6 @@ export function OnlineBookingClient({
               </div>
             </div>
 
-            {/* خلاصه خدمات انتخاب‌شده */}
             <div className="space-y-2 rounded-xl border border-border/70 bg-muted/35 p-3.5 text-xs">
               {cart.map((it) => {
                 const srv = serviceMap.get(it.serviceId);

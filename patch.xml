@@ -1,1479 +1,3518 @@
 <files>
-  <file path="prisma/schema.prisma"><![CDATA[generator client {
-  provider = "prisma-client-js"
-}
-
-datasource db {
-  provider = "postgresql"
-}
-
-// ==========================================
-// ENUMS (مقادیر استاندارد سیستمی)
-// ==========================================
-enum TicketStatus {
-  OPEN
-  PENDING_ADMIN
-  ANSWERED
-  CLOSED
-}
-
-enum TicketPriority {
-  LOW
-  MEDIUM
-  HIGH
-  URGENT
-}
-
-enum ClinicSpaceType {
-  ROOM // اتاق کلینیک
-  MULTI_UNIT // فضای چندیونیتی / چندتخته
-  HOSPITAL // بیمارستان / اتاق عمل / آنکال
-}
-
-enum ServiceTimingMode {
-  SINGLE_STAGE // تک‌مرحله‌ای عادی
-  SPLIT_STAGE // چندمرحله‌ای با تایم آزاد میانی
-}
-
-enum StaffScheduleStatus {
-  IN_CLINIC // حضور عادی در کلینیک / مطب برای نوبت‌دهی
-  ON_CALL // آنکال بیمارستان
-  RESIDENT // مقیم بیمارستان/مرکز
-  HOSPITAL_SHIFT // شیفت بیمارستان
-  DAY_OFF // مرخصی / عدم حضور
-}
-
-enum AppointmentBookingSource {
-  MANUAL // رزرو دستی توسط پذیرش / پرسنل کلینیک
-  AUTO // رزرو اتوماتیک / دستیار هوشمند
-}
-
-enum AppointmentStatus {
-  PENDING // در انتظار تایید
-  CONFIRMED // تایید شده
-  IN_PROGRESS // در حال انجام
-  COMPLETED // انجام شده
-  CANCELED // لغو شده
-  NO_SHOW // عدم حضور مراجع
-}
-
-enum AccountingEntryType {
-  PAYOUT // پرداختی به ذی‌نفع
-  DEBT // بدهی به ذی‌نفع
-}
-
-enum SmsTemplateApprovalStatus {
-  Rejected
-  PendingReview
-  Approved
-}
-
-enum RewardValueType {
-  PERCENT
-  FIXED_AMOUNT
-}
-
-// ==========================================
-// 1. هویت، احراز هویت و دسترسی‌های سراسری
-// ==========================================
-model User {
-  id         String   @id @default(uuid())
-  phone      String   @unique
-  fullName   String?
-  password   String?
-  nationalId String?  @unique
-
-  // اطلاعات پروفایل سراسری مراجع (قابل همگام‌سازی با کلینیک‌ها)
-  gender           String?
-  birthDate        DateTime?
-  province         String?
-  city             String?
-  address          String?   @db.Text
-  socialProfiles   Json      @default("{}") // { telegram, whatsapp, instagram, bale, eitaa }
-  refundCardNumber String?
-  refundIban       String?
-  refundBankName   String?
-  medicalProfile   Json      @default("{}") // { medications, allergies, medicalHistory, bloodType, ... }
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  sessions           Session[]
-  systemAdmins       SystemAdmin[]
-  clinicUsers        ClinicUser[]
-  clientProfiles     Client[]
-  ticketMessages     TicketMessage[]
-  notifications      ClientNotification[]
-  pushSubscriptions  ClientPushSubscription[]
-  rescheduleRequests AppointmentRescheduleRequest[]
-}
-
-model OtpVerification {
-  id        String   @id @default(uuid())
-  phone     String
-  code      String
-  attempts  Int      @default(0)
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-
-  @@index([phone])
-  @@index([phone, expiresAt])
-}
-
-model Session {
-  id        String   @id @default(uuid())
-  userId    String
-  token     String   @unique
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-}
-
-model SystemAdmin {
-  id     String @id @default(uuid())
-  userId String
-  level  String @default("SUPER_ADMIN")
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-}
-
-// ==========================================
-// 2. پلن‌های داینامیک، ماژول‌های قابل‌توسعه و دسترسی کلینیک
-// ==========================================
-model PlatformModule {
-  id          String   @id @default(uuid())
-  key         String   @unique
-  title       String
-  description String?  @db.Text
-  routePrefix String?
-  isActive    Boolean  @default(true)
-  sortOrder   Int      @default(0)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @default(now()) @updatedAt
-
-  planModules  PlanModule[]
-  clinicAccess ClinicModuleAccess[]
-}
-
-model Plan {
-  id           String   @id @default(uuid())
-  name         String
-  description  String?  @db.Text
-  durationDays Int
-  price        Int
-  maxStaff     Int      @default(5)
-  isActive     Boolean  @default(true)
-  sortOrder    Int      @default(0)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @default(now()) @updatedAt
-
-  modules       PlanModule[]
-  subscriptions ClinicSubscription[]
-  clinics       Clinic[]             @relation("ActiveClinicPlan")
-}
-
-model PlanModule {
-  id       String @id @default(uuid())
-  planId   String
-  moduleId String
-
-  plan   Plan           @relation(fields: [planId], references: [id], onDelete: Cascade)
-  module PlatformModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-
-  @@unique([planId, moduleId])
-  @@index([moduleId])
-}
-
-model ClinicModuleAccess {
-  id        String    @id @default(uuid())
-  clinicId  String
-  moduleId  String
-  isEnabled Boolean   @default(true)
-  source    String    @default("PLAN")
-  expiresAt DateTime?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @default(now()) @updatedAt
-
-  clinic Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  module PlatformModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-
-  @@unique([clinicId, moduleId])
-  @@index([clinicId, isEnabled])
-}
-
-// ==========================================
-// 3. ساختار کلینیک، اشتراک و پرسنل (Multi-tenant)
-// ==========================================
-model Clinic {
-  id        String @id
-  name      String
-  subdomain String @unique
-
-  // اطلاعات تکمیلی و هویتی مرکز
-  logoUrl            String?
-  province           String?
-  city               String?
-  address            String? @db.Text
-  postalCode         String?
-  landlinePhone      String?
-  secondaryPhone     String?
-  ownerNationalId    String?
-  medicalCouncilCode String?
-  website            String?
-  instagram          String?
-
-  activePlanId     String?
-  planExpiresAt    DateTime?
-  maxStaffOverride Int?
-  smsBalance       Int       @default(50)
-  vatPercent       Float     @default(0)
-
-  // تنظیمات شماره‌گذاری پرونده و فاکتور و تکمیل پرونده و پرتال مراجعین
-  fileNumberAutoEnabled    Boolean @default(true)
-  fileNumberStartFrom      Int     @default(1001)
-  invoiceNumberAutoEnabled Boolean @default(true)
-  invoiceNumberStartFrom   Int     @default(150001)
-  fileCompletenessConfig   Json    @default("{}")
-  clientPortalConfig       Json    @default("{}") // { allowAttachmentsView, profileRewardEnabled, profileRewardAmount, profileRewardRequiredFields, allowRescheduleRequest }
-
-  createdAt DateTime @default(now())
-
-  activePlan           Plan?                       @relation("ActiveClinicPlan", fields: [activePlanId], references: [id], onDelete: SetNull)
-  moduleAccesses       ClinicModuleAccess[]
-  roles                ClinicRole[]
-  users                ClinicUser[]
-  clients              Client[]
-  services             Service[]
-  spaces               ClinicSpace[]
-  staffSchedules       ClinicStaffSchedule[]
-  staffServiceTimings  ClinicStaffServiceTiming[]
-  appointments         Appointment[]
-  products             ClinicProduct[]
-  stockOuts            InventoryStockOut[]
-  bankAccounts         ClinicBankAccount[]
-  terminals            PaymentTerminal[]
-  creditProviders      ClinicCreditProvider[]
-  invoices             Invoice[]
-  beneficiaries        AccountingBeneficiary[]
-  descriptionItems     AccountingDescriptionItem[]
-  ledgerEntries        AccountingLedgerEntry[]
-  exportLogs           DataExportLog[]
-  workingDays          ClinicWorkingDay[]
-  onlineBookingSetting OnlineBookingSetting?
-
-  smsSetting       ClinicSmsSetting?
-  careSmsTemplates CareSmsTemplate[]
-  bulkSmsCampaigns BulkSmsCampaign[]
-  smsLogs          SmsLog[]
-  smsPackageOrders ClinicSmsPackageOrder[]
-
-  subscriptions       ClinicSubscription[]
-  supportTickets      SupportTicket[]
-  b2bOrders           B2BOrder[]
-  commissionRules     CommissionRule[]
-  discountCodes       DiscountCode[]
-  discountRedemptions DiscountRedemption[]
-  cashbackRules       CashbackRule[]
-
-  clientNotifications ClientNotification[]
-  rescheduleRequests  AppointmentRescheduleRequest[]
-  callCenterLogs      CallCenterLog[]
-}
-
-model OnlineBookingSetting {
-  id                   String   @id @default(uuid())
-  clinicId             String   @unique
-  isEnabled            Boolean  @default(false)
-  slug                 String   @unique
-  requireOtp           Boolean  @default(false)
-  allowMultiSubService Boolean  @default(true)
-  allowMultiService    Boolean  @default(false)
-  genderFieldMode      String   @default("OPTIONAL") // HIDDEN | OPTIONAL | REQUIRED
-  birthDateFieldMode   String   @default("OPTIONAL") // HIDDEN | OPTIONAL | REQUIRED
-  nationalIdFieldMode  String   @default("OPTIONAL") // HIDDEN | OPTIONAL | REQUIRED
-  paymentMode          String   @default("NONE") // NONE | DEPOSIT_FIXED | DEPOSIT_PERCENT | FULL
-  depositAmount        Int      @default(0)
-  noShowPolicy         String   @default("FORFEIT") // FORFEIT | WALLET_CREDIT | REFUND
-  staffDepositRules    Json     @default("[]")
-  maxPendingPerClient  Int      @default(2)
-  welcomeMessage       String?  @db.Text
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @default(now()) @updatedAt
-
-  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-
-  @@index([slug, isEnabled])
-}
-
-model ClinicWorkingDay {
-  id              String   @id @default(uuid())
-  clinicId        String
-  date            DateTime
-  isClinicHoliday Boolean  @default(false)
-  holidayNote     String?
-  shifts          Json     @default("[]")
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @default(now()) @updatedAt
-
-  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-
-  @@unique([clinicId, date])
-  @@index([clinicId, date])
-}
-
-model ClinicSpace {
-  id              String          @id @default(uuid())
-  clinicId        String
-  name            String
-  spaceType       ClinicSpaceType @default(ROOM)
-  capacity        Int             @default(1)
-  allowOverlap    Boolean         @default(false)
-  requiresPrivacy Boolean         @default(false)
-  equipmentNotes  String?         @db.Text
-  description     String?         @db.Text
-  isActive        Boolean         @default(true)
-  sortOrder       Int             @default(0)
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @default(now()) @updatedAt
-
-  clinic          Clinic                @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  allowedServices Service[]             @relation("SpaceAllowedServices")
-  staffSchedules  ClinicStaffSchedule[]
-  appointments    Appointment[]
-
-  @@index([clinicId, spaceType, isActive])
-  @@index([clinicId, sortOrder])
-}
-
-model ClinicStaffSchedule {
-  id               String              @id @default(uuid())
-  clinicId         String
-  clinicUserId     String
-  spaceId          String?
-  weekday          Int?
-  specificDate     DateTime?
-  startTime        String
-  endTime          String
-  status           StaffScheduleStatus @default(IN_CLINIC)
-  blocksClinicBook Boolean             @default(false)
-  note             String?             @db.Text
-  isActive         Boolean             @default(true)
-  createdAt        DateTime            @default(now())
-  updatedAt        DateTime            @default(now()) @updatedAt
-
-  clinic          Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  clinicUser      ClinicUser   @relation(fields: [clinicUserId], references: [id], onDelete: Cascade)
-  space           ClinicSpace? @relation(fields: [spaceId], references: [id], onDelete: SetNull)
-  allowedServices Service[]    @relation("ScheduleAllowedServices")
-
-  @@index([clinicId, clinicUserId, weekday])
-  @@index([clinicId, clinicUserId, specificDate])
-  @@index([clinicId, spaceId])
-}
-
-model ClinicStaffServiceTiming {
-  id                String            @id @default(uuid())
-  clinicId          String
-  clinicUserId      String
-  serviceId         String
-  timingMode        ServiceTimingMode @default(SINGLE_STAGE)
-  prepBeforeMinutes Int               @default(0)
-  durationMinutes   Int               @default(30)
-  stage1Minutes     Int               @default(15)
-  freeGapMinutes    Int               @default(0)
-  stage2Minutes     Int               @default(15)
-  restAfterMinutes  Int               @default(0)
-  requiresPrivacy   Boolean           @default(false)
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @default(now()) @updatedAt
-
-  clinic     Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  clinicUser ClinicUser @relation(fields: [clinicUserId], references: [id], onDelete: Cascade)
-  service    Service    @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-
-  @@unique([clinicUserId, serviceId])
-  @@index([clinicId, serviceId])
-}
-
-model ClinicRole {
-  id          String   @id @default(uuid())
-  clinicId    String
-  name        String
-  permissions String[]
-
-  clinic Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  users  ClinicUser[]
-}
-
-model ClinicUser {
-  id       String  @id @default(uuid())
-  userId   String
-  clinicId String
-  roleId   String?
-
-  jobTitle      String  @default("پرسنل")
-  personnelCode String?
-  specialty     String?
-  avatarUrl     String?
-  stampUrl      String?
-
-  isOwner   Boolean   @default(false)
-  isActive  Boolean   @default(true)
-  canLogin  Boolean   @default(true)
-  leftAt    DateTime?
-  deletedAt DateTime?
-
-  canBeTherapist Boolean @default(false)
-  canBeAssistant Boolean @default(false)
-  canBeReferrer  Boolean @default(false)
-
-  hasAllServicesAccess Boolean  @default(true)
-  permissions          String[] @default([])
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @default(now()) @updatedAt
-
-  user   User        @relation(fields: [userId], references: [id], onDelete: Restrict)
-  clinic Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  role   ClinicRole? @relation(fields: [roleId], references: [id], onDelete: SetNull)
-
-  assignedServices    Service[]                  @relation("ServiceStaff")
-  staffSchedules      ClinicStaffSchedule[]
-  staffServiceTimings ClinicStaffServiceTiming[]
-  staffAppointments   Appointment[]              @relation("AppointmentTherapist")
-  createdAppointments Appointment[]              @relation("AppointmentCreator")
-  providedServices    ProvidedService[]          @relation("ServiceTherapist")
-  assistedServices    ProvidedService[]          @relation("ServiceAssistants")
-  referredServices    ProvidedService[]          @relation("ServiceReferrer")
-  referredClients     Client[]                   @relation("StaffClientReferrer")
-  ledgerEntries       AccountingLedgerEntry[]
-  exclusiveBatches    ProductBatch[]
-  stockOuts           InventoryStockOut[]
-  exportLogs          DataExportLog[]
-  createdTickets      SupportTicket[]
-  commissionRules     CommissionRule[]
-  discountCodes       DiscountCode[]             @relation("DiscountCodeStaffs")
-
-  @@unique([userId, clinicId])
-  @@index([clinicId, deletedAt])
-}
-
-model Client {
-  id                     String    @id @default(uuid())
-  userId                 String
-  clinicId               String
-  fullName               String?
-  fileNumber             Int?
-  nickname               String? // محرمانه کلینیک - هرگز به مراجع نمایش داده نمی‌شود
-  walletBalance          Int       @default(0)
-  profileRewardClaimedAt DateTime?
-
-  gender         String?
-  birthDate      DateTime?
-  referralSource String?
-  tag            String?
-  notes          String?   @db.Text
-
-  referrerClientId String?
-  referrerStaffId  String?
-
-  additionalInfo Json @default("{}")
-  medicalRecord  Json @default("{}")
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @default(now()) @updatedAt
-
-  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  clinic          Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  referrerClient  Client?     @relation("ClientToClientReferral", fields: [referrerClientId], references: [id], onDelete: SetNull)
-  referredClients Client[]    @relation("ClientToClientReferral")
-  referrerStaff   ClinicUser? @relation("StaffClientReferrer", fields: [referrerStaffId], references: [id], onDelete: SetNull)
-
-  appointments        Appointment[]
-  providedServices    ProvidedService[]
-  referredServices    ProvidedService[]              @relation("ServiceClientReferrer")
-  invoices            Invoice[]
-  ledgerEntries       AccountingLedgerEntry[]
-  smsLogs             SmsLog[]
-  attachments         ClientAttachment[]
-  walletTransactions  WalletTransaction[]
-  discountCodes       DiscountCode[]                 @relation("DiscountCodeClients")
-  discountRedemptions DiscountRedemption[]
-  notifications       ClientNotification[]
-  rescheduleRequests  AppointmentRescheduleRequest[]
-  callCenterLogs      CallCenterLog[]
-
-  @@unique([userId, clinicId])
-  @@index([clinicId, fileNumber])
-}
-
-model ClientAttachment {
-  id                String   @id @default(uuid())
-  clientId          String
-  title             String
-  fileUrl           String
-  fileType          String?
-  isVisibleToClient Boolean  @default(true)
-  uploadedById      String?
-  createdAt         DateTime @default(now())
-
-  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  @@index([clientId, createdAt])
-}
-
-model WalletTransaction {
-  id             String   @id @default(uuid())
-  clientId       String
-  type           String // CREDIT | DEBIT | CASHBACK | CASHBACK_REVERSAL
-  source         String   @default("MANUAL") // MANUAL | DEPOSIT | INVOICE_PAYMENT | CASHBACK | CASHBACK_REVERSAL | PROFILE_REWARD | PORTAL_TOPUP
-  amount         Int
-  paymentMethod  String?
-  terminalId     String?
-  invoiceId      String?
-  cashbackRuleId String?
-  description    String?  @db.Text
-  createdById    String?
-  createdAt      DateTime @default(now())
-
-  client       Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  invoice      Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
-  cashbackRule CashbackRule? @relation(fields: [cashbackRuleId], references: [id], onDelete: SetNull)
-
-  @@index([clientId, createdAt])
-  @@index([clientId, source])
-  @@index([invoiceId])
-}
-
-// ==========================================
-// 3.1. پرتال مراجعین (اعلان‌ها، پوش نوتیفیکیشن، درخواست جابه‌جایی و کال‌سنتر)
-// ==========================================
-model ClientNotification {
-  id        String    @id @default(uuid())
-  clinicId  String?
-  clientId  String?
-  userId    String
-  title     String
-  body      String    @db.Text
-  type      String    @default("GENERAL") // GENERAL | APPOINTMENT | WALLET | REWARD | CALL_CENTER
-  isRead    Boolean   @default(false)
-  readAt    DateTime?
-  metadata  Json      @default("{}")
-  createdAt DateTime  @default(now())
-
-  clinic Clinic? @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  client Client? @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, isRead, createdAt])
-  @@index([clinicId, clientId])
-}
-
-model ClientPushSubscription {
-  id        String   @id @default(uuid())
-  userId    String
-  endpoint  String   @unique
-  p256dh    String
-  auth      String
-  userAgent String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-}
-
-model AppointmentRescheduleRequest {
-  id                 String   @id @default(uuid())
-  clinicId           String
-  clientId           String
-  userId             String
-  appointmentId      String
-  requestedDate      DateTime
-  requestedStartTime String
-  reason             String?  @db.Text
-  status             String   @default("PENDING") // PENDING | APPROVED | REJECTED
-  clinicResponse     String?  @db.Text
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
-
-  clinic      Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  client      Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
-
-  @@index([clinicId, status])
-  @@index([appointmentId])
-  @@index([userId, createdAt])
-}
-
-model CallCenterLog {
-  id              String   @id @default(uuid())
-  clinicId        String
-  clientId        String
-  direction       String   @default("INBOUND") // INBOUND | OUTBOUND
-  phoneNumber     String
-  durationSeconds Int      @default(0)
-  status          String   @default("ANSWERED") // ANSWERED | MISSED | VOICEMAIL
-  summary         String?  @db.Text
-  recordingUrl    String?
-  calledAt        DateTime @default(now())
-  createdAt       DateTime @default(now())
-
-  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  @@index([clinicId, clientId, calledAt])
-}
-
-// ==========================================
-// 4. اشتراک‌های پرداخت‌شده کلینیک
-// ==========================================
-model ClinicSubscription {
-  id         String   @id @default(uuid())
-  clinicId   String
-  planId     String
-  startDate  DateTime @default(now())
-  endDate    DateTime
-  paidAmount Int
-  paymentRef String?
-  status     String   @default("ACTIVE")
-
-  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  plan   Plan   @relation(fields: [planId], references: [id], onDelete: Restrict)
-
-  @@index([clinicId, status])
-  @@index([planId])
-}
-
-model DataExportLog {
-  id           String   @id @default(uuid())
-  clinicId     String
-  clinicUserId String?
-  entityType   String
-  format       String
-  recordCount  Int      @default(0)
-  createdAt    DateTime @default(now())
-
-  clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  clinicUser ClinicUser? @relation(fields: [clinicUserId], references: [id], onDelete: SetNull)
-
-  @@index([clinicId, createdAt])
-}
-
-// ==========================================
-// 5. فروشگاه مرکزی تامین کالا (B2B Supply Store)
-// ==========================================
-model PlatformProductCategory {
-  id    String @id @default(uuid())
-  title String
-  slug  String @unique
-
-  products PlatformProduct[]
-}
-
-model PlatformProduct {
-  id          String  @id @default(uuid())
-  categoryId  String
-  name        String
-  sku         String  @unique
-  brand       String?
-  unit        String
-  price       Int
-  stock       Int     @default(100)
-  description String? @db.Text
-
-  category   PlatformProductCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  orderItems B2BOrderItem[]
-}
-
-model B2BOrder {
-  id           String   @id @default(uuid())
-  clinicId     String
-  totalAmount  Int
-  status       String
-  trackingCode String?
-  createdAt    DateTime @default(now())
-
-  clinic Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  items  B2BOrderItem[]
-}
-
-model B2BOrderItem {
-  id                String @id @default(uuid())
-  orderId           String
-  platformProductId String
-  quantity          Int
-  unitPrice         Int
-
-  order           B2BOrder        @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  platformProduct PlatformProduct @relation(fields: [platformProductId], references: [id])
-}
-
-// ==========================================
-// 6. سیستم تیکت و پشتیبانی
-// ==========================================
-model SupportTicket {
-  id                  String         @id @default(uuid())
-  clinicId            String
-  creatorClinicUserId String?
-  creatorNameSnapshot String?
-  subject             String
-  department          String
-  priority            TicketPriority @default(MEDIUM)
-  status              TicketStatus   @default(OPEN)
-  createdAt           DateTime       @default(now())
-  updatedAt           DateTime       @updatedAt
-
-  clinic   Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  creator  ClinicUser?     @relation(fields: [creatorClinicUserId], references: [id], onDelete: SetNull)
-  messages TicketMessage[]
-}
-
-model TicketMessage {
-  id            String   @id @default(uuid())
-  ticketId      String
-  senderUserId  String?
-  isFromAdmin   Boolean  @default(false)
-  body          String   @db.Text
-  attachmentUrl String?
-  createdAt     DateTime @default(now())
-
-  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  sender User?         @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
-}
-
-// ==========================================
-// 7. کاتالوگ خدمات کلینیک
-// ==========================================
-model Service {
-  id         String  @id @default(uuid())
-  clinicId   String
-  title      String
-  taxEnabled Boolean @default(false)
-
-  timingMode        ServiceTimingMode @default(SINGLE_STAGE)
-  prepBeforeMinutes Int               @default(0)
-  durationMinutes   Int               @default(30)
-  stage1Minutes     Int               @default(15)
-  freeGapMinutes    Int               @default(0)
-  stage2Minutes     Int               @default(15)
-  restAfterMinutes  Int               @default(0)
-  requiresPrivacy   Boolean           @default(false)
-
-  clinic                 Clinic                          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  subServices            SubService[]
-  defaultServiceProducts ServiceCategoryDefaultProduct[]
-  careSmsTemplates       CareSmsTemplate[]
-  assignedStaff          ClinicUser[]                    @relation("ServiceStaff")
-  allowedSpaces          ClinicSpace[]                   @relation("SpaceAllowedServices")
-  staffSchedules         ClinicStaffSchedule[]           @relation("ScheduleAllowedServices")
-  staffServiceTimings    ClinicStaffServiceTiming[]
-  ledgerEntries          AccountingLedgerEntry[]
-  appointments           Appointment[]
-  commissionRules        CommissionRule[]
-  discountCodes          DiscountCode[]                  @relation("DiscountCodeServices")
-  cashbackRules          CashbackRule[]                  @relation("CashbackRuleServices")
-}
-
-model SubService {
-  id         String @id @default(uuid())
-  serviceId  String
-  title      String
-  price      Int
-  attributes Json   @default("[]")
-
-  timingMode        ServiceTimingMode?
-  prepBeforeMinutes Int?
-  durationMinutes   Int?
-  stage1Minutes     Int?
-  freeGapMinutes    Int?
-  stage2Minutes     Int?
-  restAfterMinutes  Int?
-  requiresPrivacy   Boolean?
-
-  service          Service                 @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-  providedServices ProvidedService[]
-  defaultProducts  ServiceDefaultProduct[]
-  exclusiveBatches ProductBatch[]
-  careSmsTemplates CareSmsTemplate[]
-  appointments     Appointment[]
-  commissionRules  CommissionRule[]
-  discountCodes    DiscountCode[]          @relation("DiscountCodeSubServices")
-  cashbackRules    CashbackRule[]          @relation("CashbackRuleSubServices")
-}
-
-// ==========================================
-// 8. نوبت‌دهی و رزرواسیون
-// ==========================================
-model Appointment {
-  id           String  @id @default(uuid())
-  clinicId     String
-  clientId     String
-  serviceId    String
-  subServiceId String?
-  therapistId  String?
-  spaceId      String?
-  createdById  String?
-
-  bookingSource AppointmentBookingSource @default(MANUAL)
-  status        AppointmentStatus        @default(CONFIRMED)
-
-  date         DateTime
-  arrivalTime  String
-  startTime    String
-  endTime      String
-  blockEndTime String
-
-  timingMode        ServiceTimingMode @default(SINGLE_STAGE)
-  prepBeforeMinutes Int               @default(0)
-  durationMinutes   Int               @default(30)
-  stage1Minutes     Int               @default(15)
-  freeGapMinutes    Int               @default(0)
-  stage2Minutes     Int               @default(15)
-  restAfterMinutes  Int               @default(0)
-  requiresPrivacy   Boolean           @default(false)
-
-  depositAmount Int     @default(0)
-  depositPolicy String? // FORFEIT | WALLET_CREDIT | REFUND
-  depositStatus String? // PAID | CREDITED_TO_WALLET | REFUND_PENDING | REFUNDED | FORFEITED
-
-  isManualOverride   Boolean @default(false)
-  overrideReason     String? @db.Text
-  notes              String? @db.Text
-  cancellationReason String? @db.Text
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @default(now()) @updatedAt
-
-  clinic             Clinic                         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  client             Client                         @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  service            Service                        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  subService         SubService?                    @relation(fields: [subServiceId], references: [id], onDelete: SetNull)
-  therapist          ClinicUser?                    @relation("AppointmentTherapist", fields: [therapistId], references: [id], onDelete: SetNull)
-  space              ClinicSpace?                   @relation(fields: [spaceId], references: [id], onDelete: SetNull)
-  createdBy          ClinicUser?                    @relation("AppointmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  rescheduleRequests AppointmentRescheduleRequest[]
-
-  @@index([clinicId, date])
-  @@index([clinicId, therapistId, date])
-  @@index([clinicId, spaceId, date])
-  @@index([clinicId, clientId, date])
-  @@index([clinicId, status])
-}
-
-// ==========================================
-// 9. انبارداری داخلی کلینیک
-// ==========================================
-model ClinicProduct {
-  id              String  @id @default(uuid())
-  clinicId        String
-  name            String
-  code            String?
-  unit            String
-  packageUnit     String?
-  unitsPerPackage Float   @default(1)
-  alertThreshold  Float   @default(0)
-
-  clinic                      Clinic                          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  batches                     ProductBatch[]
-  usedInServices              UsedConsumable[]
-  stockOuts                   InventoryStockOut[]
-  defaultForServices          ServiceDefaultProduct[]
-  defaultForServiceCategories ServiceCategoryDefaultProduct[]
-
-  @@index([clinicId])
-}
-
-model ProductBatch {
-  id              String    @id @default(uuid())
-  clinicProductId String
-  quantity        Float
-  initialQuantity Float     @default(0)
-  purchasePrice   Int
-  sellingPrice    Int?
-  expirationDate  DateTime?
-  createdAt       DateTime  @default(now())
-
-  exclusiveSubServiceId String?
-  exclusiveTherapistId  String?
-
-  clinicProduct       ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
-  exclusiveSubService SubService?   @relation(fields: [exclusiveSubServiceId], references: [id], onDelete: SetNull)
-  exclusiveTherapist  ClinicUser?   @relation(fields: [exclusiveTherapistId], references: [id], onDelete: SetNull)
-
-  @@index([clinicProductId, createdAt])
-}
-
-model InventoryStockOut {
-  id              String   @id @default(uuid())
-  clinicId        String
-  clinicProductId String
-  createdById     String?
-  quantity        Float
-  unitCost        Int
-  sellingPrice    Int?
-  reason          String?
-  createdAt       DateTime @default(now())
-
-  clinic        Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
-  createdBy     ClinicUser?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
-
-  @@index([clinicId, createdAt])
-}
-
-model ServiceCategoryDefaultProduct {
-  id              String @id @default(uuid())
-  serviceId       String
-  clinicProductId String
-  quantity        Float
-
-  service       Service       @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-  clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
-
-  @@unique([serviceId, clinicProductId])
-}
-
-model ServiceDefaultProduct {
-  id              String @id @default(uuid())
-  subServiceId    String
-  clinicProductId String
-  quantity        Float
-
-  subService    SubService    @relation(fields: [subServiceId], references: [id], onDelete: Cascade)
-  clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
-
-  @@unique([subServiceId, clinicProductId])
-}
-
-// ==========================================
-// 10. فاکتور، اقساط، خدمات ارائه‌شده و مصرفیات بیمار
-// ==========================================
-model Invoice {
-  id            String @id @default(uuid())
-  clinicId      String
-  clientId      String
-  invoiceNumber Int?
-
-  subTotalAmount    Int     @default(0)
-  discountAmount    Int     @default(0)
-  discountReason    String? @db.Text
-  discountCodeId    String?
-  extraChargeAmount Int     @default(0)
-  extraChargeReason String? @db.Text
-  taxAmount         Int     @default(0)
-  creditFeeAmount   Int     @default(0)
-  totalAmount       Int
-
-  depositAmount       Int     @default(0)
-  depositServiceTitle String?
-
-  cashbackAmount   Int     @default(0)
-  cashbackCredited Boolean @default(false)
-
-  status     String
-  paidAmount Int      @default(0)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-
-  clinic              Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  client              Client               @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  discountCode        DiscountCode?        @relation(fields: [discountCodeId], references: [id], onDelete: SetNull)
-  providedServices    ProvidedService[]
-  payments            Payment[]
-  installments        InvoiceInstallment[]
-  discountRedemptions DiscountRedemption[]
-  walletTransactions  WalletTransaction[]
-
-  @@index([clinicId, createdAt])
-  @@index([discountCodeId])
-}
-
-model InvoiceInstallment {
-  id                String    @id @default(uuid())
-  invoiceId         String
-  installmentNumber Int
-  amount            Int
-  dueDate           DateTime
-  isCheck           Boolean   @default(false)
-  checkNumber       String?
-  status            String    @default("PENDING")
-  paidAt            DateTime?
-
-  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-
-  @@index([invoiceId])
-}
-
-model ProvidedService {
-  id                    String  @id @default(uuid())
-  invoiceId             String?
-  clientId              String
-  subServiceId          String
-  therapistId           String?
-  therapistNameSnapshot String?
-  referrerId            String?
-  referrerClientId      String?
-  createdById           String?
-  tag                   String?
-
-  performedAt     DateTime @default(now())
-  finalPrice      Int
-  description     String?  @db.Text
-  therapistAmount Int      @default(0)
-  assistantAmount Int      @default(0)
-  referrerAmount  Int      @default(0)
-  clinicNetProfit Int      @default(0)
-  createdAt       DateTime @default(now())
-
-  invoice         Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  client          Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  subService      SubService       @relation(fields: [subServiceId], references: [id])
-  therapist       ClinicUser?      @relation("ServiceTherapist", fields: [therapistId], references: [id], onDelete: SetNull)
-  referrer        ClinicUser?      @relation("ServiceReferrer", fields: [referrerId], references: [id], onDelete: SetNull)
-  referrerClient  Client?          @relation("ServiceClientReferrer", fields: [referrerClientId], references: [id], onDelete: SetNull)
-  assistants      ClinicUser[]     @relation("ServiceAssistants")
-  usedConsumables UsedConsumable[]
-  attributes      Json             @default("[]")
-}
-
-model UsedConsumable {
-  id                String  @id @default(uuid())
-  providedServiceId String
-  clinicProductId   String
-  productBatchId    String?
-
-  quantity     Float
-  sellingPrice Int?
-  unitCost     Int
-
-  providedService ProvidedService @relation(fields: [providedServiceId], references: [id], onDelete: Cascade)
-  clinicProduct   ClinicProduct   @relation(fields: [clinicProductId], references: [id])
-}
-
-// ==========================================
-// 11. مالی، پرداخت‌ها و صندوق و حسابداری
-// ==========================================
-model ClinicBankAccount {
-  id            String  @id @default(uuid())
-  clinicId      String
-  bankName      String
-  accountNumber String
-  cardNumber    String?
-  iban          String?
-  ownerName     String
-  isActive      Boolean @default(true)
-
-  clinic    Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  terminals PaymentTerminal[]
-}
-
-model PaymentTerminal {
-  id            String  @id @default(uuid())
-  clinicId      String
-  bankAccountId String
-  name          String
-  type          String  @default("POS")
-  terminalCode  String?
-  isActive      Boolean @default(true)
-
-  clinic      Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  bankAccount ClinicBankAccount @relation(fields: [bankAccountId], references: [id])
-  payments    Payment[]
-}
-
-model ClinicCreditProvider {
-  id                String   @id @default(uuid())
-  clinicId          String
-  title             String
-  commissionPercent Float    @default(0)
-  clientFeePercent  Float    @default(0)
-  isActive          Boolean  @default(true)
-  createdAt         DateTime @default(now())
-
-  clinic   Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  payments Payment[]
-
-  @@index([clinicId, isActive])
-}
-
-model Payment {
-  id            String @id @default(uuid())
-  invoiceId     String
-  amount        Int
-  paymentMethod String
-
-  terminalId       String?
-  creditProviderId String?
-  creditProvider   String?
-  creditPrincipal  Int      @default(0)
-  creditClientFee  Int      @default(0)
-  creditClinicCost Int      @default(0)
-  trackingCode     String?
-  status           String
-  createdAt        DateTime @default(now())
-  paidAt           DateTime @default(now())
-
-  invoice              Invoice               @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  terminal             PaymentTerminal?      @relation(fields: [terminalId], references: [id])
-  creditProviderConfig ClinicCreditProvider? @relation(fields: [creditProviderId], references: [id], onDelete: SetNull)
-}
-
-model AccountingBeneficiary {
-  id        String   @id @default(uuid())
-  clinicId  String
-  fullName  String
-  phone     String?
-  notes     String?  @db.Text
-  createdAt DateTime @default(now())
-
-  clinic        Clinic                  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  ledgerEntries AccountingLedgerEntry[]
-
-  @@index([clinicId])
-}
-
-model AccountingDescriptionItem {
-  id        String   @id @default(uuid())
-  clinicId  String
-  scope     String
-  title     String
-  createdAt DateTime @default(now())
-
-  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-
-  @@index([clinicId, scope])
-}
-
-model AccountingLedgerEntry {
-  id              String              @id @default(uuid())
-  clinicId        String
-  entryType       AccountingEntryType
-  beneficiaryId   String?
-  serviceId       String?
-  therapistId     String?
-  clientId        String?
-  createdById     String?
-  paymentMethod   String?
-  descriptionText String?
-  amount          Int
-  notes           String?             @db.Text
-  entryDate       DateTime            @default(now())
-  createdAt       DateTime            @default(now())
-
-  clinic      Clinic                 @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  beneficiary AccountingBeneficiary? @relation(fields: [beneficiaryId], references: [id], onDelete: SetNull)
-  service     Service?               @relation(fields: [serviceId], references: [id], onDelete: SetNull)
-  therapist   ClinicUser?            @relation(fields: [therapistId], references: [id], onDelete: SetNull)
-  client      Client?                @relation(fields: [clientId], references: [id], onDelete: SetNull)
-
-  @@index([clinicId, entryType, entryDate])
-}
-
-// ==========================================
-// 11.1. قوانین کمیسیون و پرکیس
-// ==========================================
-model CommissionRule {
-  id                        String    @id @default(uuid())
-  clinicId                  String
-  clinicUserId              String
-  role                      String // THERAPIST | ASSISTANT | REFERRER
-  serviceId                 String?
-  subServiceId              String?
-  calcType                  String // PERCENT | FIXED_AMOUNT
-  value                     Float // درصد (۰–۱۰۰) یا مبلغ ثابت (تومان)
-  baseType                  String // GROSS | AFTER_PURCHASE | AFTER_SELL | PROFIT
-  deductPurchaseCost        Boolean   @default(false) // کسر قیمت خرید کالا
-  removeProductCost         Boolean   @default(false) // کسر قیمت فروش کالا
-  profitShare               Boolean   @default(false) // مشارکت در سود فروش کالا
-  deductDiscount            Boolean   @default(false) // کسر تخفیف
-  addExtraCharge            Boolean   @default(false) // کسر اضافه پرداخت
-  deductCreditFeeFromStaff  Boolean   @default(false) // کسر سهم کلینیک از کارمزد اعتباری از مبنای پرسنل
-  deductCreditFeeFromClinic Boolean   @default(false) // کسر سهم کلینیک از کارمزد اعتباری از سهم کلینیک
-  effectiveFrom             DateTime? // شروع بازه زمانی
-  effectiveTo               DateTime? // پایان بازه زمانی
-  isActive                  Boolean   @default(true)
-  createdAt                 DateTime  @default(now())
-  updatedAt                 DateTime  @updatedAt
-
-  clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  clinicUser ClinicUser  @relation(fields: [clinicUserId], references: [id], onDelete: Cascade)
-  service    Service?    @relation(fields: [serviceId], references: [id], onDelete: SetNull)
-  subService SubService? @relation(fields: [subServiceId], references: [id], onDelete: SetNull)
-
-  @@index([clinicId, clinicUserId])
-  @@index([clinicId, serviceId])
-  @@index([clinicId, subServiceId])
-  @@index([clinicId, isActive])
-}
-
-// ==========================================
-// 11.2. تخفیف‌ها و جایزه‌ها (کد تخفیف و کش‌بک)
-// ==========================================
-model DiscountCode {
-  id          String  @id @default(uuid())
-  clinicId    String
-  code        String
-  title       String
-  description String? @db.Text
-
-  type              RewardValueType @default(PERCENT)
-  value             Float // درصد (۰-۱۰۰) یا مبلغ ثابت (تومان)
-  minDiscountAmount Int? // حداقل مبلغ تخفیف (تومان)
-  maxDiscountAmount Int? // سقف عددی / حداکثر مبلغ تخفیف (تومان)
-
-  validFrom       DateTime // شروع اعتبار تخفیف (الزامی)
-  validTo         DateTime // پایان اعتبار تخفیف (الزامی)
-  serviceDateFrom DateTime? // شروع بازه تاریخ سرویس (اختیاری)
-  serviceDateTo   DateTime? // پایان بازه تاریخ سرویس (اختیاری)
-
-  minInvoiceAmount  Int  @default(0) // حداقل هزینه فاکتور
-  maxUsageCount     Int? // محدودیت کل دفعات استفاده (null = نامحدود)
-  maxUsagePerClient Int? // محدودیت استفاده به ازای هر مراجع
-  usedCount         Int  @default(0)
-
-  minServicePrice Int? // حداقل قیمت سرویس
-  maxServicePrice Int? // حداکثر قیمت سرویس
-  minServiceCount Int? // حداقل تعداد سرویس
-  maxServiceCount Int? // حداکثر تعداد سرویس
-
-  allowWithCashback Boolean @default(false) // اجازه استفاده همزمان با کش‌بک
-  sendSmsOnCreate   Boolean @default(false) // ارسال پیامک به کاربران منتخب (فعلاً Placeholder)
-  isActive          Boolean @default(true)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  clinic      Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  services    Service[]            @relation("DiscountCodeServices")
-  subServices SubService[]         @relation("DiscountCodeSubServices")
-  clients     Client[]             @relation("DiscountCodeClients")
-  staffs      ClinicUser[]         @relation("DiscountCodeStaffs")
-  redemptions DiscountRedemption[]
-  invoices    Invoice[]
-
-  @@unique([clinicId, code])
-  @@index([clinicId, isActive])
-  @@index([clinicId, validFrom, validTo])
-}
-
-model DiscountRedemption {
-  id             String   @id @default(uuid())
-  clinicId       String
-  discountCodeId String
-  invoiceId      String
-  clientId       String
-  discountAmount Int
-  createdAt      DateTime @default(now())
-
-  clinic       Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  discountCode DiscountCode @relation(fields: [discountCodeId], references: [id], onDelete: Cascade)
-  invoice      Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  client       Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
-
-  @@index([clinicId, discountCodeId])
-  @@index([discountCodeId, clientId])
-  @@index([invoiceId])
-}
-
-model CashbackRule {
-  id          String  @id @default(uuid())
-  clinicId    String
-  title       String
-  description String? @db.Text
-
-  type              RewardValueType @default(PERCENT)
-  value             Float // درصد (۰-۱۰۰) یا مبلغ ثابت (تومان)
-  maxCashbackAmount Int? // سقف مبلغ کش‌بک (تومان)
-
-  validFrom DateTime // تاریخ شروع فعال بودن
-  validTo   DateTime // تاریخ پایان فعال بودن
-
-  allowWithDiscountCode Boolean @default(false) // اجازه استفاده همزمان با کد تخفیف
-  isActive              Boolean @default(true)
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  clinic             Clinic              @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  services           Service[]           @relation("CashbackRuleServices")
-  subServices        SubService[]        @relation("CashbackRuleSubServices")
-  walletTransactions WalletTransaction[]
-
-  @@index([clinicId, isActive])
-  @@index([clinicId, validFrom, validTo])
-}
-
-// ==========================================
-// 12. سیستم اطلاع‌رسانی، پیامک و تماس صوتی کاوه‌نگار
-// ==========================================
-model AdminSmsSetting {
-  id                     String   @id @default(uuid())
-  defaultSourceType      Int      @default(0)
-  defaultFallBackMethod  Int      @default(0)
-  clinicSmsUnitPriceRial Int      @default(2500)
-  clinicVoicePriceRial   Int      @default(3500)
-  webhookSecret          String?
-  updatedAt              DateTime @default(now()) @updatedAt
-}
-
-model SmsMessageCategory {
-  id          String   @id @default(uuid())
-  key         String   @unique
-  title       String
-  description String?  @db.Text
-  buttons     Json     @default("[]")
-  isActive    Boolean  @default(true)
-  sortOrder   Int      @default(0)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @default(now()) @updatedAt
-}
-
-model PlatformSmsTemplate {
-  id                  String                    @id @default(uuid())
-  key                 String                    @unique
-  title               String
-  templateName        String
-  kavenegarTemplateId String?
-  clinicIdPrefix      String?
-  eventCategory       String                    @default("APPOINTMENT")
-  sourceType          Int                       @default(0)
-  sendMethod          Int                       @default(1)
-  fallBackMethod      Int                       @default(0)
-  switchTTL           Int?
-  sourceUrl           String?
-  sourceName          String?
-  primaryLineNumber   String?
-  secondaryLineNumber String?
-  approvalStatus      SmsTemplateApprovalStatus @default(PendingReview)
-  patternText         String                    @db.Text
-  textMessage         String?                   @db.Text
-  voiceMessage        String?                   @db.Text
-  tokenMapping        Json                      @default("{}")
-  isActive            Boolean                   @default(true)
-  sortOrder           Int                       @default(0)
-  createdAt           DateTime                  @default(now())
-  updatedAt           DateTime                  @default(now()) @updatedAt
-}
-
-model SmsPackage {
-  id             String   @id @default(uuid())
-  title          String
-  description    String?  @db.Text
-  smsCount       Int      @default(0)
-  voiceCallCount Int      @default(0)
-  priceRial      Int
-  isActive       Boolean  @default(true)
-  sortOrder      Int      @default(0)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @default(now()) @updatedAt
-
-  orders ClinicSmsPackageOrder[]
-}
-
-model ClinicSmsPackageOrder {
-  id             String   @id @default(uuid())
-  clinicId       String
-  packageId      String
-  smsCount       Int      @default(0)
-  voiceCallCount Int      @default(0)
-  salePriceRial  Int
-  status         String   @default("COMPLETED")
-  createdAt      DateTime @default(now())
-
-  clinic  Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  package SmsPackage @relation(fields: [packageId], references: [id], onDelete: Restrict)
-
-  @@index([clinicId, createdAt])
-  @@index([packageId])
-}
-
-model SmsWebhookEndpoint {
-  id        String   @id @default(uuid())
-  title     String
-  eventType String   @default("INBOUND_SMS")
-  url       String
-  isActive  Boolean  @default(true)
-  notes     String?  @db.Text
-  createdAt DateTime @default(now())
-  updatedAt DateTime @default(now()) @updatedAt
-}
-
-model ClinicSmsSetting {
-  id       String @id @default(uuid())
-  clinicId String @unique
-
-  appointmentBooked   Boolean @default(true)
-  appointmentReminder Boolean @default(true)
-  appointmentCanceled Boolean @default(true)
-  appointmentEdited   Boolean @default(true)
-  serviceRegistered   Boolean @default(true)
-  paymentReceived     Boolean @default(true)
-  surveySent          Boolean @default(false)
-  birthdayGreeting    Boolean @default(false)
-  fileRegistered      Boolean @default(true)
-  discountCodeCreated Boolean @default(false)
-  walletIncreased     Boolean @default(true)
-  walletDecreased     Boolean @default(true)
-
-  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-}
-
-model CareSmsTemplate {
-  id           String  @id @default(uuid())
-  clinicId     String
-  serviceId    String?
-  subServiceId String?
-
-  title       String
-  triggerType String
-  offsetHours Int
-  messageBody String  @db.Text
-  isActive    Boolean @default(true)
-
-  clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  service    Service?    @relation(fields: [serviceId], references: [id], onDelete: SetNull)
-  subService SubService? @relation(fields: [subServiceId], references: [id], onDelete: SetNull)
-}
-
-model BulkSmsCampaign {
-  id            String    @id @default(uuid())
-  clinicId      String
-  title         String
-  messageBody   String    @db.Text
-  scheduledFor  DateTime?
-  targetFilters Json?
-
-  status    String
-  createdAt DateTime @default(now())
-
-  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-}
-
-model SmsLog {
-  id                 String  @id @default(uuid())
-  clinicId           String
-  clientId           String?
-  kavenegarMessageId String?
-
-  mobileNumber String
-  title        String?
-  messageBody  String  @db.Text
-  partsCount   Int     @default(1)
-
-  type   String
-  status String
-  sentAt DateTime @default(now())
-
-  clinic Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-  client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
-
-  @@index([kavenegarMessageId])
+  <file path="lib/domain/scheduling/chain-solver.ts"><![CDATA[import { prisma } from "@/lib/core/prisma";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import { toJalali } from "@/lib/localization/jalali";
+import {
+  findAvailableSlotsForDate,
+  resolveCalendarDate,
+  timeToMinutes,
+} from "./availability";
+
+export interface ChainServiceRequest {
+  serviceId: string;
+  subServiceId?: string | null;
+  therapistId?: string | null; // "ANY" یا شناسه پرسنل
+  durationOverrideMinutes?: number | null;
+}
+
+export interface ChainedSlotLeg {
+  serviceId: string;
+  startTime: string;
+  endTime: string;
+  therapistId: string | null;
+  therapistName: string | null;
+  spaceId: string | null;
+  gapFromPreviousMinutes: number;
+  isMergedWithPrevious: boolean;
+}
+
+export interface ChainedBookingPackage {
+  id: string;
+  startTime: string;
+  endTime: string;
+  totalGapMinutes: number;
+  hasMergedLegs: boolean;
+  legs: ChainedSlotLeg[];
+}
+
+export interface AlternativeDaySuggestion {
+  jalaliDate: string;
+  weekdayName: string;
+  firstStartTime: string;
+  packagesCount: number;
+}
+
+export interface ChainSolverResult {
+  packages: ChainedBookingPackage[];
+  alternativeDays: AlternativeDaySuggestion[];
+  reason?: string;
+}
+
+interface CandidateSlot {
+  startTime: string;
+  endTime: string;
+  startMin: number;
+  endMin: number;
+  therapistId: string | null;
+  therapistName: string | null;
+  spaceId: string | null;
+}
+
+const PERSIAN_WEEKDAYS = [
+  "شنبه",
+  "یکشنبه",
+  "دوشنبه",
+  "سه‌شنبه",
+  "چهارشنبه",
+  "پنجشنبه",
+  "جمعه",
+];
+
+function utcDateToJalaliInfo(dt: Date): {
+  jalaliDate: string;
+  weekdayName: string;
+} {
+  const localRef = new Date(
+    dt.getUTCFullYear(),
+    dt.getUTCMonth(),
+    dt.getUTCDate(),
+    12,
+    0,
+    0
+  );
+  const j = toJalali(localRef);
+  const weekdayIdx = (dt.getUTCDay() + 1) % 7;
+  return {
+    jalaliDate: `${j.jy}/${String(j.jm).padStart(2, "0")}/${String(
+      j.jd
+    ).padStart(2, "0")}`,
+    weekdayName: PERSIAN_WEEKDAYS[weekdayIdx] || "",
+  };
+}
+
+async function getCandidateSlotsForItemOnDate(params: {
+  clinicId: string;
+  item: ChainServiceRequest;
+  dateUtc: Date;
+  eligibleStaffByService: Map<
+    string,
+    Array<{ id: string; fullName: string }>
+  >;
+}): Promise<CandidateSlot[]> {
+  const { clinicId, item, dateUtc, eligibleStaffByService } = params;
+
+  if (!item.therapistId || item.therapistId === "ANY") {
+    const staffList = eligibleStaffByService.get(item.serviceId) || [];
+    const byKey = new Map<string, CandidateSlot>();
+
+    for (const st of staffList) {
+      const res = await findAvailableSlotsForDate({
+        clinicId,
+        serviceId: item.serviceId,
+        subServiceId: item.subServiceId || null,
+        therapistId: st.id,
+        dateInput: dateUtc,
+        includeConditionalOnCall: false,
+        durationOverrideMinutes: item.durationOverrideMinutes,
+      });
+
+      for (const s of res.slots) {
+        const key = `${s.startTime}|${st.id}`;
+        if (!byKey.has(key)) {
+          byKey.set(key, {
+            startTime: s.startTime,
+            endTime: s.endTime,
+            startMin: timeToMinutes(s.startTime),
+            endMin: timeToMinutes(s.endTime),
+            therapistId: st.id,
+            therapistName: st.fullName,
+            spaceId: s.spaceId,
+          });
+        }
+      }
+    }
+
+    return Array.from(byKey.values()).sort((a, b) => a.startMin - b.startMin);
+  }
+
+  const res = await findAvailableSlotsForDate({
+    clinicId,
+    serviceId: item.serviceId,
+    subServiceId: item.subServiceId || null,
+    therapistId: item.therapistId,
+    dateInput: dateUtc,
+    includeConditionalOnCall: false,
+    durationOverrideMinutes: item.durationOverrideMinutes,
+  });
+
+  const staffName =
+    eligibleStaffByService
+      .get(item.serviceId)
+      ?.find((s) => s.id === item.therapistId)?.fullName || null;
+
+  return res.slots
+    .map((s) => ({
+      startTime: s.startTime,
+      endTime: s.endTime,
+      startMin: timeToMinutes(s.startTime),
+      endMin: timeToMinutes(s.endTime),
+      therapistId: item.therapistId ?? null,
+      therapistName: staffName,
+      spaceId: s.spaceId,
+    }))
+    .sort((a, b) => a.startMin - b.startMin);
+}
+
+function solveChainsForDay(params: {
+  items: ChainServiceRequest[];
+  candidatesPerItem: CandidateSlot[][];
+  maxGapMinutes: number;
+  maxPackages: number;
+}): ChainedBookingPackage[] {
+  const { items, candidatesPerItem, maxGapMinutes, maxPackages } = params;
+  const n = items.length;
+  if (n === 0) return [];
+  if (candidatesPerItem.some((list) => list.length === 0)) return [];
+
+  const results: ChainedBookingPackage[] = [];
+  const seenSignatures = new Set<string>();
+  const current: Array<{ idx: number; slot: CandidateSlot }> = [];
+
+  function dfs(depth: number) {
+    if (results.length >= maxPackages * 3) return;
+
+    if (depth === n) {
+      // مرتب‌سازی زمانی برای محاسبه گپ و ادغام
+      const ordered = [...current].sort(
+        (a, b) => a.slot.startMin - b.slot.startMin
+      );
+
+      let totalGap = 0;
+      let hasMerged = false;
+
+      for (let i = 1; i < ordered.length; i++) {
+        const prev = ordered[i - 1].slot;
+        const curr = ordered[i].slot;
+        const gap = curr.startMin - prev.endMin;
+        if (gap < 0 || gap > maxGapMinutes) return;
+        totalGap += gap;
+        if (
+          gap === 0 &&
+          prev.therapistId &&
+          prev.therapistId === curr.therapistId
+        ) {
+          hasMerged = true;
+        }
+      }
+
+      // ساخت خروجی به ترتیب اصلی آیتم‌ها + اطلاعات گپ
+      const gapByOriginalIdx = new Map<
+        number,
+        { gap: number; merged: boolean }
+      >();
+      for (let i = 0; i < ordered.length; i++) {
+        if (i === 0) {
+          gapByOriginalIdx.set(ordered[i].idx, { gap: 0, merged: false });
+        } else {
+          const prev = ordered[i - 1].slot;
+          const curr = ordered[i].slot;
+          const gap = curr.startMin - prev.endMin;
+          const merged =
+            gap === 0 &&
+            Boolean(prev.therapistId && prev.therapistId === curr.therapistId);
+          gapByOriginalIdx.set(ordered[i].idx, { gap, merged });
+        }
+      }
+
+      const legs: ChainedSlotLeg[] = items.map((item, idx) => {
+        const found = current.find((c) => c.idx === idx)!.slot;
+        const meta = gapByOriginalIdx.get(idx) || { gap: 0, merged: false };
+        return {
+          serviceId: item.serviceId,
+          startTime: found.startTime,
+          endTime: found.endTime,
+          therapistId: found.therapistId,
+          therapistName: found.therapistName,
+          spaceId: found.spaceId,
+          gapFromPreviousMinutes: meta.gap,
+          isMergedWithPrevious: meta.merged,
+        };
+      });
+
+      const sig = legs.map((l) => `${l.serviceId}:${l.startTime}`).join("|");
+      if (seenSignatures.has(sig)) return;
+      seenSignatures.add(sig);
+
+      results.push({
+        id: sig,
+        startTime: ordered[0].slot.startTime,
+        endTime: ordered[ordered.length - 1].slot.endTime,
+        totalGapMinutes: totalGap,
+        hasMergedLegs: hasMerged,
+        legs,
+      });
+      return;
+    }
+
+    const candidates = candidatesPerItem[depth];
+    for (const cand of candidates) {
+      // هرس سریع: عدم هم‌پوشانی با انتخاب‌های قبلی و حفظ فاصله منطقی
+      let compatible = true;
+      for (const chosen of current) {
+        const overlaps =
+          cand.startMin < chosen.slot.endMin &&
+          chosen.slot.startMin < cand.endMin;
+        if (overlaps) {
+          compatible = false;
+          break;
+        }
+      }
+      if (!compatible) continue;
+
+      // اگر قبلاً اسلاتی انتخاب شده، مطمئن شو فاصله بیش از حد دور نباشد
+      if (current.length > 0) {
+        const minStart = Math.min(
+          cand.startMin,
+          ...current.map((c) => c.slot.startMin)
+        );
+        const maxEnd = Math.max(
+          cand.endMin,
+          ...current.map((c) => c.slot.endMin)
+        );
+        const sumDurations =
+          cand.endMin -
+          cand.startMin +
+          current.reduce((acc, c) => acc + (c.slot.endMin - c.slot.startMin), 0);
+        if (maxEnd - minStart - sumDurations > maxGapMinutes * (n - 1)) {
+          continue;
+        }
+      }
+
+      current.push({ idx: depth, slot: cand });
+      dfs(depth + 1);
+      current.pop();
+    }
+  }
+
+  dfs(0);
+
+  return results
+    .sort((a, b) => {
+      if (a.totalGapMinutes !== b.totalGapMinutes) {
+        return a.totalGapMinutes - b.totalGapMinutes;
+      }
+      if (a.hasMergedLegs !== b.hasMergedLegs) {
+        return a.hasMergedLegs ? -1 : 1;
+      }
+      return a.startTime.localeCompare(b.startTime);
+    })
+    .slice(0, maxPackages);
+}
+
+/**
+ * یافتن بسته‌های زمانی زنجیره‌ای برای چند خدمت در یک روز
+ * و در صورت نبود ترکیب مناسب، اسکن خودکار تا ۱۴ روز کاری بعدی برای پیشنهاد روز جایگزین
+ */
+export async function findChainedBookingPackages(params: {
+  clinicId: string;
+  dateInput: string;
+  items: ChainServiceRequest[];
+  maxGapMinutes?: number;
+  maxPackages?: number;
+  scanAlternativeDays?: boolean;
+}): Promise<ChainSolverResult> {
+  const resolvedDate = resolveCalendarDate(
+    normalizePersianDigits(params.dateInput)
+  );
+  if (!resolvedDate) {
+    return {
+      packages: [],
+      alternativeDays: [],
+      reason: "تاریخ انتخاب‌شده معتبر نیست.",
+    };
+  }
+
+  const maxGapMinutes = params.maxGapMinutes ?? 30;
+  const maxPackages = params.maxPackages ?? 8;
+
+  // واکشی یک‌باره پرسنل فعال کلینیک برای جلوگیری از کوئری تکراری
+  const allStaff = await prisma.clinicUser.findMany({
+    where: {
+      clinicId: params.clinicId,
+      deletedAt: null,
+      isActive: true,
+    },
+    include: {
+      user: { select: { fullName: true } },
+      assignedServices: { select: { id: true } },
+    },
+  });
+
+  const eligibleStaffByService = new Map<
+    string,
+    Array<{ id: string; fullName: string }>
+  >();
+
+  for (const item of params.items) {
+    if (eligibleStaffByService.has(item.serviceId)) continue;
+    const eligible = allStaff
+      .filter(
+        (st) =>
+          st.isOwner ||
+          st.hasAllServicesAccess ||
+          st.assignedServices.some((a) => a.id === item.serviceId)
+      )
+      .map((st) => ({
+        id: st.id,
+        fullName: st.user.fullName || st.jobTitle,
+      }));
+    eligibleStaffByService.set(item.serviceId, eligible);
+  }
+
+  // محاسبه کاندیدهای روز انتخاب‌شده
+  const candidatesPerItem = await Promise.all(
+    params.items.map((item) =>
+      getCandidateSlotsForItemOnDate({
+        clinicId: params.clinicId,
+        item,
+        dateUtc: resolvedDate.utcMidnight,
+        eligibleStaffByService,
+      })
+    )
+  );
+
+  const packages = solveChainsForDay({
+    items: params.items,
+    candidatesPerItem,
+    maxGapMinutes,
+    maxPackages,
+  });
+
+  if (packages.length > 0 || params.scanAlternativeDays === false) {
+    return {
+      packages,
+      alternativeDays: [],
+    };
+  }
+
+  // اسکن خودکار تا ۱۴ روز کاری بعدی برای یافتن حداکثر ۳ روز جایگزین
+  const nextDayStart = new Date(
+    resolvedDate.utcMidnight.getTime() + 24 * 60 * 60 * 1000
+  );
+  const scanEnd = new Date(
+    resolvedDate.utcMidnight.getTime() + 14 * 24 * 60 * 60 * 1000
+  );
+
+  const openWorkingDays = await prisma.clinicWorkingDay.findMany({
+    where: {
+      clinicId: params.clinicId,
+      isClinicHoliday: false,
+      date: {
+        gte: nextDayStart,
+        lte: scanEnd,
+      },
+    },
+    orderBy: { date: "asc" },
+    select: { date: true },
+  });
+
+  const alternativeDays: AlternativeDaySuggestion[] = [];
+
+  for (const wd of openWorkingDays) {
+    if (alternativeDays.length >= 3) break;
+
+    const altCandidates = await Promise.all(
+      params.items.map((item) =>
+        getCandidateSlotsForItemOnDate({
+          clinicId: params.clinicId,
+          item,
+          dateUtc: wd.date,
+          eligibleStaffByService,
+        })
+      )
+    );
+
+    const altPackages = solveChainsForDay({
+      items: params.items,
+      candidatesPerItem: altCandidates,
+      maxGapMinutes,
+      maxPackages: 4,
+    });
+
+    if (altPackages.length > 0) {
+      const info = utcDateToJalaliInfo(wd.date);
+      alternativeDays.push({
+        jalaliDate: info.jalaliDate,
+        weekdayName: info.weekdayName,
+        firstStartTime: altPackages[0].startTime,
+        packagesCount: altPackages.length,
+      });
+    }
+  }
+
+  return {
+    packages: [],
+    alternativeDays,
+    reason:
+      alternativeDays.length > 0
+        ? "در این تاریخ امکان انجام هم‌زمان و پیوسته همه خدمات انتخابی وجود ندارد. می‌توانید یکی از روزهای پیشنهادی زیر را انتخاب کنید یا زمان هر خدمت را جداگانه تنظیم نمایید."
+        : "در این تاریخ و ۱۴ روز کاری آینده زمان پیوسته‌ای برای انجام هم‌زمان همه خدمات یافت نشد. می‌توانید از حالت «انتخاب دستی جداگانه» برای رزرو در روزهای مختلف استفاده کنید.",
+  };
+}
+]]></file>
+
+  <file path="app/book/[slug]/actions.ts"><![CDATA["use server";
+
+import crypto from "crypto";
+import { revalidatePath } from "next/cache";
+import { AppointmentBookingSource, AppointmentStatus } from "@prisma/client";
+import { prisma } from "@/lib/core/prisma";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import {
+  isValidIranPhone,
+  normalizeIranPhone,
+} from "@/lib/localization/iranian-mobile";
+import { isValidNationalId } from "@/lib/localization/national-id";
+import {
+  evaluateAppointmentSlot,
+  findAvailableSlotsForDate,
+  resolveCalendarDate,
+  timeToMinutes,
+  type AvailableSlotSuggestion,
+} from "@/lib/domain/scheduling/availability";
+import {
+  findChainedBookingPackages,
+  type AlternativeDaySuggestion,
+  type ChainedBookingPackage,
+  type ChainServiceRequest,
+} from "@/lib/domain/scheduling/chain-solver";
+import { sendOTPWithKavenegar } from "@/lib/integrations/kavenegar/kavenegar";
+import type { StaffDepositRuleItem } from "@/app/clinic-dashboard/(dashboard)/settings/appointments/online-booking/actions";
+
+export interface PublicSlotOption {
+  startTime: string;
+  endTime: string;
+  therapistId: string | null;
+  therapistName: string | null;
+  spaceId: string | null;
+  isSuggestedConsecutive?: boolean;
+}
+
+function resolveEffectivePaymentPolicy(params: {
+  setting: {
+    paymentMode: string;
+    depositAmount: number;
+    noShowPolicy: string;
+    staffDepositRules: unknown;
+  };
+  therapistId: string | null;
+  serviceTotalPrice: number;
+}): {
+  payableAmount: number;
+  noShowPolicy: "FORFEIT" | "WALLET_CREDIT" | "REFUND";
+} {
+  const rules = Array.isArray(params.setting.staffDepositRules)
+    ? (params.setting.staffDepositRules as StaffDepositRuleItem[])
+    : [];
+
+  const staffRule = params.therapistId
+    ? rules.find((r) => r.clinicUserId === params.therapistId)
+    : undefined;
+
+  const mode = staffRule ? staffRule.paymentMode : params.setting.paymentMode;
+  const amountSetting = staffRule
+    ? staffRule.depositAmount
+    : params.setting.depositAmount;
+
+  const rawPolicy =
+    staffRule && staffRule.noShowPolicy && staffRule.noShowPolicy !== "INHERIT"
+      ? staffRule.noShowPolicy
+      : params.setting.noShowPolicy;
+
+  const noShowPolicy: "FORFEIT" | "WALLET_CREDIT" | "REFUND" =
+    rawPolicy === "WALLET_CREDIT" || rawPolicy === "REFUND"
+      ? rawPolicy
+      : "FORFEIT";
+
+  let payableAmount = 0;
+  if (mode === "DEPOSIT_FIXED") {
+    payableAmount = Math.max(0, amountSetting);
+  } else if (mode === "DEPOSIT_PERCENT") {
+    payableAmount = Math.max(
+      0,
+      Math.round((params.serviceTotalPrice * amountSetting) / 100)
+    );
+  } else if (mode === "FULL") {
+    payableAmount = Math.max(0, params.serviceTotalPrice);
+  }
+
+  return { payableAmount, noShowPolicy };
+}
+
+export async function getPublicChainedSlotsAction(params: {
+  slug: string;
+  dateInput: string;
+  items: ChainServiceRequest[];
+}): Promise<{
+  success: boolean;
+  packages: ChainedBookingPackage[];
+  alternativeDays: AlternativeDaySuggestion[];
+  reason?: string;
+}> {
+  try {
+    const setting = await prisma.onlineBookingSetting.findUnique({
+      where: { slug: params.slug },
+      select: { clinicId: true, isEnabled: true },
+    });
+
+    if (!setting || !setting.isEnabled) {
+      return {
+        success: false,
+        packages: [],
+        alternativeDays: [],
+        reason: "نوبت‌دهی آنلاین برای این کلینیک فعال نیست.",
+      };
+    }
+
+    const res = await findChainedBookingPackages({
+      clinicId: setting.clinicId,
+      dateInput: params.dateInput,
+      items: params.items,
+      maxGapMinutes: 30,
+      maxPackages: 8,
+      scanAlternativeDays: true,
+    });
+
+    return {
+      success: true,
+      packages: res.packages,
+      alternativeDays: res.alternativeDays,
+      reason: res.reason,
+    };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      packages: [],
+      alternativeDays: [],
+      reason:
+        err instanceof Error
+          ? err.message
+          : "خطا در محاسبه پیشنهادهای هوشمند چندخدمتی.",
+    };
+  }
+}
+
+export async function getPublicAvailableSlotsAction(params: {
+  slug: string;
+  serviceId: string;
+  subServiceId?: string | null;
+  therapistId?: string | null;
+  dateInput: string;
+  durationOverrideMinutes?: number | null;
+  excludeWindows?: Array<{ startTime: string; endTime: string }>;
+  preferredAfterTime?: string | null;
+}): Promise<{
+  success: boolean;
+  slots: PublicSlotOption[];
+  reason?: string;
+}> {
+  try {
+    const setting = await prisma.onlineBookingSetting.findUnique({
+      where: { slug: params.slug },
+      select: {
+        clinicId: true,
+        isEnabled: true,
+      },
+    });
+
+    if (!setting || !setting.isEnabled) {
+      return {
+        success: false,
+        slots: [],
+        reason: "نوبت‌دهی آنلاین برای این کلینیک فعال نیست.",
+      };
+    }
+
+    const clinicId = setting.clinicId;
+    const excluded = (params.excludeWindows || []).map((w) => ({
+      startMin: timeToMinutes(w.startTime),
+      endMin: timeToMinutes(w.endTime),
+    }));
+    const preferredMin = params.preferredAfterTime
+      ? timeToMinutes(params.preferredAfterTime)
+      : null;
+
+    function filterAndTag(rawSlots: PublicSlotOption[]): PublicSlotOption[] {
+      return rawSlots
+        .filter((s) => {
+          const sMin = timeToMinutes(s.startTime);
+          const eMin = timeToMinutes(s.endTime);
+          return !excluded.some((ex) => sMin < ex.endMin && ex.startMin < eMin);
+        })
+        .map((s) => {
+          const sMin = timeToMinutes(s.startTime);
+          const isConsecutive =
+            preferredMin !== null &&
+            sMin >= preferredMin &&
+            sMin <= preferredMin + 30;
+          return { ...s, isSuggestedConsecutive: isConsecutive };
+        })
+        .sort((a, b) => a.startTime.localeCompare(b.startTime));
+    }
+
+    if (!params.therapistId || params.therapistId === "ANY") {
+      const eligibleStaff = await prisma.clinicUser.findMany({
+        where: {
+          clinicId,
+          deletedAt: null,
+          isActive: true,
+          OR: [
+            { isOwner: true },
+            { hasAllServicesAccess: true },
+            { assignedServices: { some: { id: params.serviceId } } },
+          ],
+        },
+        include: {
+          user: { select: { fullName: true, phone: true } },
+        },
+      });
+
+      const mergedByStart = new Map<string, PublicSlotOption>();
+      let firstReason: string | undefined;
+
+      for (const st of eligibleStaff) {
+        const res = await findAvailableSlotsForDate({
+          clinicId,
+          serviceId: params.serviceId,
+          subServiceId: params.subServiceId || null,
+          therapistId: st.id,
+          dateInput: normalizePersianDigits(params.dateInput),
+          includeConditionalOnCall: false,
+          durationOverrideMinutes: params.durationOverrideMinutes,
+        });
+
+        if (res.slots.length === 0 && !firstReason && res.blockingReasons[0]) {
+          firstReason = res.blockingReasons[0];
+        }
+
+        for (const s of res.slots) {
+          if (!mergedByStart.has(s.startTime)) {
+            mergedByStart.set(s.startTime, {
+              startTime: s.startTime,
+              endTime: s.endTime,
+              therapistId: st.id,
+              therapistName: st.user.fullName || st.jobTitle,
+              spaceId: s.spaceId,
+            });
+          }
+        }
+      }
+
+      const finalSlots = filterAndTag(Array.from(mergedByStart.values()));
+      return {
+        success: true,
+        slots: finalSlots,
+        reason:
+          finalSlots.length === 0
+            ? firstReason || "در این تاریخ زمان خالی برای این خدمت یافت نشد."
+            : undefined,
+      };
+    }
+
+    const res = await findAvailableSlotsForDate({
+      clinicId,
+      serviceId: params.serviceId,
+      subServiceId: params.subServiceId || null,
+      therapistId: params.therapistId,
+      dateInput: normalizePersianDigits(params.dateInput),
+      includeConditionalOnCall: false,
+      durationOverrideMinutes: params.durationOverrideMinutes,
+    });
+
+    const mapped: PublicSlotOption[] = res.slots.map(
+      (s: AvailableSlotSuggestion) => ({
+        startTime: s.startTime,
+        endTime: s.endTime,
+        therapistId: params.therapistId ?? null,
+        therapistName: null,
+        spaceId: s.spaceId,
+      })
+    );
+
+    const finalSlots = filterAndTag(mapped);
+
+    return {
+      success: true,
+      slots: finalSlots,
+      reason:
+        finalSlots.length === 0
+          ? res.blockingReasons[0] ||
+            "در این تاریخ زمان خالی برای پرسنل انتخاب‌شده یافت نشد."
+          : undefined,
+    };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      slots: [],
+      reason:
+        err instanceof Error
+          ? err.message
+          : "خطا در دریافت زمان‌های خالی نوبت‌دهی.",
+    };
+  }
+}
+
+export async function sendBookingOtpAction(params: {
+  slug: string;
+  phone: string;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const setting = await prisma.onlineBookingSetting.findUnique({
+      where: { slug: params.slug },
+      select: { isEnabled: true, requireOtp: true },
+    });
+
+    if (!setting || !setting.isEnabled) {
+      return { success: false, error: "نوبت‌دهی آنلاین فعال نیست." };
+    }
+
+    const cleanPhone = normalizeIranPhone(params.phone);
+    if (!isValidIranPhone(cleanPhone)) {
+      return { success: false, error: "شماره موبایل معتبر نیست." };
+    }
+
+    const code = String(crypto.randomInt(100000, 999999));
+    const expiresAt = new Date(Date.now() + 2 * 60 * 1000);
+
+    await prisma.otpVerification.deleteMany({
+      where: { phone: cleanPhone },
+    });
+
+    await prisma.otpVerification.create({
+      data: {
+        phone: cleanPhone,
+        code,
+        expiresAt,
+      },
+    });
+
+    await sendOTPWithKavenegar({
+      receptor: cleanPhone,
+      token: code,
+    });
+
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "خطا در ارسال کد تایید پیامکی.",
+    };
+  }
+}
+
+export interface BookingItemPayload {
+  serviceId: string;
+  subServiceIds: string[];
+  therapistId?: string | null;
+  spaceId?: string | null;
+  dateInput: string;
+  startTime: string;
+  durationOverrideMinutes?: number | null;
+}
+
+export interface SubmitOnlineBookingInput {
+  slug: string;
+  items: BookingItemPayload[];
+  fullName: string;
+  phone: string;
+  otpCode?: string;
+  gender?: string;
+  birthDate?: string;
+  nationalId?: string;
+  notes?: string;
+  paymentTrackingCode?: string;
+}
+
+export async function submitOnlineBookingAction(
+  input: SubmitOnlineBookingInput
+): Promise<{
+  success: boolean;
+  error?: string;
+  bookingSummary?: {
+    clinicName: string;
+    statusLabel: string;
+    totalDepositAmount: number;
+    items: Array<{
+      serviceTitle: string;
+      subServiceTitles: string[];
+      jalaliDate: string;
+      startTime: string;
+      endTime: string;
+    }>;
+  };
+}> {
+  try {
+    if (!Array.isArray(input.items) || input.items.length === 0) {
+      return { success: false, error: "حداقل یک خدمت باید انتخاب شود." };
+    }
+
+    const setting = await prisma.onlineBookingSetting.findUnique({
+      where: { slug: input.slug },
+      include: {
+        clinic: {
+          select: {
+            id: true,
+            name: true,
+            fileNumberAutoEnabled: true,
+            fileNumberStartFrom: true,
+          },
+        },
+      },
+    });
+
+    if (!setting || !setting.isEnabled) {
+      return {
+        success: false,
+        error: "نوبت‌دهی آنلاین برای این کلینیک غیرفعال است.",
+      };
+    }
+
+    const clinicId = setting.clinicId;
+
+    const fullName = String(input.fullName || "").trim();
+    if (fullName.length < 3) {
+      return {
+        success: false,
+        error: "وارد کردن نام و نام خانوادگی (حداقل ۳ حرف) الزامی است.",
+      };
+    }
+
+    const cleanPhone = normalizeIranPhone(input.phone || "");
+    if (!isValidIranPhone(cleanPhone)) {
+      return {
+        success: false,
+        error: "شماره موبایل وارد شده معتبر نیست.",
+      };
+    }
+
+    if (setting.requireOtp) {
+      const cleanOtp = normalizePersianDigits(input.otpCode || "").trim();
+      if (!cleanOtp) {
+        return { success: false, error: "وارد کردن کد تایید پیامکی الزامی است." };
+      }
+
+      const otpRecord = await prisma.otpVerification.findFirst({
+        where: {
+          phone: cleanPhone,
+          code: cleanOtp,
+          expiresAt: { gt: new Date() },
+        },
+        orderBy: { createdAt: "desc" },
+      });
+
+      if (!otpRecord) {
+        return {
+          success: false,
+          error: "کد تایید وارد شده نامعتبر یا منقضی شده است.",
+        };
+      }
+
+      await prisma.otpVerification.deleteMany({
+        where: { phone: cleanPhone },
+      });
+    }
+
+    const cleanGender = input.gender?.trim() || null;
+    if (setting.genderFieldMode === "REQUIRED" && !cleanGender) {
+      return { success: false, error: "انتخاب جنسیت الزامی است." };
+    }
+
+    let parsedBirthDate: Date | null = null;
+    if (input.birthDate?.trim()) {
+      const resolvedBirth = resolveCalendarDate(input.birthDate.trim());
+      if (!resolvedBirth) {
+        return {
+          success: false,
+          error: "فرمت تاریخ تولد معتبر نیست (مثلاً ۱۳۷۵/۰۵/۱۲).",
+        };
+      }
+      parsedBirthDate = resolvedBirth.utcMidnight;
+    } else if (setting.birthDateFieldMode === "REQUIRED") {
+      return { success: false, error: "وارد کردن تاریخ تولد الزامی است." };
+    }
+
+    const cleanNationalId =
+      normalizePersianDigits(input.nationalId || "").replace(/\D/g, "") || null;
+    if (setting.nationalIdFieldMode === "REQUIRED" && !cleanNationalId) {
+      return { success: false, error: "وارد کردن کد ملی الزامی است." };
+    }
+    if (cleanNationalId && !isValidNationalId(cleanNationalId)) {
+      return { success: false, error: "کد ملی وارد شده معتبر نیست." };
+    }
+
+    const existingUser = await prisma.user.findUnique({
+      where: { phone: cleanPhone },
+      select: { id: true },
+    });
+    if (existingUser) {
+      const existingClient = await prisma.client.findUnique({
+        where: { userId_clinicId: { userId: existingUser.id, clinicId } },
+        select: { id: true },
+      });
+      if (existingClient) {
+        const pendingCount = await prisma.appointment.count({
+          where: {
+            clinicId,
+            clientId: existingClient.id,
+            status: AppointmentStatus.PENDING,
+            bookingSource: AppointmentBookingSource.AUTO,
+          },
+        });
+        const maxAllowed = Math.max(1, setting.maxPendingPerClient || 2);
+        if (pendingCount >= maxAllowed) {
+          return {
+            success: false,
+            error: `شما در حال حاضر ${pendingCount.toLocaleString(
+              "fa-IR"
+            )} نوبت در انتظار تایید در این کلینیک دارید. لطفاً تا تایید پذیرش منتظر بمانید.`,
+          };
+        }
+      }
+    }
+
+    const evaluatedItems: Array<{
+      serviceId: string;
+      serviceTitle: string;
+      primarySubServiceId: string | null;
+      subServiceTitles: string[];
+      therapistId: string | null;
+      spaceId: string | null;
+      utcMidnight: Date;
+      jalaliDate: string;
+      computed: NonNullable<Awaited<ReturnType<typeof evaluateAppointmentSlot>>["computed"]>;
+      timing: NonNullable<Awaited<ReturnType<typeof evaluateAppointmentSlot>>["timing"]>;
+      depositAmount: number;
+      depositPolicy: "FORFEIT" | "WALLET_CREDIT" | "REFUND";
+    }> = [];
+
+    let totalDepositAmount = 0;
+
+    for (const item of input.items) {
+      const resolvedDate = resolveCalendarDate(item.dateInput);
+      if (!resolvedDate) {
+        return { success: false, error: "یکی از تاریخ‌های انتخاب‌شده معتبر نیست." };
+      }
+
+      const resolvedTherapistId =
+        item.therapistId && item.therapistId !== "ANY"
+          ? item.therapistId
+          : null;
+
+      const service = await prisma.service.findFirst({
+        where: { id: item.serviceId, clinicId },
+        include: {
+          subServices: {
+            where:
+              item.subServiceIds.length > 0
+                ? { id: { in: item.subServiceIds } }
+                : { id: "__none__" },
+          },
+        },
+      });
+
+      if (!service) {
+        return { success: false, error: "یکی از خدمات انتخاب‌شده یافت نشد." };
+      }
+
+      const subServiceTitles = service.subServices.map((s) => s.title);
+      const totalSubPrice = service.subServices.reduce(
+        (acc, s) => acc + (s.price || 0),
+        0
+      );
+      const primarySubServiceId = service.subServices[0]?.id ?? null;
+
+      let computedDurationOverride: number | null =
+        item.durationOverrideMinutes ?? null;
+      if (service.subServices.length > 1) {
+        computedDurationOverride = service.subServices.reduce(
+          (acc, s) => acc + (s.durationMinutes ?? service.durationMinutes),
+          0
+        );
+      }
+
+      const evaluation = await evaluateAppointmentSlot({
+        clinicId,
+        serviceId: service.id,
+        subServiceId: primarySubServiceId,
+        therapistId: resolvedTherapistId,
+        spaceId: item.spaceId || null,
+        dateInput: resolvedDate.utcMidnight,
+        startTime: item.startTime,
+        bookingSource: AppointmentBookingSource.AUTO,
+        durationOverrideMinutes: computedDurationOverride,
+      });
+
+      if (!evaluation.valid || !evaluation.computed || !evaluation.timing) {
+        return {
+          success: false,
+          error:
+            evaluation.reasons[0] ||
+            `متاسفانه ساعت انتخاب‌شده برای «${service.title}» دیگر خالی نیست.`,
+        };
+      }
+
+      const paymentPolicy = resolveEffectivePaymentPolicy({
+        setting,
+        therapistId: resolvedTherapistId,
+        serviceTotalPrice: totalSubPrice,
+      });
+
+      totalDepositAmount += paymentPolicy.payableAmount;
+
+      evaluatedItems.push({
+        serviceId: service.id,
+        serviceTitle: service.title,
+        primarySubServiceId,
+        subServiceTitles,
+        therapistId: resolvedTherapistId,
+        spaceId: evaluation.resolvedSpaceId,
+        utcMidnight: resolvedDate.utcMidnight,
+        jalaliDate: resolvedDate.jalaliDisplay,
+        computed: evaluation.computed,
+        timing: evaluation.timing,
+        depositAmount: paymentPolicy.payableAmount,
+        depositPolicy: paymentPolicy.noShowPolicy,
+      });
+    }
+
+    if (totalDepositAmount > 0 && !input.paymentTrackingCode) {
+      return {
+        success: false,
+        error: "برای تکمیل این نوبت، پرداخت مبلغ بیعانه الزامی است.",
+      };
+    }
+
+    await prisma.$transaction(async (tx) => {
+      let user = await tx.user.findUnique({ where: { phone: cleanPhone } });
+
+      if (!user) {
+        user = await tx.user.create({
+          data: {
+            phone: cleanPhone,
+            fullName,
+            nationalId: cleanNationalId,
+          },
+        });
+      } else if (!user.fullName || (!user.nationalId && cleanNationalId)) {
+        user = await tx.user.update({
+          where: { id: user.id },
+          data: {
+            fullName: user.fullName || fullName,
+            ...(cleanNationalId && !user.nationalId
+              ? { nationalId: cleanNationalId }
+              : {}),
+          },
+        });
+      }
+
+      let client = await tx.client.findUnique({
+        where: { userId_clinicId: { userId: user.id, clinicId } },
+      });
+
+      if (!client) {
+        let nextFileNumber: number | null = null;
+        if (setting.clinic.fileNumberAutoEnabled) {
+          const maxRow = await tx.client.findFirst({
+            where: { clinicId },
+            orderBy: { fileNumber: { sort: "desc", nulls: "last" } },
+            select: { fileNumber: true },
+          });
+          nextFileNumber = Math.max(
+            (maxRow?.fileNumber ?? 0) + 1,
+            setting.clinic.fileNumberStartFrom || 1001
+          );
+        }
+
+        client = await tx.client.create({
+          data: {
+            clinicId,
+            userId: user.id,
+            fullName,
+            fileNumber: nextFileNumber,
+            gender: cleanGender,
+            birthDate: parsedBirthDate,
+            referralSource: "نوبت‌دهی آنلاین",
+          },
+        });
+      } else {
+        await tx.client.update({
+          where: { id: client.id },
+          data: {
+            fullName: client.fullName || fullName,
+            ...(cleanGender && !client.gender ? { gender: cleanGender } : {}),
+            ...(parsedBirthDate && !client.birthDate
+              ? { birthDate: parsedBirthDate }
+              : {}),
+          },
+        });
+      }
+
+      for (const ev of evaluatedItems) {
+        const subNote =
+          ev.subServiceTitles.length > 1
+            ? `[زیرسرویس‌های انتخابی: ${ev.subServiceTitles.join("، ")}]`
+            : null;
+        const payNote =
+          ev.depositAmount > 0 && input.paymentTrackingCode
+            ? `[بیعانه آنلاین: ${ev.depositAmount.toLocaleString(
+                "fa-IR"
+              )} تومان | کد پیگیری: ${input.paymentTrackingCode}]`
+            : null;
+        const noteText = [subNote, payNote, input.notes?.trim()]
+          .filter(Boolean)
+          .join("\n");
+
+        await tx.appointment.create({
+          data: {
+            clinicId,
+            clientId: client.id,
+            serviceId: ev.serviceId,
+            subServiceId: ev.primarySubServiceId,
+            therapistId: ev.therapistId,
+            spaceId: ev.spaceId,
+            bookingSource: AppointmentBookingSource.AUTO,
+            status: AppointmentStatus.PENDING,
+            date: ev.utcMidnight,
+            arrivalTime: ev.computed.arrivalTime,
+            startTime: ev.computed.startTime,
+            endTime: ev.computed.endTime,
+            blockEndTime: ev.computed.blockEndTime,
+            timingMode: ev.timing.timingMode,
+            prepBeforeMinutes: ev.timing.prepBeforeMinutes,
+            durationMinutes: ev.timing.durationMinutes,
+            stage1Minutes: ev.timing.stage1Minutes,
+            freeGapMinutes: ev.timing.freeGapMinutes,
+            stage2Minutes: ev.timing.stage2Minutes,
+            restAfterMinutes: ev.timing.restAfterMinutes,
+            requiresPrivacy: ev.timing.requiresPrivacy,
+            depositAmount: ev.depositAmount,
+            depositPolicy: ev.depositAmount > 0 ? ev.depositPolicy : null,
+            depositStatus: ev.depositAmount > 0 ? "PAID" : null,
+            notes: noteText || null,
+          },
+        });
+      }
+    });
+
+    revalidatePath("/clinic-dashboard/calendar");
+
+    return {
+      success: true,
+      bookingSummary: {
+        clinicName: setting.clinic.name,
+        statusLabel: "در انتظار تایید کلینیک",
+        totalDepositAmount,
+        items: evaluatedItems.map((ev) => ({
+          serviceTitle: ev.serviceTitle,
+          subServiceTitles: ev.subServiceTitles,
+          jalaliDate: ev.jalaliDate,
+          startTime: ev.computed.startTime,
+          endTime: ev.computed.endTime,
+        })),
+      },
+    };
+  } catch (err: unknown) {
+    console.error("submitOnlineBookingAction error:", err);
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "خطای غیرمنتظره در ثبت نوبت آنلاین رخ داد.",
+    };
+  }
+}
+]]></file>
+
+  <file path="components/public-booking/online-booking-client.tsx"><![CDATA["use client";
+
+import * as React from "react";
+import { useTheme } from "next-themes";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  CreditCard,
+  ExternalLink,
+  Globe,
+  Info,
+  Loader2,
+  MapPin,
+  Moon,
+  Navigation,
+  Phone,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Stethoscope,
+  Sun,
+  User,
+  Users,
+} from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
+import { MobileNumberInput } from "@/components/ui/mobile-number-input";
+import { TomanIcon } from "@/components/ui/toman-icon";
+import { toastManager } from "@/components/ui/toast";
+import { cn } from "@/lib/core/utils";
+import { toGregorian, toJalali } from "@/lib/localization/jalali";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import {
+  isValidIranPhone,
+  normalizeIranPhone,
+} from "@/lib/localization/iranian-mobile";
+import { isValidNationalId } from "@/lib/localization/national-id";
+import {
+  getPublicAvailableSlotsAction,
+  getPublicChainedSlotsAction,
+  sendBookingOtpAction,
+  submitOnlineBookingAction,
+  type PublicSlotOption,
+} from "@/app/book/[slug]/actions";
+import type {
+  AlternativeDaySuggestion,
+  ChainedBookingPackage,
+} from "@/lib/domain/scheduling/chain-solver";
+import type { StaffDepositRuleItem } from "@/app/clinic-dashboard/(dashboard)/settings/appointments/online-booking/actions";
+
+function InstagramIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+    </svg>
+  );
+}
+
+export interface PublicBookingClinic {
+  name: string;
+  logoUrl: string | null;
+  province: string | null;
+  city: string | null;
+  address: string | null;
+  landlinePhone: string | null;
+  secondaryPhone: string | null;
+  website: string | null;
+  instagram: string | null;
+}
+
+export interface PublicBookingSettings {
+  slug: string;
+  requireOtp: boolean;
+  allowMultiSubService: boolean;
+  allowMultiService: boolean;
+  genderFieldMode: "HIDDEN" | "OPTIONAL" | "REQUIRED";
+  birthDateFieldMode: "HIDDEN" | "OPTIONAL" | "REQUIRED";
+  nationalIdFieldMode: "HIDDEN" | "OPTIONAL" | "REQUIRED";
+  paymentMode: "NONE" | "DEPOSIT_FIXED" | "DEPOSIT_PERCENT" | "FULL";
+  depositAmount: number;
+  noShowPolicy: "FORFEIT" | "WALLET_CREDIT" | "REFUND";
+  staffDepositRules: StaffDepositRuleItem[];
+  welcomeMessage: string | null;
+}
+
+export interface PublicBookingService {
+  id: string;
+  title: string;
+  durationMinutes: number;
+  subServices: Array<{
+    id: string;
+    title: string;
+    price: number;
+    durationMinutes: number | null;
+  }>;
+}
+
+export interface PublicBookingStaff {
+  id: string;
+  fullName: string;
+  jobTitle: string;
+  specialty: string | null;
+  avatarUrl: string | null;
+  hasAllServicesAccess: boolean;
+  assignedServiceIds: string[];
+}
+
+interface CartServiceItem {
+  serviceId: string;
+  subServiceIds: string[];
+  staffId: string;
+  dateInput: string;
+  slot: PublicSlotOption | null;
+}
+
+interface OnlineBookingClientProps {
+  clinic: PublicBookingClinic;
+  settings: PublicBookingSettings;
+  services: PublicBookingService[];
+  staff: PublicBookingStaff[];
+  todayJalali: { jy: number; jm: number; jd: number };
+}
+
+const PERSIAN_MONTHS = [
+  "",
+  "فروردین",
+  "اردیبهشت",
+  "خرداد",
+  "تیر",
+  "مرداد",
+  "شهریور",
+  "مهر",
+  "آبان",
+  "آذر",
+  "دی",
+  "بهمن",
+  "اسفند",
+];
+
+const PERSIAN_WEEKDAYS_SHORT = ["ش", "ی", "د", "س", "چ", "پ", "ج"];
+
+function formatJalaliKey(jy: number, jm: number, jd: number): string {
+  return `${jy}/${String(jm).padStart(2, "0")}/${String(jd).padStart(2, "0")}`;
+}
+
+function getJalaliMonthDaysCount(jy: number, jm: number): number {
+  if (jm <= 6) return 31;
+  if (jm <= 11) return 30;
+  const g30 = toGregorian(jy, 12, 30);
+  const j30 = toJalali(g30);
+  return j30.jy === jy && j30.jm === 12 && j30.jd === 30 ? 30 : 29;
+}
+
+function buildJalaliMonthCells(
+  jy: number,
+  jm: number,
+  today: { jy: number; jm: number; jd: number }
+) {
+  const daysCount = getJalaliMonthDaysCount(jy, jm);
+  const firstG = toGregorian(jy, jm, 1);
+  const startOffset = (firstG.getDay() + 1) % 7;
+
+  const cells: Array<
+    | { empty: true; key: string }
+    | {
+        empty: false;
+        key: string;
+        jalaliKey: string;
+        dayNum: number;
+        isPast: boolean;
+        isToday: boolean;
+        isFriday: boolean;
+      }
+  > = [];
+
+  for (let i = 0; i < startOffset; i++) {
+    cells.push({ empty: true, key: `empty-${i}` });
+  }
+
+  for (let jd = 1; jd <= daysCount; jd++) {
+    const isPast =
+      jy < today.jy ||
+      (jy === today.jy && jm < today.jm) ||
+      (jy === today.jy && jm === today.jm && jd < today.jd);
+    const isToday = jy === today.jy && jm === today.jm && jd === today.jd;
+    const isFriday = (startOffset + jd - 1) % 7 === 6;
+    const jalaliKey = formatJalaliKey(jy, jm, jd);
+
+    cells.push({
+      empty: false,
+      key: jalaliKey,
+      jalaliKey,
+      dayNum: jd,
+      isPast,
+      isToday,
+      isFriday,
+    });
+  }
+
+  return cells;
+}
+
+function getPolicyDescription(policy: "FORFEIT" | "WALLET_CREDIT" | "REFUND") {
+  if (policy === "WALLET_CREDIT") {
+    return "در صورت لغو یا عدم مراجعه، مبلغ بیعانه به‌صورت خودکار به کیف پول شما در کلینیک اضافه می‌شود و در مراجعات بعدی قابل استفاده است.";
+  }
+  if (policy === "REFUND") {
+    return "در صورت لغو نوبت یا عدم مراجعه، مبلغ بیعانه به حساب شما عودت داده می‌شود.";
+  }
+  return "توجه: در صورت عدم مراجعه در زمان مقرر، مبلغ بیعانه سوخت شده و غیرقابل استرداد است.";
+}
+
+function formatInstagramUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    return trimmed;
+  }
+  return `https://instagram.com/${trimmed.replace(/^@/, "")}`;
+}
+
+function formatWebsiteUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    return trimmed;
+  }
+  return `https://${trimmed}`;
+}
+
+export function OnlineBookingClient({
+  clinic,
+  settings,
+  services,
+  staff,
+  todayJalali,
+}: OnlineBookingClientProps) {
+  const { resolvedTheme, setTheme } = useTheme();
+  const [mounted, setMounted] = React.useState(false);
+
+  React.useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const todayKey = React.useMemo(
+    () => formatJalaliKey(todayJalali.jy, todayJalali.jm, todayJalali.jd),
+    [todayJalali]
+  );
+
+  const [step, setStep] = React.useState<1 | 2 | 3 | 4 | 5 | 6>(1);
+  const [serviceSearch, setServiceSearch] = React.useState("");
+  const [expandedServiceId, setExpandedServiceId] = React.useState<string>("");
+
+  const [cart, setCart] = React.useState<CartServiceItem[]>([]);
+  const [activeSlotIdx, setActiveSlotIdx] = React.useState(0);
+  // حالت انتخاب زمان برای چندخدمتی: هوشمند یکجا (chain) یا دستی جداگانه (manual)
+  const [multiTimeMode, setMultiTimeMode] = React.useState<"chain" | "manual">(
+    "chain"
+  );
+  const [chainDate, setChainDate] = React.useState<string>(todayKey);
+
+  const [viewMonth, setViewMonth] = React.useState<{ jy: number; jm: number }>({
+    jy: todayJalali.jy,
+    jm: todayJalali.jm,
+  });
+
+  // اسلات‌های تک‌خدمتی / دستی
+  const [slots, setSlots] = React.useState<PublicSlotOption[]>([]);
+  const [slotsLoading, setSlotsLoading] = React.useState(false);
+  const [slotsReason, setSlotsReason] = React.useState<string | null>(null);
+
+  // بسته‌های زنجیره‌ای هوشمند
+  const [chainPackages, setChainPackages] = React.useState<
+    ChainedBookingPackage[]
+  >([]);
+  const [chainAltDays, setChainAltDays] = React.useState<
+    AlternativeDaySuggestion[]
+  >([]);
+  const [chainLoading, setChainLoading] = React.useState(false);
+  const [chainReason, setChainReason] = React.useState<string | null>(null);
+
+  // اطلاعات مراجع و OTP
+  const [fullName, setFullName] = React.useState("");
+  const [phone, setPhone] = React.useState("");
+  const [otpSent, setOtpSent] = React.useState(false);
+  const [otpCode, setOtpCode] = React.useState("");
+  const [otpSending, setOtpSending] = React.useState(false);
+  const [gender, setGender] = React.useState("NONE");
+  const [birthDate, setBirthDate] = React.useState("");
+  const [nationalId, setNationalId] = React.useState("");
+  const [notes, setNotes] = React.useState("");
+
+  // ثبت نهایی
+  const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const [receipt, setReceipt] = React.useState<{
+    clinicName: string;
+    statusLabel: string;
+    totalDepositAmount: number;
+    items: Array<{
+      serviceTitle: string;
+      subServiceTitles: string[];
+      jalaliDate: string;
+      startTime: string;
+      endTime: string;
+    }>;
+  } | null>(null);
+
+  const normalizedNationalId = normalizePersianDigits(nationalId)
+    .replace(/\D/g, "")
+    .trim();
+  const isNationalIdInvalid =
+    normalizedNationalId !== "" && !isValidNationalId(normalizedNationalId);
+
+  const serviceMap = React.useMemo(
+    () => new Map(services.map((s) => [s.id, s])),
+    [services]
+  );
+
+  function getCartItemMetrics(item: CartServiceItem) {
+    const srv = serviceMap.get(item.serviceId);
+    if (!srv) return { duration: 30, price: 0, subTitles: [] as string[] };
+    const selectedSubs = srv.subServices.filter((s) =>
+      item.subServiceIds.includes(s.id)
+    );
+    if (selectedSubs.length === 0) {
+      return { duration: srv.durationMinutes, price: 0, subTitles: [] };
+    }
+    const duration = selectedSubs.reduce(
+      (acc, s) => acc + (s.durationMinutes ?? srv.durationMinutes),
+      0
+    );
+    const price = selectedSubs.reduce((acc, s) => acc + (s.price || 0), 0);
+    return {
+      duration,
+      price,
+      subTitles: selectedSubs.map((s) => s.title),
+    };
+  }
+
+  const cartSummary = React.useMemo(() => {
+    let totalDuration = 0;
+    let totalPrice = 0;
+    for (const item of cart) {
+      const m = getCartItemMetrics(item);
+      totalDuration += m.duration;
+      totalPrice += m.price;
+    }
+    return { totalDuration, totalPrice, count: cart.length };
+  }, [cart, serviceMap]);
+
+  const monthCells = React.useMemo(
+    () => buildJalaliMonthCells(viewMonth.jy, viewMonth.jm, todayJalali),
+    [viewMonth.jy, viewMonth.jm, todayJalali]
+  );
+
+  const monthsAhead =
+    (viewMonth.jy - todayJalali.jy) * 12 + (viewMonth.jm - todayJalali.jm);
+  const canGoPrevMonth = monthsAhead > 0;
+  const canGoNextMonth = monthsAhead < 6;
+
+  const isMultiChainView = cart.length > 1 && multiTimeMode === "chain";
+  const activeCartItem = cart[activeSlotIdx] || null;
+
+  function jumpToDate(nextDate: string) {
+    const parts = nextDate.split("/").map(Number);
+    if (parts.length === 3 && parts[0] && parts[1]) {
+      setViewMonth({ jy: parts[0], jm: parts[1] });
+    }
+    if (isMultiChainView) {
+      setChainDate(nextDate);
+    } else {
+      setCart((prev) =>
+        prev.map((it, idx) =>
+          idx === activeSlotIdx ? { ...it, dateInput: nextDate, slot: null } : it
+        )
+      );
+    }
+  }
+
+  function handlePrevMonth() {
+    if (!canGoPrevMonth) return;
+    const nextJy = viewMonth.jm === 1 ? viewMonth.jy - 1 : viewMonth.jy;
+    const nextJm = viewMonth.jm === 1 ? 12 : viewMonth.jm - 1;
+    setViewMonth({ jy: nextJy, jm: nextJm });
+    const isCurrentMonth =
+      nextJy === todayJalali.jy && nextJm === todayJalali.jm;
+    jumpToDate(isCurrentMonth ? todayKey : formatJalaliKey(nextJy, nextJm, 1));
+  }
+
+  function handleNextMonth() {
+    if (!canGoNextMonth) return;
+    const nextJy = viewMonth.jm === 12 ? viewMonth.jy + 1 : viewMonth.jy;
+    const nextJm = viewMonth.jm === 12 ? 1 : viewMonth.jm + 1;
+    setViewMonth({ jy: nextJy, jm: nextJm });
+    jumpToDate(formatJalaliKey(nextJy, nextJm, 1));
+  }
+
+  const filteredServices = React.useMemo(() => {
+    const q = serviceSearch.trim().toLowerCase();
+    if (!q) return services;
+    return services.filter(
+      (s) =>
+        s.title.toLowerCase().includes(q) ||
+        s.subServices.some((sub) => sub.title.toLowerCase().includes(q))
+    );
+  }, [services, serviceSearch]);
+
+  const effectivePaymentInfo = React.useMemo(() => {
+    let totalAmount = 0;
+    let primaryPolicy: "FORFEIT" | "WALLET_CREDIT" | "REFUND" =
+      settings.noShowPolicy;
+
+    for (const item of cart) {
+      const resolvedTherapistId =
+        item.slot?.therapistId || (item.staffId !== "ANY" ? item.staffId : null);
+      const staffRule = resolvedTherapistId
+        ? settings.staffDepositRules.find(
+            (r) => r.clinicUserId === resolvedTherapistId
+          )
+        : undefined;
+
+      const mode = staffRule ? staffRule.paymentMode : settings.paymentMode;
+      const depositVal = staffRule
+        ? staffRule.depositAmount
+        : settings.depositAmount;
+      if (
+        staffRule &&
+        staffRule.noShowPolicy &&
+        staffRule.noShowPolicy !== "INHERIT"
+      ) {
+        primaryPolicy = staffRule.noShowPolicy;
+      }
+
+      const { price } = getCartItemMetrics(item);
+      if (mode === "DEPOSIT_FIXED") totalAmount += Math.max(0, depositVal);
+      else if (mode === "DEPOSIT_PERCENT")
+        totalAmount += Math.max(0, Math.round((price * depositVal) / 100));
+      else if (mode === "FULL") totalAmount += Math.max(0, price);
+    }
+
+    return { amount: totalAmount, policy: primaryPolicy };
+  }, [cart, settings, serviceMap]);
+
+  const needsPaymentStep = effectivePaymentInfo.amount > 0;
+
+  function getStaffDepositBadge(staffId: string): string | null {
+    const rule = settings.staffDepositRules.find(
+      (r) => r.clinicUserId === staffId
+    );
+    const mode = rule ? rule.paymentMode : settings.paymentMode;
+    if (mode === "NONE") return null;
+    if (mode === "FULL") return "پرداخت کامل";
+    return "نیازمند بیعانه";
+  }
+
+  // ۱. دریافت بسته‌های زنجیره‌ای هوشمند در حالت چندخدمتی
+  React.useEffect(() => {
+    if (step !== 3 || !isMultiChainView || !chainDate) return;
+
+    let cancelled = false;
+    setChainLoading(true);
+    setChainReason(null);
+    setChainPackages([]);
+    setChainAltDays([]);
+
+    getPublicChainedSlotsAction({
+      slug: settings.slug,
+      dateInput: chainDate,
+      items: cart.map((it) => {
+        const m = getCartItemMetrics(it);
+        return {
+          serviceId: it.serviceId,
+          subServiceId: it.subServiceIds[0] || null,
+          therapistId: it.staffId,
+          durationOverrideMinutes:
+            it.subServiceIds.length > 1 ? m.duration : null,
+        };
+      }),
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setChainPackages(res.packages || []);
+        setChainAltDays(res.alternativeDays || []);
+        setChainReason(res.reason || null);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setChainReason("خطا در محاسبه پیشنهادهای هوشمند.");
+      })
+      .finally(() => {
+        if (!cancelled) setChainLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [step, isMultiChainView, chainDate, settings.slug, cart.length]);
+
+  // ۲. دریافت اسلات‌های تک‌خدمتی یا حالت دستی
+  React.useEffect(() => {
+    if (
+      step !== 3 ||
+      isMultiChainView ||
+      !activeCartItem ||
+      !activeCartItem.dateInput
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    setSlotsLoading(true);
+    setSlotsReason(null);
+
+    const metrics = getCartItemMetrics(activeCartItem);
+    const durationOverride =
+      activeCartItem.subServiceIds.length > 1 ? metrics.duration : null;
+
+    const sameDayOtherSlots = cart
+      .filter(
+        (it, idx) =>
+          idx !== activeSlotIdx &&
+          it.slot !== null &&
+          it.dateInput === activeCartItem.dateInput
+      )
+      .map((it) => ({
+        startTime: it.slot!.startTime,
+        endTime: it.slot!.endTime,
+      }));
+
+    const prevItem = activeSlotIdx > 0 ? cart[activeSlotIdx - 1] : null;
+    const preferredAfterTime =
+      prevItem?.slot && prevItem.dateInput === activeCartItem.dateInput
+        ? prevItem.slot.endTime
+        : null;
+
+    getPublicAvailableSlotsAction({
+      slug: settings.slug,
+      serviceId: activeCartItem.serviceId,
+      subServiceId: activeCartItem.subServiceIds[0] || null,
+      therapistId: activeCartItem.staffId,
+      dateInput: activeCartItem.dateInput,
+      durationOverrideMinutes: durationOverride,
+      excludeWindows: sameDayOtherSlots,
+      preferredAfterTime,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setSlots(res.slots || []);
+        setSlotsReason(res.reason || null);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setSlots([]);
+        setSlotsReason("خطا در دریافت ساعت‌های خالی.");
+      })
+      .finally(() => {
+        if (!cancelled) setSlotsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    step,
+    isMultiChainView,
+    settings.slug,
+    activeSlotIdx,
+    activeCartItem?.serviceId,
+    activeCartItem?.staffId,
+    activeCartItem?.dateInput,
+    activeCartItem?.subServiceIds.join(","),
+  ]);
+
+  const suggestedSlots = React.useMemo(
+    () => slots.filter((s) => s.isSuggestedConsecutive),
+    [slots]
+  );
+  const morningSlots = React.useMemo(
+    () => slots.filter((s) => Number(s.startTime.split(":")[0]) < 13),
+    [slots]
+  );
+  const afternoonSlots = React.useMemo(
+    () => slots.filter((s) => Number(s.startTime.split(":")[0]) >= 13),
+    [slots]
+  );
+
+  function handleSelectChainedPackage(pkg: ChainedBookingPackage) {
+    setCart((prev) =>
+      prev.map((it) => {
+        const leg = pkg.legs.find((l) => l.serviceId === it.serviceId);
+        if (!leg) return it;
+        return {
+          ...it,
+          dateInput: chainDate,
+          slot: {
+            startTime: leg.startTime,
+            endTime: leg.endTime,
+            therapistId: leg.therapistId,
+            therapistName: leg.therapistName,
+            spaceId: leg.spaceId,
+          },
+        };
+      })
+    );
+    setStep(4);
+  }
+
+  function handleSelectServiceHeader(srv: PublicBookingService) {
+    if (srv.subServices.length > 1) {
+      setExpandedServiceId((prev) => (prev === srv.id ? "" : srv.id));
+      return;
+    }
+
+    const singleSubIds =
+      srv.subServices.length === 1 ? [srv.subServices[0].id] : [];
+
+    if (!settings.allowMultiService) {
+      setCart([
+        {
+          serviceId: srv.id,
+          subServiceIds: singleSubIds,
+          staffId: "ANY",
+          dateInput: todayKey,
+          slot: null,
+        },
+      ]);
+      setStep(2);
+      return;
+    }
+
+    setCart((prev) => {
+      const exists = prev.some((it) => it.serviceId === srv.id);
+      if (exists) return prev.filter((it) => it.serviceId !== srv.id);
+      return [
+        ...prev,
+        {
+          serviceId: srv.id,
+          subServiceIds: singleSubIds,
+          staffId: "ANY",
+          dateInput: todayKey,
+          slot: null,
+        },
+      ];
+    });
+  }
+
+  function handleToggleSubService(srv: PublicBookingService, subId: string) {
+    if (!settings.allowMultiService && !settings.allowMultiSubService) {
+      setCart([
+        {
+          serviceId: srv.id,
+          subServiceIds: [subId],
+          staffId: "ANY",
+          dateInput: todayKey,
+          slot: null,
+        },
+      ]);
+      setStep(2);
+      return;
+    }
+
+    setCart((prev) => {
+      const existing = prev.find((it) => it.serviceId === srv.id);
+      if (!existing) {
+        const nextItem: CartServiceItem = {
+          serviceId: srv.id,
+          subServiceIds: [subId],
+          staffId: "ANY",
+          dateInput: todayKey,
+          slot: null,
+        };
+        return settings.allowMultiService ? [...prev, nextItem] : [nextItem];
+      }
+
+      const hasSub = existing.subServiceIds.includes(subId);
+      let nextSubIds: string[];
+      if (settings.allowMultiSubService) {
+        nextSubIds = hasSub
+          ? existing.subServiceIds.filter((id) => id !== subId)
+          : [...existing.subServiceIds, subId];
+      } else {
+        nextSubIds = hasSub ? [] : [subId];
+      }
+
+      if (nextSubIds.length === 0) {
+        return prev.filter((it) => it.serviceId !== srv.id);
+      }
+
+      return prev.map((it) =>
+        it.serviceId === srv.id
+          ? { ...it, subServiceIds: nextSubIds, slot: null }
+          : it
+      );
+    });
+  }
+
+  function handlePickSlot(slot: PublicSlotOption) {
+    const updated = cart.map((it, idx) =>
+      idx === activeSlotIdx ? { ...it, slot } : it
+    );
+    setCart(updated);
+
+    const nextUnscheduledIdx = updated.findIndex(
+      (it, idx) => idx > activeSlotIdx && !it.slot
+    );
+    if (nextUnscheduledIdx !== -1) {
+      const chosenDate = updated[activeSlotIdx].dateInput;
+      setCart((prev) =>
+        prev.map((it, idx) =>
+          idx === nextUnscheduledIdx ? { ...it, dateInput: chosenDate } : it
+        )
+      );
+      setActiveSlotIdx(nextUnscheduledIdx);
+      return;
+    }
+
+    const anyRemaining = updated.findIndex((it) => !it.slot);
+    if (anyRemaining !== -1) {
+      setActiveSlotIdx(anyRemaining);
+      return;
+    }
+
+    setStep(4);
+  }
+
+  async function handleSendOtp() {
+    const cleanPhone = normalizeIranPhone(phone);
+    if (!isValidIranPhone(cleanPhone)) {
+      toastManager.add({
+        type: "error",
+        title: "شماره نامعتبر",
+        description: "لطفاً شماره موبایل معتبر وارد کنید.",
+      });
+      return;
+    }
+    setOtpSending(true);
+    const res = await sendBookingOtpAction({
+      slug: settings.slug,
+      phone: cleanPhone,
+    });
+    setOtpSending(false);
+
+    if (!res.success) {
+      toastManager.add({
+        type: "error",
+        title: "خطا در ارسال کد",
+        description: res.error || "ارسال پیامک کد تایید ناموفق بود.",
+      });
+      return;
+    }
+
+    setOtpSent(true);
+    toastManager.add({
+      type: "success",
+      title: "کد تایید ارسال شد",
+      description: `کد تایید به شماره ${cleanPhone} پیامک شد.`,
+    });
+  }
+
+  function validateClientForm(): boolean {
+    if (fullName.trim().length < 3) {
+      toastManager.add({
+        type: "error",
+        title: "نام و نام خانوادگی",
+        description: "وارد کردن نام و نام خانوادگی الزامی است.",
+      });
+      return false;
+    }
+    const cleanPhone = normalizeIranPhone(phone);
+    if (!isValidIranPhone(cleanPhone)) {
+      toastManager.add({
+        type: "error",
+        title: "شماره تماس",
+        description: "شماره موبایل وارد شده معتبر نیست.",
+      });
+      return false;
+    }
+    if (settings.requireOtp && !otpCode.trim()) {
+      toastManager.add({
+        type: "error",
+        title: "کد تایید پیامکی",
+        description: "لطفاً کد تایید ارسال‌شده را وارد کنید.",
+      });
+      return false;
+    }
+    if (settings.genderFieldMode === "REQUIRED" && gender === "NONE") {
+      toastManager.add({
+        type: "error",
+        title: "جنسیت",
+        description: "انتخاب جنسیت الزامی است.",
+      });
+      return false;
+    }
+    if (settings.birthDateFieldMode === "REQUIRED" && !birthDate.trim()) {
+      toastManager.add({
+        type: "error",
+        title: "تاریخ تولد",
+        description: "وارد کردن تاریخ تولد الزامی است.",
+      });
+      return false;
+    }
+    if (settings.nationalIdFieldMode === "REQUIRED" && !normalizedNationalId) {
+      toastManager.add({
+        type: "error",
+        title: "کد ملی",
+        description: "وارد کردن کد ملی الزامی است.",
+      });
+      return false;
+    }
+    if (isNationalIdInvalid) {
+      toastManager.add({
+        type: "error",
+        title: "کد ملی نامعتبر",
+        description: "کد ملی وارد شده معتبر نیست.",
+      });
+      return false;
+    }
+    return true;
+  }
+
+  async function finalizeBooking(paymentTrackingCode?: string) {
+    if (cart.length === 0 || cart.some((it) => !it.slot)) return;
+    setIsSubmitting(true);
+
+    const res = await submitOnlineBookingAction({
+      slug: settings.slug,
+      items: cart.map((it) => {
+        const metrics = getCartItemMetrics(it);
+        return {
+          serviceId: it.serviceId,
+          subServiceIds: it.subServiceIds,
+          therapistId: it.slot?.therapistId || it.staffId,
+          spaceId: it.slot?.spaceId || null,
+          dateInput: it.dateInput,
+          startTime: it.slot!.startTime,
+          durationOverrideMinutes:
+            it.subServiceIds.length > 1 ? metrics.duration : null,
+        };
+      }),
+      fullName: fullName.trim(),
+      phone,
+      otpCode: settings.requireOtp ? otpCode : undefined,
+      gender: gender !== "NONE" ? gender : undefined,
+      birthDate: birthDate.trim() || undefined,
+      nationalId: normalizedNationalId || undefined,
+      notes: notes.trim() || undefined,
+      paymentTrackingCode,
+    });
+
+    setIsSubmitting(false);
+
+    if (!res.success || !res.bookingSummary) {
+      toastManager.add({
+        type: "error",
+        title: "خطا در ثبت نوبت",
+        description: res.error || "ثبت نوبت با خطا مواجه شد.",
+      });
+      return;
+    }
+
+    setReceipt(res.bookingSummary);
+    setStep(6);
+  }
+
+  function handleContinueFromClientForm(e: React.FormEvent) {
+    e.preventDefault();
+    if (!validateClientForm()) return;
+
+    if (needsPaymentStep) {
+      setStep(5);
+    } else {
+      void finalizeBooking();
+    }
+  }
+
+  const fullAddressText = [clinic.province, clinic.city, clinic.address]
+    .filter(Boolean)
+    .join("، ");
+
+  const mapQuery = encodeURIComponent(
+    fullAddressText ? `${clinic.name} ${fullAddressText}` : clinic.name
+  );
+  const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${mapQuery}`;
+  const neshanMapsUrl = `https://neshan.org/maps/search/${mapQuery}`;
+
+  const hasContactInfo = Boolean(
+    clinic.landlinePhone ||
+      clinic.secondaryPhone ||
+      fullAddressText ||
+      clinic.instagram ||
+      clinic.website
+  );
+
+  const totalSteps = needsPaymentStep ? 5 : 4;
+  const progressPercent = Math.min(100, Math.round((step / totalSteps) * 100));
+  const isDark = mounted && resolvedTheme === "dark";
+
+  const selectedCalendarDate = isMultiChainView
+    ? chainDate
+    : activeCartItem?.dateInput || todayKey;
+
+  return (
+    <div
+      dir="rtl"
+      className="min-h-screen bg-background text-foreground transition-colors duration-200"
+    >
+      <div className="mx-auto w-full max-w-2xl space-y-5 px-4 py-5 pb-12 sm:py-8">
+        {/* هدر کلینیک */}
+        <header className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <div className="flex size-13 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/80 bg-muted/40">
+              {clinic.logoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={clinic.logoUrl}
+                  alt={clinic.name}
+                  className="size-full object-contain p-1.5"
+                />
+              ) : (
+                <Building2 className="size-6 text-primary" />
+              )}
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <h1 className="truncate text-base font-bold tracking-tight text-foreground sm:text-lg">
+                {clinic.name}
+              </h1>
+              <p className="text-xs text-muted-foreground">
+                سامانه نوبت‌دهی آنلاین
+              </p>
+            </div>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="size-10 shrink-0 rounded-xl"
+            aria-label={isDark ? "تغییر به حالت روشن" : "تغییر به حالت تیره"}
+            onClick={() => setTheme(isDark ? "light" : "dark")}
+          >
+            {mounted ? (
+              isDark ? (
+                <Sun className="size-4 text-amber-400" />
+              ) : (
+                <Moon className="size-4 text-muted-foreground" />
+              )
+            ) : (
+              <Sun className="size-4 opacity-0" />
+            )}
+          </Button>
+        </header>
+
+        {settings.welcomeMessage && step < 6 && (
+          <div className="flex items-start gap-2.5 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-relaxed text-foreground">
+            <Info className="mt-0.5 size-4 shrink-0 text-primary" />
+            <span>{settings.welcomeMessage}</span>
+          </div>
+        )}
+
+        {/* نوار پیشرفت مراحل */}
+        {step < 6 && (
+          <div className="space-y-2.5 rounded-2xl border border-border/80 bg-card px-4 py-3.5 shadow-2xs">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-primary">
+                مرحله {step.toLocaleString("fa-IR")} از{" "}
+                {totalSteps.toLocaleString("fa-IR")}
+              </span>
+              <span className="font-medium text-muted-foreground">
+                {step === 1 && "انتخاب خدمات"}
+                {step === 2 && "انتخاب متخصص / پرسنل"}
+                {step === 3 && "انتخاب تاریخ و ساعت"}
+                {step === 4 && "اطلاعات مراجع"}
+                {step === 5 && "پرداخت بیعانه / هزینه"}
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-primary transition-all duration-300 ease-out"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* مرحله ۱: انتخاب خدمات */}
+        {step === 1 && (
+          <section className="space-y-4 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
+            <div className="flex items-center gap-2">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                <Stethoscope className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  {settings.allowMultiService
+                    ? "خدمات مورد نظر خود را انتخاب کنید"
+                    : "خدمت مورد نظر خود را انتخاب کنید"}
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  {settings.allowMultiService
+                    ? "می‌توانید چند خدمت و زیرسرویس را هم‌زمان انتخاب کنید تا زمان پیوسته پیشنهاد شود"
+                    : settings.allowMultiSubService
+                    ? "می‌توانید چند زیرسرویس را هم‌زمان انتخاب کنید تا مجموع زمان آن‌ها محاسبه شود"
+                    : "برای شروع رزرو، خدمت مورد نظر را انتخاب کنید"}
+                </p>
+              </div>
+            </div>
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="جستجوی خدمت..."
+                className="h-11 rounded-xl ps-9"
+                value={serviceSearch}
+                onChange={(e) => setServiceSearch(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-2.5">
+              {filteredServices.length === 0 ? (
+                <div className="rounded-xl border border-dashed py-10 text-center text-xs text-muted-foreground">
+                  خدمتی با این عنوان یافت نشد.
+                </div>
+              ) : (
+                filteredServices.map((srv) => {
+                  const inCart = cart.find((it) => it.serviceId === srv.id);
+                  const isExpanded =
+                    expandedServiceId === srv.id || Boolean(inCart);
+
+                  return (
+                    <div
+                      key={srv.id}
+                      className={cn(
+                        "rounded-xl border transition-all duration-150",
+                        inCart
+                          ? "border-primary bg-primary/5 ring-1 ring-primary/20"
+                          : "border-border/80 bg-background/50 hover:border-primary/40"
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSelectServiceHeader(srv)}
+                        className="flex min-h-[56px] w-full items-center justify-between gap-3 p-3.5 text-start"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-foreground">
+                              {srv.title}
+                            </span>
+                            {inCart && (
+                              <Badge className="text-[10px]">
+                                انتخاب‌شده
+                                {inCart.subServiceIds.length > 1
+                                  ? ` (${inCart.subServiceIds.length.toLocaleString(
+                                      "fa-IR"
+                                    )} مورد)`
+                                  : ""}
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                            <span className="inline-flex items-center gap-1 tabular-nums">
+                              <Clock className="size-3.5" />
+                              {srv.durationMinutes.toLocaleString("fa-IR")} دقیقه
+                            </span>
+                            {srv.subServices.length > 1 && (
+                              <Badge variant="secondary" className="text-[10px]">
+                                {srv.subServices.length.toLocaleString("fa-IR")} زیرخدمت
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+                        <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
+                      </button>
+
+                      {isExpanded && srv.subServices.length > 1 && (
+                        <div className="space-y-2 border-t border-border/70 px-3.5 py-3">
+                          <div className="text-[11px] font-semibold text-muted-foreground">
+                            {settings.allowMultiSubService
+                              ? "زیرخدمت‌های مورد نظر را انتخاب کنید (امکان انتخاب چند مورد):"
+                              : "زیرخدمت مورد نظر را انتخاب کنید:"}
+                          </div>
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            {srv.subServices.map((sub) => {
+                              const checked = Boolean(
+                                inCart?.subServiceIds.includes(sub.id)
+                              );
+                              const subDuration =
+                                sub.durationMinutes ?? srv.durationMinutes;
+                              return (
+                                <button
+                                  key={sub.id}
+                                  type="button"
+                                  onClick={() =>
+                                    handleToggleSubService(srv, sub.id)
+                                  }
+                                  className={cn(
+                                    "flex min-h-[46px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition-colors",
+                                    checked
+                                      ? "border-primary bg-primary text-primary-foreground"
+                                      : "border-border/80 bg-card hover:border-primary/50"
+                                  )}
+                                >
+                                  <div className="flex items-center gap-2 text-start">
+                                    <span
+                                      className={cn(
+                                        "flex size-4 shrink-0 items-center justify-center rounded border",
+                                        checked
+                                          ? "border-primary-foreground bg-primary-foreground text-primary"
+                                          : "border-muted-foreground/40"
+                                      )}
+                                    >
+                                      {checked && <Check className="size-3" />}
+                                    </span>
+                                    <div>
+                                      <div className="font-medium">
+                                        {sub.title}
+                                      </div>
+                                      <div className="text-[10px] opacity-80 tabular-nums">
+                                        {subDuration.toLocaleString("fa-IR")}{" "}
+                                        دقیقه
+                                      </div>
+                                    </div>
+                                  </div>
+                                  {sub.price > 0 && (
+                                    <span className="inline-flex shrink-0 items-center gap-1 font-mono tabular-nums">
+                                      {sub.price.toLocaleString("fa-IR")}
+                                      <TomanIcon className="size-3.5" />
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {cart.length > 0 && (
+              <div className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-primary/5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-0.5 text-xs">
+                  <div className="font-bold text-foreground">
+                    {cartSummary.count.toLocaleString("fa-IR")} خدمت انتخاب‌شده —{" "}
+                    <span className="text-primary tabular-nums">
+                      مجموع {cartSummary.totalDuration.toLocaleString("fa-IR")}{" "}
+                      دقیقه
+                    </span>
+                  </div>
+                  {cartSummary.totalPrice > 0 && (
+                    <div className="inline-flex items-center gap-1 text-muted-foreground tabular-nums">
+                      مبلغ کل خدمات: {cartSummary.totalPrice.toLocaleString("fa-IR")}
+                      <TomanIcon className="size-3.5" />
+                    </div>
+                  )}
+                </div>
+
+                <Button
+                  type="button"
+                  className="h-11 gap-2 rounded-xl px-5 text-xs font-bold"
+                  onClick={() => setStep(2)}
+                >
+                  ادامه و انتخاب پرسنل
+                  <ArrowLeft className="size-4" />
+                </Button>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* مرحله ۲: انتخاب پرسنل */}
+        {step === 2 && (
+          <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
+            <div className="flex items-center gap-2">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                <Users className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  انتخاب متخصص / پرسنل
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  {cart.length > 1
+                    ? "برای هر خدمت، متخصص مورد نظر خود را مشخص کنید"
+                    : "متخصص مورد نظر خود را انتخاب کنید"}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              {cart.map((item, idx) => {
+                const srv = serviceMap.get(item.serviceId);
+                const eligible = staff.filter(
+                  (st) =>
+                    st.hasAllServicesAccess ||
+                    st.assignedServiceIds.includes(item.serviceId)
+                );
+
+                return (
+                  <div
+                    key={item.serviceId}
+                    className="space-y-2.5 rounded-xl border border-border/80 bg-muted/20 p-3.5"
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <strong className="text-foreground">
+                        {cart.length > 1
+                          ? `${(idx + 1).toLocaleString("fa-IR")}. `
+                          : ""}
+                        {srv?.title}
+                      </strong>
+                      <span className="text-muted-foreground tabular-nums">
+                        {getCartItemMetrics(item).duration.toLocaleString("fa-IR")}{" "}
+                        دقیقه
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCart((prev) =>
+                            prev.map((c, i) =>
+                              i === idx ? { ...c, staffId: "ANY", slot: null } : c
+                            )
+                          );
+                          if (cart.length === 1) {
+                            setActiveSlotIdx(0);
+                            setViewMonth({
+                              jy: todayJalali.jy,
+                              jm: todayJalali.jm,
+                            });
+                            setStep(3);
+                          }
+                        }}
+                        className={cn(
+                          "flex min-h-[54px] w-full items-center justify-between rounded-xl border p-3 text-start transition-all",
+                          item.staffId === "ANY"
+                            ? "border-primary bg-primary/8 ring-1 ring-primary/20"
+                            : "border-border/80 bg-card hover:border-primary/40"
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+                            <Sparkles className="size-4" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold text-foreground">
+                              اولین نوبت آزاد (فرقی ندارد)
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">
+                              سریع‌ترین زمان خالی این خدمت
+                            </div>
+                          </div>
+                        </div>
+                        {item.staffId === "ANY" && (
+                          <Check className="size-4 text-primary" />
+                        )}
+                      </button>
+
+                      {eligible.map((st) => {
+                        const depositBadge = getStaffDepositBadge(st.id);
+                        const active = item.staffId === st.id;
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => {
+                              setCart((prev) =>
+                                prev.map((c, i) =>
+                                  i === idx
+                                    ? { ...c, staffId: st.id, slot: null }
+                                    : c
+                                )
+                              );
+                              if (cart.length === 1) {
+                                setActiveSlotIdx(0);
+                                setViewMonth({
+                                  jy: todayJalali.jy,
+                                  jm: todayJalali.jm,
+                                });
+                                setStep(3);
+                              }
+                            }}
+                            className={cn(
+                              "flex min-h-[54px] w-full items-center justify-between rounded-xl border p-3 text-start transition-all",
+                              active
+                                ? "border-primary bg-primary/8 ring-1 ring-primary/20"
+                                : "border-border/80 bg-card hover:border-primary/40"
+                            )}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                                <User className="size-4" />
+                              </div>
+                              <div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-xs font-bold text-foreground">
+                                    {st.fullName}
+                                  </span>
+                                  {depositBadge && (
+                                    <Badge
+                                      variant="secondary"
+                                      className="text-[10px]"
+                                    >
+                                      {depositBadge}
+                                    </Badge>
+                                  )}
+                                </div>
+                                <div className="text-[11px] text-muted-foreground">
+                                  {st.specialty || st.jobTitle}
+                                </div>
+                              </div>
+                            </div>
+                            {active && <Check className="size-4 text-primary" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-col-reverse gap-2.5 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full gap-2 rounded-xl text-xs font-semibold sm:w-auto sm:px-5"
+                onClick={() => setStep(1)}
+              >
+                <ArrowRight className="size-4" />
+                بازگشت به انتخاب خدمات
+              </Button>
+
+              <Button
+                type="button"
+                className="h-11 w-full gap-2 rounded-xl text-xs font-bold sm:w-auto sm:px-6"
+                onClick={() => {
+                  setActiveSlotIdx(0);
+                  setMultiTimeMode("chain");
+                  setChainDate(todayKey);
+                  setViewMonth({ jy: todayJalali.jy, jm: todayJalali.jm });
+                  setStep(3);
+                }}
+              >
+                ادامه و انتخاب تاریخ و ساعت
+                <ArrowLeft className="size-4" />
+              </Button>
+            </div>
+          </section>
+        )}
+
+        {/* مرحله ۳: انتخاب تاریخ و ساعت */}
+        {step === 3 && activeCartItem && (
+          <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
+            <div className="flex items-center gap-2">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                <CalendarDays className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  انتخاب تاریخ و ساعت
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  {isMultiChainView
+                    ? "بسته‌های زمانی پیوسته برای انجام هم‌زمان همه خدمات شما"
+                    : "روز مورد نظر را انتخاب کنید تا ساعت‌های آزاد نمایش داده شوند"}
+                </p>
+              </div>
+            </div>
+
+            {/* سوییچ بین حالت هوشمند یکجا و انتخاب دستی جداگانه (فقط برای چندخدمتی) */}
+            {cart.length > 1 && (
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-border/80 bg-muted/30 p-1">
+                <button
+                  type="button"
+                  onClick={() => setMultiTimeMode("chain")}
+                  className={cn(
+                    "flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-all",
+                    multiTimeMode === "chain"
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Sparkles className="size-3.5" />
+                  پیشنهاد هوشمند یکجا
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMultiTimeMode("manual")}
+                  className={cn(
+                    "flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-all",
+                    multiTimeMode === "manual"
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <CalendarDays className="size-3.5" />
+                  انتخاب دستی جداگانه
+                </button>
+              </div>
+            )}
+
+            {/* تب‌های جابه‌جایی بین خدمات در حالت دستی */}
+            {cart.length > 1 && multiTimeMode === "manual" && (
+              <div className="flex flex-wrap gap-2">
+                {cart.map((it, idx) => {
+                  const srv = serviceMap.get(it.serviceId);
+                  const isActive = idx === activeSlotIdx;
+                  return (
+                    <button
+                      key={it.serviceId}
+                      type="button"
+                      onClick={() => setActiveSlotIdx(idx)}
+                      className={cn(
+                        "flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors",
+                        isActive
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : it.slot
+                          ? "border-primary/40 bg-primary/10 text-primary"
+                          : "border-border bg-muted/30 text-muted-foreground"
+                      )}
+                    >
+                      {it.slot && <Check className="size-3.5" />}
+                      <span>{srv?.title}</span>
+                      {it.slot && (
+                        <span className="font-mono text-[11px] opacity-90">
+                          ({it.slot.startTime})
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* تقویم ماهانه شمسی */}
+            <div className="space-y-3 rounded-xl border border-border/80 bg-muted/25 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  className="size-9 rounded-lg"
+                  disabled={!canGoPrevMonth}
+                  onClick={handlePrevMonth}
+                  aria-label="ماه قبل"
+                >
+                  <ChevronRight className="size-4" />
+                </Button>
+
+                <div className="text-sm font-bold text-foreground">
+                  {PERSIAN_MONTHS[viewMonth.jm]}{" "}
+                  {viewMonth.jy.toLocaleString("fa-IR", { useGrouping: false })}
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon-sm"
+                  className="size-9 rounded-lg"
+                  disabled={!canGoNextMonth}
+                  onClick={handleNextMonth}
+                  aria-label="ماه بعد"
+                >
+                  <ChevronLeft className="size-4" />
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-muted-foreground">
+                {PERSIAN_WEEKDAYS_SHORT.map((day, idx) => (
+                  <div
+                    key={day}
+                    className={cn("py-1", idx === 6 && "text-destructive")}
+                  >
+                    {day}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-1.5">
+                {monthCells.map((cell) => {
+                  if (cell.empty) {
+                    return <div key={cell.key} className="h-10" />;
+                  }
+
+                  const active = selectedCalendarDate === cell.jalaliKey;
+
+                  return (
+                    <button
+                      key={cell.key}
+                      type="button"
+                      disabled={cell.isPast}
+                      onClick={() => jumpToDate(cell.jalaliKey)}
+                      className={cn(
+                        "relative flex h-10 items-center justify-center rounded-lg border text-xs font-semibold tabular-nums transition-all duration-150",
+                        cell.isPast
+                          ? "cursor-not-allowed border-transparent bg-transparent text-muted-foreground/35"
+                          : active
+                          ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                          : cell.isFriday
+                          ? "border-destructive/25 bg-destructive/5 text-destructive hover:border-destructive/50"
+                          : "border-border/70 bg-card hover:border-primary/50"
+                      )}
+                    >
+                      <span>{cell.dayNum.toLocaleString("fa-IR")}</span>
+                      {cell.isToday && !active && (
+                        <span className="absolute bottom-1 size-1 rounded-full bg-primary" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* نمایش بسته‌های زنجیره‌ای هوشمند + پیشنهاد روز جایگزین */}
+            {isMultiChainView ? (
+              <div className="space-y-3">
+                {chainLoading ? (
+                  <div className="space-y-2.5">
+                    <Skeleton className="h-24 w-full rounded-xl" />
+                    <Skeleton className="h-24 w-full rounded-xl" />
+                  </div>
+                ) : chainPackages.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {chainPackages.map((pkg, idx) => (
+                      <div
+                        key={pkg.id}
+                        className="space-y-3 rounded-xl border border-border/80 bg-background/60 p-3.5 transition-colors hover:border-primary/50"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-sm font-bold text-primary tabular-nums">
+                              {pkg.startTime} تا {pkg.endTime}
+                            </span>
+                            {pkg.totalGapMinutes === 0 && (
+                              <Badge className="text-[10px]">
+                                پیوسته بدون معطلی
+                              </Badge>
+                            )}
+                            {pkg.hasMergedLegs && (
+                              <Badge variant="secondary" className="text-[10px]">
+                                ادغام‌شده هم‌پرسنل
+                              </Badge>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-muted-foreground">
+                            پیشنهاد {(idx + 1).toLocaleString("fa-IR")}
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5 border-t border-border/60 pt-2.5 text-xs">
+                          {pkg.legs.map((leg) => (
+                            <div
+                              key={leg.serviceId}
+                              className="flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <span className="font-medium text-foreground">
+                                {serviceMap.get(leg.serviceId)?.title}
+                                {leg.therapistName ? (
+                                  <span className="text-muted-foreground">
+                                    {" "}
+                                    ({leg.therapistName})
+                                  </span>
+                                ) : null}
+                              </span>
+                              <span className="font-mono text-muted-foreground tabular-nums">
+                                {leg.startTime} تا {leg.endTime}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-10 w-full rounded-xl text-xs font-bold"
+                          onClick={() => handleSelectChainedPackage(pkg)}
+                        >
+                          <Check className="ml-1.5 size-4" />
+                          انتخاب این بسته زمانی
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-4 rounded-xl border border-dashed border-primary/30 bg-primary/5 p-4 text-xs">
+                    <div className="flex items-start gap-2 leading-relaxed text-foreground">
+                      <Info className="mt-0.5 size-4 shrink-0 text-primary" />
+                      <span>
+                        {chainReason ||
+                          "در این تاریخ امکان انجام هم‌زمان همه خدمات وجود ندارد."}
+                      </span>
+                    </div>
+
+                    {chainAltDays.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="font-bold text-primary">
+                          نزدیک‌ترین روزهای آزاد برای کل خدمات شما:
+                        </div>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                          {chainAltDays.map((alt) => (
+                            <button
+                              key={alt.jalaliDate}
+                              type="button"
+                              onClick={() => jumpToDate(alt.jalaliDate)}
+                              className="flex flex-col items-start gap-1 rounded-xl border border-primary/30 bg-card p-3 text-start transition-colors hover:border-primary hover:bg-primary/5"
+                            >
+                              <span className="font-bold text-foreground">
+                                {alt.weekdayName} {alt.jalaliDate}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground">
+                                شروع از{" "}
+                                <strong className="font-mono text-primary">
+                                  {alt.firstStartTime}
+                                </strong>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* نمایش اسلات‌های تک‌خدمتی یا حالت دستی */
+              <div className="space-y-4">
+                {slotsLoading ? (
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                    {Array.from({ length: 8 }).map((_, i) => (
+                      <Skeleton key={i} className="h-11 rounded-xl" />
+                    ))}
+                  </div>
+                ) : slots.length === 0 ? (
+                  <div className="rounded-xl border border-dashed bg-muted/20 p-6 text-center text-xs leading-relaxed text-muted-foreground">
+                    {slotsReason ||
+                      "در این تاریخ زمان خالی یافت نشد. لطفاً روز دیگری را انتخاب کنید."}
+                  </div>
+                ) : (
+                  <>
+                    {suggestedSlots.length > 0 && (
+                      <div className="space-y-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
+                          <Sparkles className="size-3.5" />
+                          پیشنهاد پیوسته (متناسب با نوبت قبلی شما)
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                          {suggestedSlots.map((slot) => (
+                            <button
+                              key={`sug-${slot.startTime}-${slot.therapistId}`}
+                              type="button"
+                              onClick={() => handlePickSlot(slot)}
+                              className="flex h-11 items-center justify-center rounded-xl border border-primary bg-primary/10 font-mono text-sm font-bold text-primary tabular-nums transition-all hover:bg-primary hover:text-primary-foreground"
+                            >
+                              {slot.startTime}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {morningSlots.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="text-xs font-semibold text-muted-foreground">
+                          نوبت صبح
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                          {morningSlots.map((slot) => {
+                            const active =
+                              activeCartItem.slot?.startTime === slot.startTime;
+                            return (
+                              <button
+                                key={`${slot.startTime}-${slot.therapistId}`}
+                                type="button"
+                                onClick={() => handlePickSlot(slot)}
+                                className={cn(
+                                  "flex h-11 items-center justify-center rounded-xl border font-mono text-sm font-semibold tabular-nums transition-all duration-150",
+                                  active
+                                    ? "border-primary bg-primary text-primary-foreground"
+                                    : "border-border/80 bg-background hover:border-primary hover:bg-primary/5"
+                                )}
+                              >
+                                {slot.startTime}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {afternoonSlots.length > 0 && (
+                      <div className="space-y-2">
+                        <div className="text-xs font-semibold text-muted-foreground">
+                          نوبت عصر
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                          {afternoonSlots.map((slot) => {
+                            const active =
+                              activeCartItem.slot?.startTime === slot.startTime;
+                            return (
+                              <button
+                                key={`${slot.startTime}-${slot.therapistId}`}
+                                type="button"
+                                onClick={() => handlePickSlot(slot)}
+                                className={cn(
+                                  "flex h-11 items-center justify-center rounded-xl border font-mono text-sm font-semibold tabular-nums transition-all duration-150",
+                                  active
+                                    ? "border-primary bg-primary text-primary-foreground"
+                                    : "border-border/80 bg-background hover:border-primary hover:bg-primary/5"
+                                )}
+                              >
+                                {slot.startTime}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            <div className="border-t border-border/70 pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full gap-2 rounded-xl text-xs font-semibold sm:w-auto sm:px-5"
+                onClick={() => setStep(2)}
+              >
+                <ArrowRight className="size-4" />
+                بازگشت به انتخاب پرسنل
+              </Button>
+            </div>
+          </section>
+        )}
+
+        {/* مرحله ۴: اطلاعات مراجع */}
+        {step === 4 && (
+          <form
+            onSubmit={handleContinueFromClientForm}
+            className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5"
+          >
+            <div className="flex items-center gap-2">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                <User className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  تکمیل اطلاعات مراجع
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  مشخصات خود را برای ثبت نهایی نوبت وارد کنید
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-xl border border-border/70 bg-muted/35 p-3.5 text-xs">
+              {cart.map((it) => {
+                const srv = serviceMap.get(it.serviceId);
+                const m = getCartItemMetrics(it);
+                return (
+                  <div
+                    key={it.serviceId}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span className="font-semibold text-foreground">
+                      {srv?.title}
+                      {m.subTitles.length > 0
+                        ? ` (${m.subTitles.join("، ")})`
+                        : ""}
+                    </span>
+                    <span className="font-mono font-semibold text-primary tabular-nums">
+                      {it.dateInput} — {it.slot?.startTime}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="bk-fullname">
+                  نام و نام خانوادگی *
+                </FieldLabel>
+                <Input
+                  id="bk-fullname"
+                  className="h-11 rounded-xl"
+                  placeholder="مثلاً: سارا محمدی"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  required
+                />
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="bk-phone">شماره تماس *</FieldLabel>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <div className="flex-1">
+                    <MobileNumberInput
+                      id="bk-phone"
+                      value={phone}
+                      onValueChange={(val: string) => setPhone(val)}
+                    />
+                  </div>
+                  {settings.requireOtp && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={otpSending}
+                      onClick={handleSendOtp}
+                      className="h-11 shrink-0 rounded-xl"
+                    >
+                      {otpSending ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="ml-1.5 size-4" />
+                      )}
+                      {otpSent ? "ارسال مجدد کد" : "ارسال کد تایید"}
+                    </Button>
+                  )}
+                </div>
+              </Field>
+
+              {settings.requireOtp && otpSent && (
+                <Field>
+                  <FieldLabel htmlFor="bk-otp">کد تایید پیامکی *</FieldLabel>
+                  <Input
+                    id="bk-otp"
+                    dir="ltr"
+                    inputMode="numeric"
+                    maxLength={6}
+                    className="h-11 rounded-xl font-mono"
+                    placeholder="کد ۶ رقمی"
+                    value={otpCode}
+                    onChange={(e) =>
+                      setOtpCode(normalizePersianDigits(e.target.value))
+                    }
+                    required
+                  />
+                </Field>
+              )}
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {settings.genderFieldMode !== "HIDDEN" && (
+                  <Field>
+                    <FieldLabel htmlFor="bk-gender">
+                      جنسیت{" "}
+                      {settings.genderFieldMode === "REQUIRED"
+                        ? "*"
+                        : "(اختیاری)"}
+                    </FieldLabel>
+                    <Select
+                      value={gender}
+                      items={[
+                        { value: "NONE", label: "انتخاب کنید" },
+                        { value: "FEMALE", label: "خانم" },
+                        { value: "MALE", label: "آقا" },
+                      ]}
+                      onValueChange={(v) => setGender(v || "NONE")}
+                    >
+                      <SelectTrigger
+                        id="bk-gender"
+                        className="h-11 w-full rounded-xl"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="NONE">انتخاب کنید</SelectItem>
+                        <SelectItem value="FEMALE">خانم</SelectItem>
+                        <SelectItem value="MALE">آقا</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+
+                {settings.birthDateFieldMode !== "HIDDEN" && (
+                  <Field>
+                    <FieldLabel htmlFor="bk-birth">
+                      تاریخ تولد{" "}
+                      {settings.birthDateFieldMode === "REQUIRED"
+                        ? "*"
+                        : "(اختیاری)"}
+                    </FieldLabel>
+                    <Input
+                      id="bk-birth"
+                      dir="ltr"
+                      className="h-11 rounded-xl font-mono"
+                      placeholder="1375/05/12"
+                      value={birthDate}
+                      onChange={(e) =>
+                        setBirthDate(normalizePersianDigits(e.target.value))
+                      }
+                    />
+                    <FieldDescription className="text-[11px]">
+                      فرمت شمسی: سال/ماه/روز
+                    </FieldDescription>
+                  </Field>
+                )}
+              </div>
+
+              {settings.nationalIdFieldMode !== "HIDDEN" && (
+                <Field data-invalid={isNationalIdInvalid || undefined}>
+                  <FieldLabel htmlFor="bk-natid">
+                    کد ملی{" "}
+                    {settings.nationalIdFieldMode === "REQUIRED"
+                      ? "*"
+                      : "(اختیاری)"}
+                  </FieldLabel>
+                  <Input
+                    id="bk-natid"
+                    dir="ltr"
+                    maxLength={10}
+                    inputMode="numeric"
+                    className="h-11 rounded-xl font-mono"
+                    placeholder="۱۰ رقم کد ملی"
+                    aria-invalid={isNationalIdInvalid}
+                    value={nationalId}
+                    onChange={(e) =>
+                      setNationalId(normalizePersianDigits(e.target.value))
+                    }
+                  />
+                  {isNationalIdInvalid && (
+                    <FieldError>کد ملی وارد شده معتبر نیست.</FieldError>
+                  )}
+                </Field>
+              )}
+
+              <Field>
+                <FieldLabel htmlFor="bk-notes">توضیحات (اختیاری)</FieldLabel>
+                <Textarea
+                  id="bk-notes"
+                  rows={2}
+                  className="rounded-xl"
+                  placeholder="اگر نکته خاصی دارید بنویسید..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              </Field>
+            </FieldGroup>
+
+            <div className="flex flex-col-reverse gap-2.5 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full gap-2 rounded-xl text-xs font-semibold sm:w-auto sm:px-5"
+                onClick={() => setStep(3)}
+              >
+                <ArrowRight className="size-4" />
+                بازگشت به تاریخ و ساعت
+              </Button>
+
+              <Button
+                type="submit"
+                disabled={isSubmitting || isNationalIdInvalid}
+                className="h-11 w-full rounded-xl text-sm font-bold sm:w-auto sm:min-w-[200px]"
+              >
+                {isSubmitting && (
+                  <Loader2 className="ml-2 size-4 animate-spin" />
+                )}
+                {needsPaymentStep ? "ادامه و پرداخت بیعانه" : "ثبت نهایی نوبت"}
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {/* مرحله ۵: پرداخت بیعانه */}
+        {step === 5 && (
+          <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
+            <div className="flex items-center gap-2">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                <CreditCard className="size-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  پرداخت آنلاین بیعانه رزرو
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  جزئیات نوبت و مبلغ قابل پرداخت را بررسی کنید
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-border/70 bg-muted/35 p-4 text-xs">
+              {cart.map((it) => {
+                const srv = serviceMap.get(it.serviceId);
+                return (
+                  <div
+                    key={it.serviceId}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <strong className="text-foreground">{srv?.title}</strong>
+                    <span className="font-mono text-foreground tabular-nums">
+                      {it.dateInput} — {it.slot?.startTime}
+                    </span>
+                  </div>
+                );
+              })}
+
+              <div className="flex items-center justify-between border-t border-border/70 pt-3 text-sm">
+                <span className="font-bold text-foreground">
+                  مبلغ قابل پرداخت:
+                </span>
+                <strong className="inline-flex items-center gap-1 font-mono text-base text-primary tabular-nums">
+                  {effectivePaymentInfo.amount.toLocaleString("fa-IR")}
+                  <TomanIcon className="size-4" />
+                </strong>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2.5 rounded-xl border border-primary/25 bg-primary/5 p-3.5 text-xs leading-relaxed text-foreground">
+              <Info className="mt-0.5 size-4 shrink-0 text-primary" />
+              <span>{getPolicyDescription(effectivePaymentInfo.policy)}</span>
+            </div>
+
+            <div className="flex flex-col-reverse gap-2.5 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full gap-2 rounded-xl text-xs font-semibold sm:w-auto sm:px-5"
+                onClick={() => setStep(4)}
+              >
+                <ArrowRight className="size-4" />
+                بازگشت به اطلاعات مراجع
+              </Button>
+
+              <Button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => {
+                  const testRef = `TEST-${Date.now().toString().slice(-6)}`;
+                  void finalizeBooking(testRef);
+                }}
+                className="h-11 w-full rounded-xl text-sm font-bold sm:w-auto sm:min-w-[220px]"
+              >
+                {isSubmitting ? (
+                  <Loader2 className="ml-2 size-4 animate-spin" />
+                ) : (
+                  <Check className="ml-2 size-4" />
+                )}
+                پرداخت و ثبت نهایی نوبت (آزمایشی)
+              </Button>
+            </div>
+          </section>
+        )}
+
+        {/* مرحله ۶: رسید نهایی */}
+        {step === 6 && receipt && (
+          <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-6 text-center shadow-2xs">
+            <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-primary/15 text-primary">
+              <CheckCircle2 className="size-8" />
+            </div>
+
+            <div className="space-y-1">
+              <h2 className="text-lg font-bold text-foreground">
+                درخواست نوبت شما با موفقیت ثبت شد
+              </h2>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                نوبت شما در وضعیت «{receipt.statusLabel}» ثبت گردید و پس از بررسی پذیرش کلینیک نهایی خواهد شد.
+              </p>
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-border/70 bg-muted/35 p-4 text-right text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">کلینیک:</span>
+                <strong className="text-foreground">{receipt.clinicName}</strong>
+              </div>
+
+              {receipt.items.map((it, idx) => (
+                <div
+                  key={idx}
+                  className="space-y-1 border-t border-border/70 pt-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <strong className="text-foreground">
+                      {it.serviceTitle}
+                    </strong>
+                    <span className="font-mono text-foreground tabular-nums">
+                      {it.jalaliDate} — {it.startTime} تا {it.endTime}
+                    </span>
+                  </div>
+                  {it.subServiceTitles.length > 0 && (
+                    <div className="text-[11px] text-muted-foreground">
+                      زیرسرویس‌ها: {it.subServiceTitles.join("، ")}
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {receipt.totalDepositAmount > 0 && (
+                <div className="flex items-center justify-between border-t border-border/70 pt-2.5">
+                  <span className="text-muted-foreground">
+                    بیعانه پرداخت‌شده:
+                  </span>
+                  <strong className="inline-flex items-center gap-1 font-mono text-primary tabular-nums">
+                    {receipt.totalDepositAmount.toLocaleString("fa-IR")}
+                    <TomanIcon className="size-3.5" />
+                  </strong>
+                </div>
+              )}
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 rounded-xl px-6"
+              onClick={() => {
+                setStep(1);
+                setCart([]);
+                setActiveSlotIdx(0);
+                setReceipt(null);
+              }}
+            >
+              رزرو نوبت جدید
+            </Button>
+          </section>
+        )}
+
+        {/* کارت اطلاعات تماس و لوکیشن کلینیک */}
+        {hasContactInfo && (
+          <footer className="space-y-4 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
+            <div className="flex items-center gap-2 border-b border-border/70 pb-3">
+              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                <MapPin className="size-4" />
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-foreground">
+                  اطلاعات تماس و موقعیت مکانی کلینیک
+                </h3>
+                <p className="text-[11px] text-muted-foreground">
+                  راه‌های ارتباطی و مسیریابی مستقیم به {clinic.name}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              {(clinic.landlinePhone || clinic.secondaryPhone) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {clinic.landlinePhone && (
+                    <a
+                      href={`tel:${clinic.landlinePhone}`}
+                      className="inline-flex h-10 items-center gap-2 rounded-xl border border-border/80 bg-background px-3.5 font-mono text-xs font-semibold text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                    >
+                      <Phone className="size-3.5 text-primary" />
+                      <span dir="ltr">{clinic.landlinePhone}</span>
+                    </a>
+                  )}
+                  {clinic.secondaryPhone && (
+                    <a
+                      href={`tel:${clinic.secondaryPhone}`}
+                      className="inline-flex h-10 items-center gap-2 rounded-xl border border-border/80 bg-background px-3.5 font-mono text-xs font-semibold text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                    >
+                      <Phone className="size-3.5 text-primary" />
+                      <span dir="ltr">{clinic.secondaryPhone}</span>
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {fullAddressText && (
+                <div className="space-y-3 rounded-xl border border-border/70 bg-muted/30 p-3.5">
+                  <div className="flex items-start gap-2 leading-relaxed text-foreground">
+                    <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
+                    <span>{fullAddressText}</span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      nativeButton={false}
+                      className="h-9 gap-1.5 rounded-lg text-xs"
+                      render={
+                        <a
+                          href={googleMapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        />
+                      }
+                    >
+                      <Navigation className="size-3.5 text-primary" />
+                      مسیریابی در گوگل‌مپ
+                      <ExternalLink className="size-3 opacity-60" />
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      nativeButton={false}
+                      className="h-9 gap-1.5 rounded-lg text-xs"
+                      render={
+                        <a
+                          href={neshanMapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        />
+                      }
+                    >
+                      <MapPin className="size-3.5 text-primary" />
+                      مشاهده در نقشه نشان
+                      <ExternalLink className="size-3 opacity-60" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {(clinic.instagram || clinic.website) && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {clinic.instagram && (
+                    <a
+                      href={formatInstagramUrl(clinic.instagram)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                    >
+                      <InstagramIcon className="size-3.5 text-primary" />
+                      <span dir="ltr">{clinic.instagram}</span>
+                    </a>
+                  )}
+                  {clinic.website && (
+                    <a
+                      href={formatWebsiteUrl(clinic.website)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                    >
+                      <Globe className="size-3.5 text-primary" />
+                      <span dir="ltr">{clinic.website}</span>
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
+          </footer>
+        )}
+      </div>
+    </div>
+  );
 }
 ]]></file>
 </files>

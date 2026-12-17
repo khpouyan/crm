@@ -17,6 +17,12 @@ import {
   timeToMinutes,
   type AvailableSlotSuggestion,
 } from "@/lib/domain/scheduling/availability";
+import {
+  findChainedBookingPackages,
+  type AlternativeDaySuggestion,
+  type ChainedBookingPackage,
+  type ChainServiceRequest,
+} from "@/lib/domain/scheduling/chain-solver";
 import { sendOTPWithKavenegar } from "@/lib/integrations/kavenegar/kavenegar";
 import type { StaffDepositRuleItem } from "@/app/clinic-dashboard/(dashboard)/settings/appointments/online-booking/actions";
 
@@ -80,6 +86,59 @@ function resolveEffectivePaymentPolicy(params: {
   return { payableAmount, noShowPolicy };
 }
 
+export async function getPublicChainedSlotsAction(params: {
+  slug: string;
+  dateInput: string;
+  items: ChainServiceRequest[];
+}): Promise<{
+  success: boolean;
+  packages: ChainedBookingPackage[];
+  alternativeDays: AlternativeDaySuggestion[];
+  reason?: string;
+}> {
+  try {
+    const setting = await prisma.onlineBookingSetting.findUnique({
+      where: { slug: params.slug },
+      select: { clinicId: true, isEnabled: true },
+    });
+
+    if (!setting || !setting.isEnabled) {
+      return {
+        success: false,
+        packages: [],
+        alternativeDays: [],
+        reason: "نوبت‌دهی آنلاین برای این کلینیک فعال نیست.",
+      };
+    }
+
+    const res = await findChainedBookingPackages({
+      clinicId: setting.clinicId,
+      dateInput: params.dateInput,
+      items: params.items,
+      maxGapMinutes: 30,
+      maxPackages: 8,
+      scanAlternativeDays: true,
+    });
+
+    return {
+      success: true,
+      packages: res.packages,
+      alternativeDays: res.alternativeDays,
+      reason: res.reason,
+    };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      packages: [],
+      alternativeDays: [],
+      reason:
+        err instanceof Error
+          ? err.message
+          : "خطا در محاسبه پیشنهادهای هوشمند چندخدمتی.",
+    };
+  }
+}
+
 export async function getPublicAvailableSlotsAction(params: {
   slug: string;
   serviceId: string;
@@ -87,9 +146,7 @@ export async function getPublicAvailableSlotsAction(params: {
   therapistId?: string | null;
   dateInput: string;
   durationOverrideMinutes?: number | null;
-  /** بازه‌های اشغال‌شده توسط خدمات قبلی همین سبد رزرو در همان روز */
   excludeWindows?: Array<{ startTime: string; endTime: string }>;
-  /** ساعت پایان خدمت قبلی در همین روز برای پیشنهاد زمان‌های پیوسته */
   preferredAfterTime?: string | null;
 }): Promise<{
   success: boolean;
@@ -431,7 +488,6 @@ export async function submitOnlineBookingAction(
       return { success: false, error: "کد ملی وارد شده معتبر نیست." };
     }
 
-    // بررسی سقف نوبت‌های PENDING هم‌زمان
     const existingUser = await prisma.user.findUnique({
       where: { phone: cleanPhone },
       select: { id: true },
@@ -462,7 +518,6 @@ export async function submitOnlineBookingAction(
       }
     }
 
-    // ارزیابی تمام آیتم‌های سبد رزرو
     const evaluatedItems: Array<{
       serviceId: string;
       serviceTitle: string;
@@ -514,7 +569,6 @@ export async function submitOnlineBookingAction(
       );
       const primarySubServiceId = service.subServices[0]?.id ?? null;
 
-      // اگر بیش از ۱ زیرسرویس انتخاب شده باشد، مجموع زمان آن‌ها محاسبه می‌شود
       let computedDurationOverride: number | null =
         item.durationOverrideMinutes ?? null;
       if (service.subServices.length > 1) {
