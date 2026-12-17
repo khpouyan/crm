@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   Check,
   Copy,
   CreditCard,
@@ -11,6 +12,7 @@ import {
   Globe,
   Layers,
   Loader2,
+  Lock,
   Plus,
   Save,
   ShieldCheck,
@@ -38,6 +40,17 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
+import {
+  ResponsiveDialog,
+  ResponsiveDialogContent,
+  ResponsiveDialogDescription,
+  ResponsiveDialogDesktopOnly,
+  ResponsiveDialogFooter,
+  ResponsiveDialogHeader,
+  ResponsiveDialogPanel,
+  ResponsiveDialogTitle,
+  ResponsiveDialogTrigger,
+} from "@/components/ui/responsive-dialog";
 import { PriceInput } from "@/components/ui/price-input";
 import { toastManager } from "@/components/ui/toast";
 import {
@@ -47,6 +60,7 @@ import {
 
 interface OnlineBookingSettingsClientProps {
   clinicName: string;
+  hasOnlineBookingModule: boolean;
   staffList: Array<{
     id: string;
     fullName: string;
@@ -96,6 +110,7 @@ const STAFF_NOSHOW_POLICY_OPTIONS = [
 
 export function OnlineBookingSettingsClient({
   clinicName,
+  hasOnlineBookingModule,
   staffList,
   initialSetting,
 }: OnlineBookingSettingsClientProps) {
@@ -103,7 +118,9 @@ export function OnlineBookingSettingsClient({
   const [isPending, startTransition] = React.useTransition();
   const [copied, setCopied] = React.useState(false);
 
-  const [isEnabled, setIsEnabled] = React.useState(initialSetting.isEnabled);
+  const [isEnabled, setIsEnabled] = React.useState(
+    hasOnlineBookingModule ? initialSetting.isEnabled : false
+  );
   const [slug, setSlug] = React.useState(initialSetting.slug);
   const [requireOtp, setRequireOtp] = React.useState(initialSetting.requireOtp);
   const [allowMultiSubService, setAllowMultiSubService] = React.useState(
@@ -140,12 +157,51 @@ export function OnlineBookingSettingsClient({
     initialSetting.welcomeMessage
   );
 
+  // مودال چک‌لیست پیش‌نیازها قبل از فعال‌سازی
+  const [prereqModalTarget, setPrereqModalTarget] = React.useState<
+    "ENABLE_BOOKING" | "ENABLE_MULTI_SERVICE" | null
+  >(null);
+
   const bookingPath = `/book/${slug || "clinic"}`;
 
   const availableStaffToAdd = React.useMemo(() => {
     const usedIds = new Set(staffDepositRules.map((r) => r.clinicUserId));
     return staffList.filter((s) => !usedIds.has(s.id));
   }, [staffList, staffDepositRules]);
+
+  function handleToggleMainEnabled(nextVal: boolean) {
+    if (!hasOnlineBookingModule) {
+      toastManager.add({
+        type: "error",
+        title: "ماژول غیرفعال است",
+        description:
+          "برای استفاده از نوبت‌دهی آنلاین هوشمند، لطفاً این ماژول را از پشتیبانی فعال کنید.",
+      });
+      return;
+    }
+    if (nextVal) {
+      setPrereqModalTarget("ENABLE_BOOKING");
+    } else {
+      setIsEnabled(false);
+    }
+  }
+
+  function handleToggleMultiService(nextVal: boolean) {
+    if (nextVal) {
+      setPrereqModalTarget("ENABLE_MULTI_SERVICE");
+    } else {
+      setAllowMultiService(false);
+    }
+  }
+
+  function handleConfirmPrereq() {
+    if (prereqModalTarget === "ENABLE_BOOKING") {
+      setIsEnabled(true);
+    } else if (prereqModalTarget === "ENABLE_MULTI_SERVICE") {
+      setAllowMultiService(true);
+    }
+    setPrereqModalTarget(null);
+  }
 
   function handleAddStaffRule() {
     const first = availableStaffToAdd[0];
@@ -247,10 +303,31 @@ export function OnlineBookingSettingsClient({
           </p>
         </div>
 
-        <Badge variant={isEnabled ? "default" : "secondary"} className="w-fit">
-          {isEnabled ? "نوبت‌دهی آنلاین فعال است" : "غیرفعال"}
+        <Badge
+          variant={hasOnlineBookingModule && isEnabled ? "default" : "secondary"}
+          className="w-fit"
+        >
+          {!hasOnlineBookingModule
+            ? "نیازمند فعال‌سازی ماژول"
+            : isEnabled
+            ? "نوبت‌دهی آنلاین فعال است"
+            : "غیرفعال"}
         </Badge>
       </div>
+
+      {!hasOnlineBookingModule && (
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+          <Lock className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
+          <div className="space-y-1">
+            <div className="font-bold text-sm">
+              ماژول «نوبت‌دهی آنلاین هوشمند» برای کلینیک شما فعال نیست
+            </div>
+            <p>
+              این ماژول به‌دلیل پردازش هوشمند زمان‌بندی چندخدمتی و منابع اختصاصی سرور به‌صورت افزونه مجزا ارائه می‌شود. برای فعال‌سازی روی اشتراک کلینیک خود، از بخش «پشتیبانی و تیکت» درخواست ثبت کنید.
+            </p>
+          </div>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* کارت ۱: وضعیت و اسلاگ اختصاصی */}
@@ -275,8 +352,9 @@ export function OnlineBookingSettingsClient({
               </FieldContent>
               <Switch
                 id="ob-enabled"
+                disabled={!hasOnlineBookingModule}
                 checked={isEnabled}
-                onCheckedChange={(v) => setIsEnabled(Boolean(v))}
+                onCheckedChange={(v) => handleToggleMainEnabled(Boolean(v))}
               />
             </Field>
 
@@ -318,7 +396,7 @@ export function OnlineBookingSettingsClient({
               </Field>
             </div>
 
-            {slug && (
+            {slug && hasOnlineBookingModule && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed bg-muted/30 p-3.5">
                 <div className="min-w-0 space-y-0.5">
                   <div className="text-[11px] font-medium text-muted-foreground">
@@ -414,8 +492,9 @@ export function OnlineBookingSettingsClient({
               </FieldContent>
               <Switch
                 id="ob-multi-srv"
+                disabled={!hasOnlineBookingModule}
                 checked={allowMultiService}
-                onCheckedChange={(v) => setAllowMultiService(Boolean(v))}
+                onCheckedChange={(v) => handleToggleMultiService(Boolean(v))}
               />
             </Field>
           </FieldGroup>
@@ -805,6 +884,85 @@ export function OnlineBookingSettingsClient({
           </Button>
         </div>
       </form>
+
+      {/* مودال یادآوری پیش‌نیازهای الزامی قبل از فعال‌سازی */}
+      <ResponsiveDialog
+        open={prereqModalTarget !== null}
+        onOpenChange={(open) => !open && setPrereqModalTarget(null)}
+        drawerPosition="bottom"
+      >
+        <ResponsiveDialogTrigger
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+        />
+        <ResponsiveDialogContent className="sm:max-w-lg" dir="rtl">
+          <ResponsiveDialogHeader>
+            <ResponsiveDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="size-5 text-amber-500" />
+              پیش‌نیازهای فعال‌سازی نوبت‌دهی آنلاین
+            </ResponsiveDialogTitle>
+            <ResponsiveDialogDescription>
+              برای عملکرد دقیق سیستم و جلوگیری از جستجوی بی‌نتیجه، لطفاً مطمئن شوید موارد زیر را کامل تنظیم کرده‌اید:
+            </ResponsiveDialogDescription>
+          </ResponsiveDialogHeader>
+
+          <ResponsiveDialogPanel className="no-scrollbar max-h-[70vh] overflow-y-auto pt-2">
+            <div className="space-y-2.5 px-5 pb-2 text-xs leading-relaxed">
+              <div className="flex items-start gap-2.5 rounded-xl border bg-muted/30 p-3">
+                <Check className="mt-0.5 size-4 shrink-0 text-primary" />
+                <div>
+                  <strong className="text-foreground">ساعات کاری کلینیک:</strong>{" "}
+                  شیفت‌های باز و روزهای تعطیل کلینیک در بخش «ساعات کاری کلینیک» ثبت شده باشد.
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2.5 rounded-xl border bg-muted/30 p-3">
+                <Check className="mt-0.5 size-4 shrink-0 text-primary" />
+                <div>
+                  <strong className="text-foreground">تایم حضور تمام پرسنل:</strong>{" "}
+                  برنامه حضور تمام پرسنل ارائه‌دهنده خدمات در بخش «زمان‌بندی پرسنل» مشخص شده باشد.
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2.5 rounded-xl border bg-muted/30 p-3">
+                <Check className="mt-0.5 size-4 shrink-0 text-primary" />
+                <div>
+                  <strong className="text-foreground">زمان‌بندی سرویس‌ها و زیرسرویس‌ها:</strong>{" "}
+                  مدت‌زمان انجام هر خدمت و زیرسرویس به‌دقت تعیین شده باشد.
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2.5 rounded-xl border bg-muted/30 p-3">
+                <Check className="mt-0.5 size-4 shrink-0 text-primary" />
+                <div>
+                  <strong className="text-foreground">اتاق‌ها و فضاهای کلینیک:</strong>{" "}
+                  اتاق‌ها، ظرفیت، پرایوسی و سرویس‌های مجاز هر اتاق در «مدیریت فضاها» تعریف شده باشد.
+                </div>
+              </div>
+            </div>
+          </ResponsiveDialogPanel>
+
+          <ResponsiveDialogFooter className="gap-2">
+            <ResponsiveDialogDesktopOnly>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPrereqModalTarget(null)}
+              >
+                انصراف
+              </Button>
+            </ResponsiveDialogDesktopOnly>
+            <Button
+              type="button"
+              className="w-full sm:w-auto"
+              onClick={handleConfirmPrereq}
+            >
+              تایید می‌کنم و فعال شود
+            </Button>
+          </ResponsiveDialogFooter>
+        </ResponsiveDialogContent>
+      </ResponsiveDialog>
     </div>
   );
 }

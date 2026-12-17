@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
+import { hasClinicModuleAccess } from "@/lib/clinic-permissions";
 import { OnlineBookingSettingsClient } from "@/components/clinic-dashboard/appointments/online-booking-settings-client";
 import type { StaffDepositRuleItem } from "./actions";
 
@@ -22,7 +23,8 @@ export default async function OnlineBookingSettingsPage() {
     redirect("/clinic-dashboard");
   }
 
-  const [setting, staffRows] = await Promise.all([
+  const [hasOnlineBookingModule, setting, staffRows] = await Promise.all([
+    hasClinicModuleAccess(ctx.clinicId, "online_booking"),
     prisma.onlineBookingSetting.findUnique({
       where: { clinicId: ctx.clinicId },
     }),
@@ -54,6 +56,7 @@ export default async function OnlineBookingSettingsPage() {
   return (
     <OnlineBookingSettingsClient
       clinicName={ctx.clinic.name}
+      hasOnlineBookingModule={hasOnlineBookingModule}
       staffList={staffRows.map((st) => ({
         id: st.id,
         fullName: st.user.fullName || st.jobTitle,

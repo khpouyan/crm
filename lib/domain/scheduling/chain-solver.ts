@@ -10,7 +10,7 @@ import {
 export interface ChainServiceRequest {
   serviceId: string;
   subServiceId?: string | null;
-  therapistId?: string | null; // "ANY" یا شناسه پرسنل
+  therapistId?: string | null;
   durationOverrideMinutes?: number | null;
 }
 
@@ -97,14 +97,17 @@ async function getCandidateSlotsForItemOnDate(params: {
     string,
     Array<{ id: string; fullName: string }>
   >;
+  signal?: AbortSignal;
 }): Promise<CandidateSlot[]> {
-  const { clinicId, item, dateUtc, eligibleStaffByService } = params;
+  const { clinicId, item, dateUtc, eligibleStaffByService, signal } = params;
+  if (signal?.aborted) return [];
 
   if (!item.therapistId || item.therapistId === "ANY") {
     const staffList = eligibleStaffByService.get(item.serviceId) || [];
     const byKey = new Map<string, CandidateSlot>();
 
     for (const st of staffList) {
+      if (signal?.aborted) return [];
       const res = await findAvailableSlotsForDate({
         clinicId,
         serviceId: item.serviceId,
@@ -167,10 +170,11 @@ function solveChainsForDay(params: {
   candidatesPerItem: CandidateSlot[][];
   maxGapMinutes: number;
   maxPackages: number;
+  signal?: AbortSignal;
 }): ChainedBookingPackage[] {
-  const { items, candidatesPerItem, maxGapMinutes, maxPackages } = params;
+  const { items, candidatesPerItem, maxGapMinutes, maxPackages, signal } = params;
   const n = items.length;
-  if (n === 0) return [];
+  if (n === 0 || signal?.aborted) return [];
   if (candidatesPerItem.some((list) => list.length === 0)) return [];
 
   const results: ChainedBookingPackage[] = [];
@@ -178,10 +182,9 @@ function solveChainsForDay(params: {
   const current: Array<{ idx: number; slot: CandidateSlot }> = [];
 
   function dfs(depth: number) {
-    if (results.length >= maxPackages * 3) return;
+    if (signal?.aborted || results.length >= maxPackages * 3) return;
 
     if (depth === n) {
-      // مرتب‌سازی زمانی برای محاسبه گپ و ادغام
       const ordered = [...current].sort(
         (a, b) => a.slot.startMin - b.slot.startMin
       );
@@ -204,7 +207,6 @@ function solveChainsForDay(params: {
         }
       }
 
-      // ساخت خروجی به ترتیب اصلی آیتم‌ها + اطلاعات گپ
       const gapByOriginalIdx = new Map<
         number,
         { gap: number; merged: boolean }
@@ -255,7 +257,8 @@ function solveChainsForDay(params: {
 
     const candidates = candidatesPerItem[depth];
     for (const cand of candidates) {
-      // هرس سریع: عدم هم‌پوشانی با انتخاب‌های قبلی و حفظ فاصله منطقی
+      if (signal?.aborted) return;
+
       let compatible = true;
       for (const chosen of current) {
         const overlaps =
@@ -268,7 +271,6 @@ function solveChainsForDay(params: {
       }
       if (!compatible) continue;
 
-      // اگر قبلاً اسلاتی انتخاب شده، مطمئن شو فاصله بیش از حد دور نباشد
       if (current.length > 0) {
         const minStart = Math.min(
           cand.startMin,
@@ -308,10 +310,6 @@ function solveChainsForDay(params: {
     .slice(0, maxPackages);
 }
 
-/**
- * یافتن بسته‌های زمانی زنجیره‌ای برای چند خدمت در یک روز
- * و در صورت نبود ترکیب مناسب، اسکن خودکار تا ۱۴ روز کاری بعدی برای پیشنهاد روز جایگزین
- */
 export async function findChainedBookingPackages(params: {
   clinicId: string;
   dateInput: string;
@@ -319,7 +317,12 @@ export async function findChainedBookingPackages(params: {
   maxGapMinutes?: number;
   maxPackages?: number;
   scanAlternativeDays?: boolean;
+  signal?: AbortSignal;
 }): Promise<ChainSolverResult> {
+  if (params.signal?.aborted) {
+    return { packages: [], alternativeDays: [] };
+  }
+
   const resolvedDate = resolveCalendarDate(
     normalizePersianDigits(params.dateInput)
   );
@@ -334,7 +337,6 @@ export async function findChainedBookingPackages(params: {
   const maxGapMinutes = params.maxGapMinutes ?? 30;
   const maxPackages = params.maxPackages ?? 8;
 
-  // واکشی یک‌باره پرسنل فعال کلینیک برای جلوگیری از کوئری تکراری
   const allStaff = await prisma.clinicUser.findMany({
     where: {
       clinicId: params.clinicId,
@@ -347,6 +349,10 @@ export async function findChainedBookingPackages(params: {
     },
   });
 
+  if (params.signal?.aborted) {
+    return { packages: [], alternativeDays: [] };
+  }
+
   const eligibleStaffByService = new Map<
     string,
     Array<{ id: string; fullName: string }>
@@ -357,7 +363,6 @@ export async function findChainedBookingPackages(params: {
     const eligible = allStaff
       .filter(
         (st) =>
-          st.isOwner ||
           st.hasAllServicesAccess ||
           st.assignedServices.some((a) => a.id === item.serviceId)
       )
@@ -368,7 +373,6 @@ export async function findChainedBookingPackages(params: {
     eligibleStaffByService.set(item.serviceId, eligible);
   }
 
-  // محاسبه کاندیدهای روز انتخاب‌شده
   const candidatesPerItem = await Promise.all(
     params.items.map((item) =>
       getCandidateSlotsForItemOnDate({
@@ -376,15 +380,21 @@ export async function findChainedBookingPackages(params: {
         item,
         dateUtc: resolvedDate.utcMidnight,
         eligibleStaffByService,
+        signal: params.signal,
       })
     )
   );
+
+  if (params.signal?.aborted) {
+    return { packages: [], alternativeDays: [] };
+  }
 
   const packages = solveChainsForDay({
     items: params.items,
     candidatesPerItem,
     maxGapMinutes,
     maxPackages,
+    signal: params.signal,
   });
 
   if (packages.length > 0 || params.scanAlternativeDays === false) {
@@ -394,7 +404,6 @@ export async function findChainedBookingPackages(params: {
     };
   }
 
-  // اسکن خودکار تا ۱۴ روز کاری بعدی برای یافتن حداکثر ۳ روز جایگزین
   const nextDayStart = new Date(
     resolvedDate.utcMidnight.getTime() + 24 * 60 * 60 * 1000
   );
@@ -418,7 +427,7 @@ export async function findChainedBookingPackages(params: {
   const alternativeDays: AlternativeDaySuggestion[] = [];
 
   for (const wd of openWorkingDays) {
-    if (alternativeDays.length >= 3) break;
+    if (params.signal?.aborted || alternativeDays.length >= 3) break;
 
     const altCandidates = await Promise.all(
       params.items.map((item) =>
@@ -427,15 +436,19 @@ export async function findChainedBookingPackages(params: {
           item,
           dateUtc: wd.date,
           eligibleStaffByService,
+          signal: params.signal,
         })
       )
     );
+
+    if (params.signal?.aborted) break;
 
     const altPackages = solveChainsForDay({
       items: params.items,
       candidatesPerItem: altCandidates,
       maxGapMinutes,
       maxPackages: 4,
+      signal: params.signal,
     });
 
     if (altPackages.length > 0) {

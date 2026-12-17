@@ -32,6 +32,12 @@ export const CORE_CLINIC_MODULES = [
     description: "ثبت صوتی پرونده، نوبت و گزارش‌ها",
     routePrefix: "/clinic-dashboard/voice",
   },
+  {
+    key: "online_booking",
+    title: "نوبت‌دهی آنلاین هوشمند",
+    description: "رزرو اینترنتی نوبت، بیعانه آنلاین و موتور زنجیره‌ای چندخدمتی",
+    routePrefix: "/clinic-dashboard/settings/appointments/online-booking",
+  },
 ] as const;
 
 export async function ensureDefaultPlatformModules() {
@@ -107,10 +113,6 @@ export async function assertClinicModuleAccess(
   }
 }
 
-/**
- * سقف پرسنل مجاز یک کلینیک خاص را برمی‌گرداند:
- * اگر maxStaffOverride برای خود کلینیک ثبت شده باشد همان ملاک است، وگرنه maxStaff پلن فعال کلینیک.
- */
 export async function getClinicStaffLimit(clinicId: string): Promise<{
   maxStaff: number;
   currentStaffCount: number;
@@ -164,9 +166,6 @@ export async function assertCanAddClinicStaff(
   }
 }
 
-/**
- * پس از تایید/پرداخت پلن توسط کلینیک، تاریخ انقضا و دسترسی ماژول‌های پلن را برای کلینیک باز می‌کند.
- */
 export async function activatePlanForClinicAfterPayment(params: {
   clinicId: string;
   planId: string;

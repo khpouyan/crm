@@ -17,6 +17,7 @@ const UI_TO_PLATFORM_MODULE_KEY: Partial<Record<ClinicModuleKey, string>> = {
   commission: "commission",
   socialAssistant: "ai_assistant",
   voiceAssistant: "voice_entry",
+  onlineBooking: "online_booking",
 };
 
 async function requireSuperAdmin() {
@@ -461,6 +462,7 @@ export async function saveClinicModulesAction(input: {
     revalidatePath(`/admin-dashboard/clinics/${clinic.id}`);
     revalidatePath("/clinic-dashboard/percase-commission");
     revalidatePath("/clinic-dashboard/percase-commission/transactions");
+    revalidatePath("/clinic-dashboard/settings/appointments/online-booking");
     return { success: true };
   } catch (err: unknown) {
     return {

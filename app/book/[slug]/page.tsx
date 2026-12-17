@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/core/prisma";
+import { hasClinicModuleAccess } from "@/lib/clinic-permissions";
 import { toJalali } from "@/lib/localization/jalali";
 import {
   OnlineBookingClient,
@@ -74,6 +75,14 @@ export default async function PublicOnlineBookingPage({
   });
 
   if (!setting || !setting.isEnabled) {
+    notFound();
+  }
+
+  const hasModule = await hasClinicModuleAccess(
+    setting.clinicId,
+    "online_booking"
+  );
+  if (!hasModule) {
     notFound();
   }
 

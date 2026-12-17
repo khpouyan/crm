@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
+import { hasClinicModuleAccess } from "@/lib/clinic-permissions";
 import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 
 const SETTINGS_PATH = "/clinic-dashboard/settings/appointments/online-booking";
@@ -68,6 +69,18 @@ export async function saveOnlineBookingSettingAction(
       return {
         success: false,
         error: "شما مجوز مدیریت تنظیمات نوبت‌دهی آنلاین را ندارید.",
+      };
+    }
+
+    const hasModule = await hasClinicModuleAccess(
+      ctx.clinicId,
+      "online_booking"
+    );
+    if (!hasModule && input.isEnabled) {
+      return {
+        success: false,
+        error:
+          "ماژول نوبت‌دهی آنلاین هوشمند برای کلینیک شما فعال نیست. برای فعال‌سازی با پشتیبانی تماس بگیرید.",
       };
     }
 
@@ -176,7 +189,7 @@ export async function saveOnlineBookingSettingAction(
       where: { clinicId: ctx.clinicId },
       create: {
         clinicId: ctx.clinicId,
-        isEnabled: Boolean(input.isEnabled),
+        isEnabled: hasModule ? Boolean(input.isEnabled) : false,
         slug: cleanSlug,
         requireOtp: Boolean(input.requireOtp),
         allowMultiSubService: Boolean(input.allowMultiSubService),
@@ -192,7 +205,7 @@ export async function saveOnlineBookingSettingAction(
         welcomeMessage: input.welcomeMessage?.trim() || null,
       },
       update: {
-        isEnabled: Boolean(input.isEnabled),
+        isEnabled: hasModule ? Boolean(input.isEnabled) : false,
         slug: cleanSlug,
         requireOtp: Boolean(input.requireOtp),
         allowMultiSubService: Boolean(input.allowMultiSubService),

@@ -61,8 +61,6 @@ import {
 } from "@/lib/localization/iranian-mobile";
 import { isValidNationalId } from "@/lib/localization/national-id";
 import {
-  getPublicAvailableSlotsAction,
-  getPublicChainedSlotsAction,
   sendBookingOtpAction,
   submitOnlineBookingAction,
   type PublicSlotOption,
@@ -277,11 +275,6 @@ export function OnlineBookingClient({
     setMounted(true);
   }, []);
 
-  const todayKey = React.useMemo(
-    () => formatJalaliKey(todayJalali.jy, todayJalali.jm, todayJalali.jd),
-    [todayJalali]
-  );
-
   const [step, setStep] = React.useState<1 | 2 | 3 | 4 | 5 | 6>(1);
   const [serviceSearch, setServiceSearch] = React.useState("");
   const [expandedServiceId, setExpandedServiceId] = React.useState<string>("");
@@ -291,12 +284,25 @@ export function OnlineBookingClient({
   const [multiTimeMode, setMultiTimeMode] = React.useState<"chain" | "manual">(
     "chain"
   );
-  const [chainDate, setChainDate] = React.useState<string>(todayKey);
+  // تاریخ پیش‌فرض خالی است تا کاربر ابتدا تاریخ را انتخاب کند و به سرور فشار نیاید
+  const [chainDate, setChainDate] = React.useState<string>("");
 
   const [viewMonth, setViewMonth] = React.useState<{ jy: number; jm: number }>({
     jy: todayJalali.jy,
     jm: todayJalali.jm,
   });
+
+  // کنترلر قطع واقعی جستجو روی سرور هنگام بازگشت یا تغییر تاریخ
+  const searchAbortRef = React.useRef<AbortController | null>(null);
+
+  const abortActiveSearch = React.useCallback(() => {
+    if (searchAbortRef.current) {
+      searchAbortRef.current.abort();
+      searchAbortRef.current = null;
+    }
+    setSlotsLoading(false);
+    setChainLoading(false);
+  }, []);
 
   // اسلات‌های تک‌خدمتی / دستی
   const [slots, setSlots] = React.useState<PublicSlotOption[]>([]);
@@ -408,6 +414,7 @@ export function OnlineBookingClient({
   const activeCartItem = cart[activeSlotIdx] || null;
 
   function jumpToDate(nextDate: string) {
+    abortActiveSearch();
     const parts = nextDate.split("/").map(Number);
     if (parts.length === 3 && parts[0] && parts[1]) {
       setViewMonth({ jy: parts[0], jm: parts[1] });
@@ -425,20 +432,18 @@ export function OnlineBookingClient({
 
   function handlePrevMonth() {
     if (!canGoPrevMonth) return;
+    abortActiveSearch();
     const nextJy = viewMonth.jm === 1 ? viewMonth.jy - 1 : viewMonth.jy;
     const nextJm = viewMonth.jm === 1 ? 12 : viewMonth.jm - 1;
     setViewMonth({ jy: nextJy, jm: nextJm });
-    const isCurrentMonth =
-      nextJy === todayJalali.jy && nextJm === todayJalali.jm;
-    jumpToDate(isCurrentMonth ? todayKey : formatJalaliKey(nextJy, nextJm, 1));
   }
 
   function handleNextMonth() {
     if (!canGoNextMonth) return;
+    abortActiveSearch();
     const nextJy = viewMonth.jm === 12 ? viewMonth.jy + 1 : viewMonth.jy;
     const nextJm = viewMonth.jm === 12 ? 1 : viewMonth.jm + 1;
     setViewMonth({ jy: nextJy, jm: nextJm });
-    jumpToDate(formatJalaliKey(nextJy, nextJm, 1));
   }
 
   const filteredServices = React.useMemo(() => {
@@ -499,50 +504,66 @@ export function OnlineBookingClient({
     return "نیازمند بیعانه";
   }
 
-  // ۱. دریافت بسته‌های زنجیره‌ای هوشمند در حالت چندخدمتی
+  // ۱. دریافت بسته‌های زنجیره‌ای هوشمند فقط پس از انتخاب تاریخ توسط کاربر (با AbortController)
   React.useEffect(() => {
-    if (step !== 3 || !isMultiChainView || !chainDate) return;
+    if (step !== 3 || !isMultiChainView || !chainDate) {
+      setChainPackages([]);
+      setChainAltDays([]);
+      setChainReason(null);
+      return;
+    }
 
-    let cancelled = false;
+    abortActiveSearch();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
     setChainLoading(true);
     setChainReason(null);
     setChainPackages([]);
     setChainAltDays([]);
 
-    getPublicChainedSlotsAction({
-      slug: settings.slug,
-      dateInput: chainDate,
-      items: cart.map((it) => {
-        const m = getCartItemMetrics(it);
-        return {
-          serviceId: it.serviceId,
-          subServiceId: it.subServiceIds[0] || null,
-          therapistId: it.staffId,
-          durationOverrideMinutes:
-            it.subServiceIds.length > 1 ? m.duration : null,
-        };
+    fetch(`/api/book/${encodeURIComponent(settings.slug)}/slots`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        mode: "chain",
+        dateInput: chainDate,
+        items: cart.map((it) => {
+          const m = getCartItemMetrics(it);
+          return {
+            serviceId: it.serviceId,
+            subServiceId: it.subServiceIds[0] || null,
+            therapistId: it.staffId,
+            durationOverrideMinutes:
+              it.subServiceIds.length > 1 ? m.duration : null,
+          };
+        }),
       }),
     })
+      .then((r) => r.json())
       .then((res) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setChainPackages(res.packages || []);
         setChainAltDays(res.alternativeDays || []);
         setChainReason(res.reason || null);
       })
-      .catch(() => {
-        if (cancelled) return;
+      .catch((err) => {
+        if (controller.signal.aborted || err?.name === "AbortError") return;
         setChainReason("خطا در محاسبه پیشنهادهای هوشمند.");
       })
       .finally(() => {
-        if (!cancelled) setChainLoading(false);
+        if (!controller.signal.aborted) {
+          setChainLoading(false);
+        }
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [step, isMultiChainView, chainDate, settings.slug, cart.length]);
 
-  // ۲. دریافت اسلات‌های تک‌خدمتی یا حالت دستی
+  // ۲. دریافت اسلات‌های تک‌خدمتی یا حالت دستی فقط پس از انتخاب تاریخ (با AbortController)
   React.useEffect(() => {
     if (
       step !== 3 ||
@@ -550,10 +571,15 @@ export function OnlineBookingClient({
       !activeCartItem ||
       !activeCartItem.dateInput
     ) {
+      setSlots([]);
+      setSlotsReason(null);
       return;
     }
 
-    let cancelled = false;
+    abortActiveSearch();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
     setSlotsLoading(true);
     setSlotsReason(null);
 
@@ -579,32 +605,40 @@ export function OnlineBookingClient({
         ? prevItem.slot.endTime
         : null;
 
-    getPublicAvailableSlotsAction({
-      slug: settings.slug,
-      serviceId: activeCartItem.serviceId,
-      subServiceId: activeCartItem.subServiceIds[0] || null,
-      therapistId: activeCartItem.staffId,
-      dateInput: activeCartItem.dateInput,
-      durationOverrideMinutes: durationOverride,
-      excludeWindows: sameDayOtherSlots,
-      preferredAfterTime,
+    fetch(`/api/book/${encodeURIComponent(settings.slug)}/slots`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        mode: "single",
+        serviceId: activeCartItem.serviceId,
+        subServiceId: activeCartItem.subServiceIds[0] || null,
+        therapistId: activeCartItem.staffId,
+        dateInput: activeCartItem.dateInput,
+        durationOverrideMinutes: durationOverride,
+        excludeWindows: sameDayOtherSlots,
+        preferredAfterTime,
+      }),
     })
+      .then((r) => r.json())
       .then((res) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setSlots(res.slots || []);
         setSlotsReason(res.reason || null);
       })
-      .catch(() => {
-        if (cancelled) return;
+      .catch((err) => {
+        if (controller.signal.aborted || err?.name === "AbortError") return;
         setSlots([]);
         setSlotsReason("خطا در دریافت ساعت‌های خالی.");
       })
       .finally(() => {
-        if (!cancelled) setSlotsLoading(false);
+        if (!controller.signal.aborted) {
+          setSlotsLoading(false);
+        }
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [
     step,
@@ -631,6 +665,7 @@ export function OnlineBookingClient({
   );
 
   function handleSelectChainedPackage(pkg: ChainedBookingPackage) {
+    abortActiveSearch();
     setCart((prev) =>
       prev.map((it) => {
         const leg = pkg.legs.find((l) => l.serviceId === it.serviceId);
@@ -667,7 +702,7 @@ export function OnlineBookingClient({
           serviceId: srv.id,
           subServiceIds: singleSubIds,
           staffId: defaultStaffId,
-          dateInput: todayKey,
+          dateInput: "",
           slot: null,
         },
       ]);
@@ -684,7 +719,7 @@ export function OnlineBookingClient({
           serviceId: srv.id,
           subServiceIds: singleSubIds,
           staffId: defaultStaffId,
-          dateInput: todayKey,
+          dateInput: "",
           slot: null,
         },
       ];
@@ -700,7 +735,7 @@ export function OnlineBookingClient({
           serviceId: srv.id,
           subServiceIds: [subId],
           staffId: defaultStaffId,
-          dateInput: todayKey,
+          dateInput: "",
           slot: null,
         },
       ]);
@@ -715,7 +750,7 @@ export function OnlineBookingClient({
           serviceId: srv.id,
           subServiceIds: [subId],
           staffId: defaultStaffId,
-          dateInput: todayKey,
+          dateInput: "",
           slot: null,
         };
         return settings.allowMultiService ? [...prev, nextItem] : [nextItem];
@@ -744,6 +779,7 @@ export function OnlineBookingClient({
   }
 
   function handlePickSlot(slot: PublicSlotOption) {
+    abortActiveSearch();
     const updated = cart.map((it, idx) =>
       idx === activeSlotIdx ? { ...it, slot } : it
     );
@@ -946,7 +982,7 @@ export function OnlineBookingClient({
 
   const selectedCalendarDate = isMultiChainView
     ? chainDate
-    : activeCartItem?.dateInput || todayKey;
+    : activeCartItem?.dateInput || "";
 
   return (
     <div
@@ -1270,12 +1306,13 @@ export function OnlineBookingClient({
                             setCart((prev) =>
                               prev.map((c, i) =>
                                 i === idx
-                                  ? { ...c, staffId: "ANY", slot: null }
+                                  ? { ...c, staffId: "ANY", slot: null, dateInput: "" }
                                   : c
                               )
                             );
                             if (cart.length === 1) {
                               setActiveSlotIdx(0);
+                              setChainDate("");
                               setViewMonth({
                                 jy: todayJalali.jy,
                                 jm: todayJalali.jm,
@@ -1321,12 +1358,13 @@ export function OnlineBookingClient({
                               setCart((prev) =>
                                 prev.map((c, i) =>
                                   i === idx
-                                    ? { ...c, staffId: st.id, slot: null }
+                                    ? { ...c, staffId: st.id, slot: null, dateInput: "" }
                                     : c
                                 )
                               );
                               if (cart.length === 1) {
                                 setActiveSlotIdx(0);
+                                setChainDate("");
                                 setViewMonth({
                                   jy: todayJalali.jy,
                                   jm: todayJalali.jm,
@@ -1391,7 +1429,10 @@ export function OnlineBookingClient({
                 onClick={() => {
                   setActiveSlotIdx(0);
                   setMultiTimeMode("chain");
-                  setChainDate(todayKey);
+                  setChainDate("");
+                  setCart((prev) =>
+                    prev.map((it) => ({ ...it, dateInput: "", slot: null }))
+                  );
                   setViewMonth({ jy: todayJalali.jy, jm: todayJalali.jm });
                   setStep(3);
                 }}
@@ -1415,9 +1456,7 @@ export function OnlineBookingClient({
                   انتخاب تاریخ و ساعت
                 </h2>
                 <p className="text-[11px] text-muted-foreground">
-                  {isMultiChainView
-                    ? "بسته‌های زمانی پیوسته برای انجام هم‌زمان همه خدمات شما"
-                    : "روز مورد نظر را انتخاب کنید تا ساعت‌های آزاد نمایش داده شوند"}
+                  ابتدا روز مورد نظر خود را روی تقویم لمس کنید تا نوبت‌های قابل رزرو بررسی شوند
                 </p>
               </div>
             </div>
@@ -1426,7 +1465,10 @@ export function OnlineBookingClient({
               <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-border/80 bg-muted/30 p-1">
                 <button
                   type="button"
-                  onClick={() => setMultiTimeMode("chain")}
+                  onClick={() => {
+                    abortActiveSearch();
+                    setMultiTimeMode("chain");
+                  }}
                   className={cn(
                     "flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-all",
                     multiTimeMode === "chain"
@@ -1439,7 +1481,10 @@ export function OnlineBookingClient({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMultiTimeMode("manual")}
+                  onClick={() => {
+                    abortActiveSearch();
+                    setMultiTimeMode("manual");
+                  }}
                   className={cn(
                     "flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-all",
                     multiTimeMode === "manual"
@@ -1462,7 +1507,10 @@ export function OnlineBookingClient({
                     <button
                       key={it.serviceId}
                       type="button"
-                      onClick={() => setActiveSlotIdx(idx)}
+                      onClick={() => {
+                        abortActiveSearch();
+                        setActiveSlotIdx(idx);
+                      }}
                       className={cn(
                         "flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors",
                         isActive
@@ -1564,12 +1612,29 @@ export function OnlineBookingClient({
               </div>
             </div>
 
-            {isMultiChainView ? (
+            {/* وضعیت قبل از انتخاب تاریخ */}
+            {!selectedCalendarDate ? (
+              <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-primary/30 bg-primary/5 p-6 text-center text-xs text-muted-foreground">
+                <CalendarDays className="size-6 text-primary" />
+                <p className="font-medium text-foreground">
+                  لطفاً ابتدا تاریخ مورد نظر خود را از تقویم بالا انتخاب کنید
+                </p>
+                <p className="text-[11px]">
+                  پس از انتخاب روز، سیستم نوبت‌های قابل رزرو را برای شما جستجو می‌کند.
+                </p>
+              </div>
+            ) : isMultiChainView ? (
               <div className="space-y-3">
                 {chainLoading ? (
-                  <div className="space-y-2.5">
-                    <Skeleton className="h-24 w-full rounded-xl" />
-                    <Skeleton className="h-24 w-full rounded-xl" />
+                  <div className="space-y-3 rounded-xl border border-primary/20 bg-primary/5 p-5 text-center">
+                    <div className="flex items-center justify-center gap-2 text-xs font-bold text-primary">
+                      <Loader2 className="size-4 animate-spin" />
+                      <span>در حال پیدا کردن نوبت‌های قابل رزرو...</span>
+                    </div>
+                    <div className="space-y-2">
+                      <Skeleton className="h-20 w-full rounded-xl" />
+                      <Skeleton className="h-20 w-full rounded-xl" />
+                    </div>
                   </div>
                 ) : chainPackages.length > 0 ? (
                   <div className="space-y-2.5">
@@ -1676,10 +1741,16 @@ export function OnlineBookingClient({
             ) : (
               <div className="space-y-4">
                 {slotsLoading ? (
-                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                    {Array.from({ length: 8 }).map((_, i) => (
-                      <Skeleton key={i} className="h-11 rounded-xl" />
-                    ))}
+                  <div className="space-y-3 rounded-xl border border-primary/20 bg-primary/5 p-5 text-center">
+                    <div className="flex items-center justify-center gap-2 text-xs font-bold text-primary">
+                      <Loader2 className="size-4 animate-spin" />
+                      <span>در حال پیدا کردن نوبت‌های قابل رزرو...</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                      {Array.from({ length: 8 }).map((_, i) => (
+                        <Skeleton key={i} className="h-11 rounded-xl" />
+                      ))}
+                    </div>
                   </div>
                 ) : slots.length === 0 ? (
                   <div className="rounded-xl border border-dashed bg-muted/20 p-6 text-center text-xs leading-relaxed text-muted-foreground">
@@ -1776,7 +1847,10 @@ export function OnlineBookingClient({
                 type="button"
                 variant="outline"
                 className="h-11 w-full gap-2 rounded-xl text-xs font-semibold sm:w-auto sm:px-5"
-                onClick={() => setStep(2)}
+                onClick={() => {
+                  abortActiveSearch();
+                  setStep(2);
+                }}
               >
                 <ArrowRight className="size-4" />
                 بازگشت به انتخاب پرسنل
@@ -2158,6 +2232,7 @@ export function OnlineBookingClient({
                 setStep(1);
                 setCart([]);
                 setActiveSlotIdx(0);
+                setChainDate("");
                 setReceipt(null);
               }}
             >
