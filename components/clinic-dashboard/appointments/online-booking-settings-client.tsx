@@ -60,7 +60,7 @@ import {
 
 interface OnlineBookingSettingsClientProps {
   clinicName: string;
-  hasOnlineBookingModule: boolean;
+  hasSmartMultiBookingModule: boolean;
   staffList: Array<{
     id: string;
     fullName: string;
@@ -110,7 +110,7 @@ const STAFF_NOSHOW_POLICY_OPTIONS = [
 
 export function OnlineBookingSettingsClient({
   clinicName,
-  hasOnlineBookingModule,
+  hasSmartMultiBookingModule,
   staffList,
   initialSetting,
 }: OnlineBookingSettingsClientProps) {
@@ -118,16 +118,14 @@ export function OnlineBookingSettingsClient({
   const [isPending, startTransition] = React.useTransition();
   const [copied, setCopied] = React.useState(false);
 
-  const [isEnabled, setIsEnabled] = React.useState(
-    hasOnlineBookingModule ? initialSetting.isEnabled : false
-  );
+  const [isEnabled, setIsEnabled] = React.useState(initialSetting.isEnabled);
   const [slug, setSlug] = React.useState(initialSetting.slug);
   const [requireOtp, setRequireOtp] = React.useState(initialSetting.requireOtp);
   const [allowMultiSubService, setAllowMultiSubService] = React.useState(
     initialSetting.allowMultiSubService
   );
   const [allowMultiService, setAllowMultiService] = React.useState(
-    initialSetting.allowMultiService
+    hasSmartMultiBookingModule ? initialSetting.allowMultiService : false
   );
   const [genderFieldMode, setGenderFieldMode] = React.useState(
     initialSetting.genderFieldMode
@@ -170,15 +168,6 @@ export function OnlineBookingSettingsClient({
   }, [staffList, staffDepositRules]);
 
   function handleToggleMainEnabled(nextVal: boolean) {
-    if (!hasOnlineBookingModule) {
-      toastManager.add({
-        type: "error",
-        title: "ماژول غیرفعال است",
-        description:
-          "برای استفاده از نوبت‌دهی آنلاین هوشمند، لطفاً این ماژول را از پشتیبانی فعال کنید.",
-      });
-      return;
-    }
     if (nextVal) {
       setPrereqModalTarget("ENABLE_BOOKING");
     } else {
@@ -187,6 +176,15 @@ export function OnlineBookingSettingsClient({
   }
 
   function handleToggleMultiService(nextVal: boolean) {
+    if (!hasSmartMultiBookingModule) {
+      toastManager.add({
+        type: "error",
+        title: "ماژول غیرفعال است",
+        description:
+          "قابلیت انتخاب هم‌زمان چند خدمت مختلف (موتور زنجیره‌ای) نیازمند فعال‌سازی ماژول «رزرو چندخدمتی هوشمند» از پشتیبانی است.",
+      });
+      return;
+    }
     if (nextVal) {
       setPrereqModalTarget("ENABLE_MULTI_SERVICE");
     } else {
@@ -303,31 +301,10 @@ export function OnlineBookingSettingsClient({
           </p>
         </div>
 
-        <Badge
-          variant={hasOnlineBookingModule && isEnabled ? "default" : "secondary"}
-          className="w-fit"
-        >
-          {!hasOnlineBookingModule
-            ? "نیازمند فعال‌سازی ماژول"
-            : isEnabled
-            ? "نوبت‌دهی آنلاین فعال است"
-            : "غیرفعال"}
+        <Badge variant={isEnabled ? "default" : "secondary"} className="w-fit">
+          {isEnabled ? "نوبت‌دهی آنلاین فعال است" : "غیرفعال"}
         </Badge>
       </div>
-
-      {!hasOnlineBookingModule && (
-        <div className="flex items-start gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
-          <Lock className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400" />
-          <div className="space-y-1">
-            <div className="font-bold text-sm">
-              ماژول «نوبت‌دهی آنلاین هوشمند» برای کلینیک شما فعال نیست
-            </div>
-            <p>
-              این ماژول به‌دلیل پردازش هوشمند زمان‌بندی چندخدمتی و منابع اختصاصی سرور به‌صورت افزونه مجزا ارائه می‌شود. برای فعال‌سازی روی اشتراک کلینیک خود، از بخش «پشتیبانی و تیکت» درخواست ثبت کنید.
-            </p>
-          </div>
-        </div>
-      )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* کارت ۱: وضعیت و اسلاگ اختصاصی */}
@@ -352,7 +329,6 @@ export function OnlineBookingSettingsClient({
               </FieldContent>
               <Switch
                 id="ob-enabled"
-                disabled={!hasOnlineBookingModule}
                 checked={isEnabled}
                 onCheckedChange={(v) => handleToggleMainEnabled(Boolean(v))}
               />
@@ -396,7 +372,7 @@ export function OnlineBookingSettingsClient({
               </Field>
             </div>
 
-            {slug && hasOnlineBookingModule && (
+            {slug && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed bg-muted/30 p-3.5">
                 <div className="min-w-0 space-y-0.5">
                   <div className="text-[11px] font-medium text-muted-foreground">
@@ -483,16 +459,32 @@ export function OnlineBookingSettingsClient({
               className="justify-between rounded-xl border border-border/80 bg-muted/20 p-4"
             >
               <FieldContent>
-                <FieldLabel htmlFor="ob-multi-srv" className="cursor-pointer font-bold">
-                  امکان انتخاب چند خدمت مختلف در یک رزرو
-                </FieldLabel>
+                <div className="flex flex-wrap items-center gap-2">
+                  <FieldLabel htmlFor="ob-multi-srv" className="cursor-pointer font-bold">
+                    امکان انتخاب چند خدمت مختلف در یک رزرو
+                  </FieldLabel>
+                  {!hasSmartMultiBookingModule && (
+                    <Badge
+                      variant="outline"
+                      className="gap-1 border-amber-500/40 bg-amber-500/10 text-[10px] text-amber-700 dark:text-amber-300"
+                    >
+                      <Lock className="size-3" />
+                      ماژول ویژه (نیازمند فعال‌سازی)
+                    </Badge>
+                  )}
+                </div>
                 <FieldDescription className="text-xs">
                   مثلاً مراجع بتواند هم‌زمان «ژل لب» و «لیزر» را انتخاب کند و سیستم زمان‌های خالی پیوسته و متناسب برای هر اتاق را به او پیشنهاد دهد.
+                  {!hasSmartMultiBookingModule && (
+                    <span className="mt-1 block font-medium text-amber-700 dark:text-amber-300">
+                      برای فعال‌سازی این قابلیت، از بخش «پشتیبانی و تیکت» درخواست فعال‌سازی ماژول «رزرو چندخدمتی هوشمند» را ثبت کنید.
+                    </span>
+                  )}
                 </FieldDescription>
               </FieldContent>
               <Switch
                 id="ob-multi-srv"
-                disabled={!hasOnlineBookingModule}
+                disabled={!hasSmartMultiBookingModule}
                 checked={allowMultiService}
                 onCheckedChange={(v) => handleToggleMultiService(Boolean(v))}
               />

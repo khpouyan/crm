@@ -8,7 +8,7 @@ export type ClinicModuleKey =
   | "commission"
   | "callCenter"
   | "smartFollowup"
-  | "onlineBooking";
+  | "smartMultiBooking";
 
 export type ClinicModulesState = Record<ClinicModuleKey, boolean>;
 
@@ -102,5 +102,5 @@ export const DEFAULT_CLINIC_MODULES: ClinicModulesState = {
   commission: true,
   callCenter: false,
   smartFollowup: true,
-  onlineBooking: false,
+  smartMultiBooking: false,
 };

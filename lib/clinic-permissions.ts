@@ -33,9 +33,9 @@ export const CORE_CLINIC_MODULES = [
     routePrefix: "/clinic-dashboard/voice",
   },
   {
-    key: "online_booking",
-    title: "نوبت‌دهی آنلاین هوشمند",
-    description: "رزرو اینترنتی نوبت، بیعانه آنلاین و موتور زنجیره‌ای چندخدمتی",
+    key: "smart_multi_booking",
+    title: "رزرو چندخدمتی هوشمند",
+    description: "انتخاب هم‌زمان چند خدمت مختلف و موتور زنجیره‌ای پیشنهاد نوبت پیوسته",
     routePrefix: "/clinic-dashboard/settings/appointments/online-booking",
   },
 ] as const;

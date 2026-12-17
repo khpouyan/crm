@@ -40,24 +40,24 @@ export async function POST(
       });
     }
 
-    const hasModule = await hasClinicModuleAccess(
-      setting.clinicId,
-      "online_booking"
-    );
-    if (!hasModule) {
-      return NextResponse.json({
-        success: false,
-        slots: [],
-        packages: [],
-        alternativeDays: [],
-        reason: "ماژول نوبت‌دهی آنلاین برای این کلینیک فعال نیست.",
-      });
-    }
-
     const body = await request.json();
     const mode = body?.mode === "chain" ? "chain" : "single";
 
     if (mode === "chain") {
+      // فقط حالت زنجیره‌ای چندخدمتی نیازمند ماژول smart_multi_booking است
+      const hasMultiModule = await hasClinicModuleAccess(
+        setting.clinicId,
+        "smart_multi_booking"
+      );
+      if (!hasMultiModule) {
+        return NextResponse.json({
+          success: false,
+          packages: [],
+          alternativeDays: [],
+          reason: "ماژول رزرو چندخدمتی هوشمند برای این کلینیک فعال نیست.",
+        });
+      }
+
       const dateInput = String(body?.dateInput || "");
       const items = Array.isArray(body?.items)
         ? (body.items as ChainServiceRequest[])
@@ -85,7 +85,7 @@ export async function POST(
       });
     }
 
-    // حالت تک‌خدمتی یا انتخاب دستی
+    // حالت تک‌خدمتی یا چند زیرسرویس (همیشه آزاد و بدون نیاز به ماژول)
     const clinicId = setting.clinicId;
     const serviceId = String(body?.serviceId || "");
     const subServiceId = body?.subServiceId ? String(body.subServiceId) : null;

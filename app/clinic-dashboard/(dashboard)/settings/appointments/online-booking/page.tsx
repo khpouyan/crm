@@ -23,8 +23,8 @@ export default async function OnlineBookingSettingsPage() {
     redirect("/clinic-dashboard");
   }
 
-  const [hasOnlineBookingModule, setting, staffRows] = await Promise.all([
-    hasClinicModuleAccess(ctx.clinicId, "online_booking"),
+  const [hasSmartMultiBookingModule, setting, staffRows] = await Promise.all([
+    hasClinicModuleAccess(ctx.clinicId, "smart_multi_booking"),
     prisma.onlineBookingSetting.findUnique({
       where: { clinicId: ctx.clinicId },
     }),
@@ -56,7 +56,7 @@ export default async function OnlineBookingSettingsPage() {
   return (
     <OnlineBookingSettingsClient
       clinicName={ctx.clinic.name}
-      hasOnlineBookingModule={hasOnlineBookingModule}
+      hasSmartMultiBookingModule={hasSmartMultiBookingModule}
       staffList={staffRows.map((st) => ({
         id: st.id,
         fullName: st.user.fullName || st.jobTitle,

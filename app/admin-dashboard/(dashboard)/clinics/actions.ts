@@ -17,7 +17,7 @@ const UI_TO_PLATFORM_MODULE_KEY: Partial<Record<ClinicModuleKey, string>> = {
   commission: "commission",
   socialAssistant: "ai_assistant",
   voiceAssistant: "voice_entry",
-  onlineBooking: "online_booking",
+  smartMultiBooking: "smart_multi_booking",
 };
 
 async function requireSuperAdmin() {

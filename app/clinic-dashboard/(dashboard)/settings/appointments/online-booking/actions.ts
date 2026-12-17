@@ -72,15 +72,16 @@ export async function saveOnlineBookingSettingAction(
       };
     }
 
-    const hasModule = await hasClinicModuleAccess(
+    // فقط انتخاب چند خدمت مختلف نیازمند ماژول smart_multi_booking است
+    const hasSmartMultiBookingModule = await hasClinicModuleAccess(
       ctx.clinicId,
-      "online_booking"
+      "smart_multi_booking"
     );
-    if (!hasModule && input.isEnabled) {
+    if (!hasSmartMultiBookingModule && input.allowMultiService) {
       return {
         success: false,
         error:
-          "ماژول نوبت‌دهی آنلاین هوشمند برای کلینیک شما فعال نیست. برای فعال‌سازی با پشتیبانی تماس بگیرید.",
+          "ماژول «رزرو چندخدمتی هوشمند» برای کلینیک شما فعال نیست. برای فعال‌سازی با پشتیبانی تماس بگیرید.",
       };
     }
 
@@ -185,15 +186,19 @@ export async function saveOnlineBookingSettingAction(
       });
     }
 
+    const effectiveAllowMultiService = hasSmartMultiBookingModule
+      ? Boolean(input.allowMultiService)
+      : false;
+
     await prisma.onlineBookingSetting.upsert({
       where: { clinicId: ctx.clinicId },
       create: {
         clinicId: ctx.clinicId,
-        isEnabled: hasModule ? Boolean(input.isEnabled) : false,
+        isEnabled: Boolean(input.isEnabled),
         slug: cleanSlug,
         requireOtp: Boolean(input.requireOtp),
         allowMultiSubService: Boolean(input.allowMultiSubService),
-        allowMultiService: Boolean(input.allowMultiService),
+        allowMultiService: effectiveAllowMultiService,
         genderFieldMode,
         birthDateFieldMode,
         nationalIdFieldMode,
@@ -205,11 +210,11 @@ export async function saveOnlineBookingSettingAction(
         welcomeMessage: input.welcomeMessage?.trim() || null,
       },
       update: {
-        isEnabled: hasModule ? Boolean(input.isEnabled) : false,
+        isEnabled: Boolean(input.isEnabled),
         slug: cleanSlug,
         requireOtp: Boolean(input.requireOtp),
         allowMultiSubService: Boolean(input.allowMultiSubService),
-        allowMultiService: Boolean(input.allowMultiService),
+        allowMultiService: effectiveAllowMultiService,
         genderFieldMode,
         birthDateFieldMode,
         nationalIdFieldMode,

@@ -78,46 +78,40 @@ export default async function PublicOnlineBookingPage({
     notFound();
   }
 
-  const hasModule = await hasClinicModuleAccess(
-    setting.clinicId,
-    "online_booking"
-  );
-  if (!hasModule) {
-    notFound();
-  }
-
-  const [servicesRows, staffRows] = await Promise.all([
-    prisma.service.findMany({
-      where: { clinicId: setting.clinicId },
-      orderBy: { title: "asc" },
-      select: {
-        id: true,
-        title: true,
-        durationMinutes: true,
-        subServices: {
-          orderBy: { title: "asc" },
-          select: {
-            id: true,
-            title: true,
-            price: true,
-            durationMinutes: true,
+  const [hasSmartMultiBookingModule, servicesRows, staffRows] =
+    await Promise.all([
+      hasClinicModuleAccess(setting.clinicId, "smart_multi_booking"),
+      prisma.service.findMany({
+        where: { clinicId: setting.clinicId },
+        orderBy: { title: "asc" },
+        select: {
+          id: true,
+          title: true,
+          durationMinutes: true,
+          subServices: {
+            orderBy: { title: "asc" },
+            select: {
+              id: true,
+              title: true,
+              price: true,
+              durationMinutes: true,
+            },
           },
         },
-      },
-    }),
-    prisma.clinicUser.findMany({
-      where: {
-        clinicId: setting.clinicId,
-        deletedAt: null,
-        isActive: true,
-      },
-      orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }],
-      include: {
-        user: { select: { fullName: true } },
-        assignedServices: { select: { id: true } },
-      },
-    }),
-  ]);
+      }),
+      prisma.clinicUser.findMany({
+        where: {
+          clinicId: setting.clinicId,
+          deletedAt: null,
+          isActive: true,
+        },
+        orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }],
+        include: {
+          user: { select: { fullName: true } },
+          assignedServices: { select: { id: true } },
+        },
+      }),
+    ]);
 
   const clinic: PublicBookingClinic = {
     name: setting.clinic.name,
@@ -135,7 +129,10 @@ export default async function PublicOnlineBookingPage({
     slug: setting.slug,
     requireOtp: setting.requireOtp,
     allowMultiSubService: setting.allowMultiSubService,
-    allowMultiService: setting.allowMultiService,
+    // فقط انتخاب چند خدمت مختلف به ماژول smart_multi_booking وابسته است
+    allowMultiService: Boolean(
+      setting.allowMultiService && hasSmartMultiBookingModule
+    ),
     genderFieldMode: setting.genderFieldMode as "HIDDEN" | "OPTIONAL" | "REQUIRED",
     birthDateFieldMode: setting.birthDateFieldMode as
       | "HIDDEN"

@@ -13,7 +13,7 @@ import {
   Sliders,
   FileSpreadsheet,
   Save,
-  CalendarCheck2,
+  Layers,
 } from "lucide-react";
 import {
   Card,
@@ -56,26 +56,28 @@ export function ClinicModulesTab({
           <CardHeader className="p-4 pb-2">
             <div className="flex items-center justify-between">
               <div className="h-8 w-8 rounded-lg bg-cyan-500/10 text-cyan-600 flex items-center justify-center">
-                <CalendarCheck2 className="h-4 w-4" />
+                <Layers className="h-4 w-4" />
               </div>
               <Switch
-                checked={modules.onlineBooking}
-                onCheckedChange={() => toggleModule("onlineBooking")}
+                checked={modules.smartMultiBooking}
+                onCheckedChange={() => toggleModule("smartMultiBooking")}
               />
             </div>
             <CardTitle className="text-sm font-semibold mt-2">
-              نوبت‌دهی آنلاین هوشمند
+              رزرو چندخدمتی هوشمند
             </CardTitle>
           </CardHeader>
           <CardContent className="p-4 pt-1 space-y-2">
             <div className="text-xs font-medium">
-              {modules.onlineBooking ? "فعال (قابل فروش / مصرف منابع)" : "غیرفعال"}
+              {modules.smartMultiBooking
+                ? "فعال (انتخاب چند خدمت + موتور زنجیره‌ای)"
+                : "غیرفعال"}
             </div>
           </CardContent>
           <CardFooter className="p-3 pt-0">
             <Button variant="outline" size="sm" className="w-full text-xs h-7 gap-1">
               <Sliders className="h-3 w-3" />
-              مدیریت نوبت آنلاین
+              موتور چندخدمتی
             </Button>
           </CardFooter>
         </Card>
