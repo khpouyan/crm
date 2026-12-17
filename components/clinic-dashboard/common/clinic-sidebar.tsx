@@ -21,7 +21,6 @@ import {
   Percent,
   Settings2,
   SlidersHorizontal,
-  Smartphone,
   Stethoscope,
   User,
   Users,
@@ -384,6 +383,7 @@ const SETTINGS_APPOINTMENT_GROUPS: NavGroupItem[] = [
       "appointments.settings",
       "management.settings",
       "appointments.self_schedule",
+      "appointments.view",
     ],
     items: [
       {
@@ -406,6 +406,15 @@ const SETTINGS_APPOINTMENT_GROUPS: NavGroupItem[] = [
         ],
       },
       {
+        title: "نمای کلی حضور پرسنل",
+        href: "/clinic-dashboard/settings/appointments/overview",
+        requiredAnyPermissions: [
+          "appointments.settings",
+          "management.settings",
+          "appointments.view",
+        ],
+      },
+      {
         title: "نوبت‌دهی آنلاین",
         href: "/clinic-dashboard/settings/appointments/online-booking",
         requiredAnyPermissions: ["appointments.settings", "management.settings"],
@@ -415,12 +424,6 @@ const SETTINGS_APPOINTMENT_GROUPS: NavGroupItem[] = [
 ]
 
 const SETTINGS_EXTRA_ITEMS: NavSingleItem[] = [
-  {
-    name: "تنظیمات پرتال مراجعین",
-    icon: Smartphone,
-    href: "/clinic-dashboard/settings/client-portal",
-    requiredAnyPermissions: ["management.settings"],
-  },
   {
     name: "مشخصات و اطلاعات مرکز",
     icon: Building2,
@@ -926,7 +929,6 @@ export function ClinicSidebar({
             />
             <NavCollapsibleGroups
               groups={COLLAPSIBLE_GROUPS}
-              label=""
               user={user}
               enabledModules={clinic.enabledModules}
             />

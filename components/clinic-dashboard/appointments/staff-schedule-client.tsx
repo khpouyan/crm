@@ -29,7 +29,6 @@ import {
   AlertTriangle,
   Lock,
 } from "lucide-react"
-import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -67,11 +66,14 @@ import {
   FieldLabel,
   FieldDescription,
 } from "@/components/ui/field"
+import { toastManager } from "@/components/ui/toast"
 import {
   upsertStaffServiceTimingAction,
   upsertStaffScheduleAction,
   generateBulkStaffSchedulesAction,
   deleteStaffScheduleAction,
+  clearStaffSchedulesAction,
+  type ClearStaffSchedulesScope,
 } from "@/app/clinic-dashboard/(dashboard)/settings/appointments/staff-schedule/actions"
 import { toGregorian, toJalali } from "@/lib/localization/jalali"
 import * as persianHolidaysLib from "@/lib/localization/persian-holidays"
@@ -363,6 +365,11 @@ export function StaffScheduleClient({
 
   const [isSaving, setIsSaving] = React.useState(false)
 
+  // --- مودال پاک کردن یکجای تایم‌های حضور ---
+  const [clearDialogOpen, setClearDialogOpen] = React.useState(false)
+  const [clearScope, setClearScope] =
+    React.useState<ClearStaffSchedulesScope>("STAFF_MONTH")
+
   // --- مودال تنظیم زمان‌بندی سرویس برای پرسنل ---
   const [timingDialogOpen, setTimingDialogOpen] = React.useState(false)
   const [editingService, setEditingService] =
@@ -567,13 +574,19 @@ export function StaffScheduleClient({
       })
 
       if (!res.success) {
-        toast.error(res.error || "خطا در ذخیره زمان‌بندی سرویس")
+        toastManager.add({
+          type: "error",
+          title: "خطا در ذخیره زمان‌بندی سرویس",
+          description: res.error || "ذخیره زمان‌بندی سرویس ناموفق بود.",
+        })
         return
       }
 
-      toast.success(
-        `زمان‌بندی سرویس «${editingService.serviceTitle}» برای ${activeStaff.fullName} ذخیره شد.`
-      )
+      toastManager.add({
+        type: "success",
+        title: "زمان‌بندی ذخیره شد",
+        description: `زمان‌بندی سرویس «${editingService.serviceTitle}» برای ${activeStaff.fullName} ذخیره شد.`,
+      })
       setTimingDialogOpen(false)
       router.refresh()
     } finally {
@@ -585,9 +598,13 @@ export function StaffScheduleClient({
     const normDate = normalizePersianDigits(jalaliDate)
     const dayPol = workingDaysByJalali[normDate]
     if (!dayPol || dayPol.isClinicHoliday || dayPol.shifts.length === 0) {
-      toast.error(
-        `در تاریخ ${toFa(normDate)} کلینیک تعطیل است یا ساعات کاری آن در «ساعات کاری کلینیک» ثبت نشده است.`
-      )
+      toastManager.add({
+        type: "error",
+        title: "امکان ثبت حضور وجود ندارد",
+        description: `در تاریخ ${toFa(
+          normDate
+        )} کلینیک تعطیل است یا ساعات کاری آن در «ساعات کاری کلینیک» ثبت نشده است.`,
+      })
       return
     }
 
@@ -633,16 +650,23 @@ export function StaffScheduleClient({
     const dayPol = workingDaysByJalali[normDate]
 
     if (!dayPol || dayPol.isClinicHoliday || dayPol.shifts.length === 0) {
-      toast.error(
-        "امکان ثبت شیفت در روز تعطیل کلینیک یا روزی که ساعات کاری کلینیک در آن تعریف نشده وجود ندارد."
-      )
+      toastManager.add({
+        type: "error",
+        title: "خطا در ثبت تایم حضور",
+        description:
+          "امکان ثبت شیفت در روز تعطیل کلینیک یا روزی که ساعات کاری کلینیک در آن تعریف نشده وجود ندارد.",
+      })
       return
     }
 
     const reqStart = timeToMinutes(startTime)
     const reqEnd = timeToMinutes(endTime)
     if (reqStart >= reqEnd) {
-      toast.error("ساعت پایان باید بعد از ساعت شروع باشد.")
+      toastManager.add({
+        type: "error",
+        title: "خطای بازه زمانی",
+        description: "ساعت پایان باید بعد از ساعت شروع باشد.",
+      })
       return
     }
 
@@ -656,11 +680,13 @@ export function StaffScheduleClient({
       const allowedStr = dayPol.shifts
         .map((s) => `${s.startTime} تا ${s.endTime}`)
         .join(" و ")
-      toast.error(
-        `بازه انتخاب‌شده خارج از ساعات کاری کلینیک در این روز است. بازه‌های مجاز کلینیک: ${toFa(
+      toastManager.add({
+        type: "error",
+        title: "خارج از ساعات کاری کلینیک",
+        description: `بازه انتخاب‌شده خارج از ساعات کاری کلینیک در این روز است. بازه‌های مجاز کلینیک: ${toFa(
           allowedStr
-        )}`
-      )
+        )}`,
+      })
       return
     }
 
@@ -681,11 +707,19 @@ export function StaffScheduleClient({
       })
 
       if (!res.success) {
-        toast.error(res.error || "خطا در ثبت برنامه حضور")
+        toastManager.add({
+          type: "error",
+          title: "خطا در ثبت برنامه حضور",
+          description: res.error || "ثبت برنامه حضور انجام نشد.",
+        })
         return
       }
 
-      toast.success("برنامه حضور روزانه ذخیره شد.")
+      toastManager.add({
+        type: "success",
+        title: "برنامه حضور ذخیره شد",
+        description: `تایم حضور برای تاریخ ${toFa(normDate)} ثبت شد.`,
+      })
       setScheduleDialogOpen(false)
       router.refresh()
     } finally {
@@ -745,20 +779,28 @@ export function StaffScheduleClient({
       })
 
       if (!res.success) {
-        toast.error(res.error || "خطا در تولید برنامه بازه‌ای")
+        toastManager.add({
+          type: "error",
+          title: "خطا در تولید برنامه بازه‌ای",
+          description: res.error || "ثبت بازه‌ای تایم‌های حضور انجام نشد.",
+        })
         return
       }
 
       const skippedMsg =
         res.skippedCount && res.skippedCount > 0
-          ? ` (${toFa(res.skippedCount)} روز به دلیل تعطیلی یا خارج بودن از ساعات کاری کلینیک اعمال نشد)`
+          ? ` (${toFa(
+              res.skippedCount
+            )} روز به دلیل تعطیلی یا خارج بودن از ساعات کاری کلینیک اعمال نشد)`
           : ""
 
-      toast.success(
-        `برنامه حضور برای ${toFa(
+      toastManager.add({
+        type: "success",
+        title: "برنامه بازه‌ای ثبت شد",
+        description: `برنامه حضور برای ${toFa(
           res.createdCount || 0
-        )} روز در بازه انتخاب‌شده ایجاد شد.${skippedMsg}`
-      )
+        )} روز در بازه انتخاب‌شده ایجاد شد.${skippedMsg}`,
+      })
       setBulkDialogOpen(false)
       router.refresh()
     } finally {
@@ -771,10 +813,50 @@ export function StaffScheduleClient({
     try {
       const res = await deleteStaffScheduleAction(slotId)
       if (!res.success) {
-        toast.error(res.error || "خطا در حذف شیفت")
+        toastManager.add({
+          type: "error",
+          title: "خطا در حذف شیفت",
+          description: res.error || "حذف بازه حضور ناموفق بود.",
+        })
         return
       }
-      toast.success("بازه حضور حذف شد.")
+      toastManager.add({
+        type: "success",
+        title: "بازه حضور حذف شد",
+        description: "بازه حضور انتخاب‌شده با موفقیت حذف گردید.",
+      })
+      router.refresh()
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const handleConfirmClearSchedules = async () => {
+    setIsSaving(true)
+    try {
+      const res = await clearStaffSchedulesAction({
+        scope: clearScope,
+        clinicUserId: activeStaff.id,
+        jy: selectedYear,
+        jm: selectedMonth,
+      })
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در پاک کردن تایم‌های حضور",
+          description: res.error || "عملیات پاک‌سازی ناموفق بود.",
+        })
+        return
+      }
+
+      toastManager.add({
+        type: "success",
+        title: "تایم‌های حضور پاک شد",
+        description: `${toFa(
+          res.deletedCount || 0
+        )} بازه حضور با موفقیت حذف شد.`,
+      })
+      setClearDialogOpen(false)
       router.refresh()
     } finally {
       setIsSaving(false)
@@ -861,6 +943,19 @@ export function StaffScheduleClient({
             >
               <CalendarRange className="ml-1.5 size-4" />
               اعمال بازه‌ای / چندماهه / سالانه
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setClearScope("STAFF_MONTH")
+                setClearDialogOpen(true)
+              }}
+              className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive sm:w-auto"
+            >
+              <Trash2 className="ml-1.5 size-4" />
+              پاک کردن تایم‌های حضور
             </Button>
           </div>
         </CardContent>
@@ -1301,6 +1396,92 @@ export function StaffScheduleClient({
           )}
         </TabsContent>
       </Tabs>
+
+      {/* مودال پاک کردن یکجای تایم‌های حضور */}
+      <ResponsiveDialog
+        open={clearDialogOpen}
+        onOpenChange={(open) => !isSaving && setClearDialogOpen(open)}
+        drawerPosition="bottom"
+      >
+        <ResponsiveDialogTrigger
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+        />
+        <ResponsiveDialogContent className="sm:max-w-md">
+          <ResponsiveDialogHeader>
+            <ResponsiveDialogTitle>پاک کردن تایم‌های حضور</ResponsiveDialogTitle>
+            <ResponsiveDialogDescription>
+              محدوده پاک‌سازی را انتخاب کنید. این عملیات قابل بازگشت نیست.
+            </ResponsiveDialogDescription>
+          </ResponsiveDialogHeader>
+
+          <ResponsiveDialogPanel className="no-scrollbar max-h-[70vh] overflow-y-auto pt-2">
+            <div className="px-5 pb-2">
+              <FieldGroup>
+                <Field>
+                  <FieldLabel>محدوده حذف تایم‌های حضور</FieldLabel>
+                  <Select
+                    value={clearScope}
+                    onValueChange={(v) =>
+                      setClearScope((v as ClearStaffSchedulesScope) || "STAFF_MONTH")
+                    }
+                  >
+                    <SelectTrigger className="w-full bg-background">
+                      <SelectValue>
+                        {clearScope === "STAFF_MONTH"
+                          ? `فقط ${JALALI_MONTHS[selectedMonth - 1]} ${toFa(
+                              selectedYear
+                            )} برای ${activeStaff.fullName}`
+                          : clearScope === "STAFF_ALL"
+                          ? `کل تایم‌های حضور ${activeStaff.fullName} (همه ماه‌ها)`
+                          : "کل تایم‌های حضور همه پرسنل کلینیک"}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="STAFF_MONTH">
+                        فقط {JALALI_MONTHS[selectedMonth - 1]}{" "}
+                        {toFa(selectedYear)} برای {activeStaff.fullName}
+                      </SelectItem>
+                      <SelectItem value="STAFF_ALL">
+                        کل تایم‌های حضور {activeStaff.fullName} (همه ماه‌ها)
+                      </SelectItem>
+                      {isAdmin && (
+                        <SelectItem value="CLINIC_ALL">
+                          کل تایم‌های حضور همه پرسنل کلینیک
+                        </SelectItem>
+                      )}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </FieldGroup>
+            </div>
+          </ResponsiveDialogPanel>
+
+          <ResponsiveDialogFooter className="gap-2">
+            <ResponsiveDialogDesktopOnly>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSaving}
+                onClick={() => setClearDialogOpen(false)}
+              >
+                انصراف
+              </Button>
+            </ResponsiveDialogDesktopOnly>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={isSaving}
+              onClick={handleConfirmClearSchedules}
+              className="w-full sm:w-auto"
+            >
+              <Trash2 className="ml-1.5 size-4" />
+              {isSaving ? "در حال پاک‌سازی..." : "تایید و پاک کردن"}
+            </Button>
+          </ResponsiveDialogFooter>
+        </ResponsiveDialogContent>
+      </ResponsiveDialog>
 
       {/* مودال تنظیم زمان‌بندی سرویس */}
       <ResponsiveDialog

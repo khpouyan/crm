@@ -11,6 +11,7 @@ import { toGregorian } from "@/lib/localization/jalali";
 
 const STAFF_SCHEDULE_PATH =
   "/clinic-dashboard/settings/appointments/staff-schedule";
+const OVERVIEW_PATH = "/clinic-dashboard/settings/appointments/overview";
 
 interface ClinicShiftWindow {
   startTime: string;
@@ -522,6 +523,7 @@ export async function upsertStaffScheduleAction(
     }
 
     revalidatePath(STAFF_SCHEDULE_PATH);
+    revalidatePath(OVERVIEW_PATH);
     return { success: true };
   } catch (err: unknown) {
     return {
@@ -787,6 +789,7 @@ export async function generateBulkStaffSchedulesAction(
     });
 
     revalidatePath(STAFF_SCHEDULE_PATH);
+    revalidatePath(OVERVIEW_PATH);
     return {
       success: true,
       createdCount: validDates.length,
@@ -837,12 +840,106 @@ export async function deleteStaffScheduleAction(scheduleId: string) {
     });
 
     revalidatePath(STAFF_SCHEDULE_PATH);
+    revalidatePath(OVERVIEW_PATH);
     return { success: true };
   } catch (err: unknown) {
     return {
       success: false,
       error:
         err instanceof Error ? err.message : "خطا در حذف برنامه حضور.",
+    };
+  }
+}
+
+export type ClearStaffSchedulesScope =
+  | "STAFF_MONTH"
+  | "STAFF_ALL"
+  | "CLINIC_ALL";
+
+export async function clearStaffSchedulesAction(input: {
+  scope: ClearStaffSchedulesScope;
+  clinicUserId?: string;
+  jy?: number;
+  jm?: number;
+}): Promise<{ success: boolean; deletedCount?: number; error?: string }> {
+  try {
+    const ctx = await getCurrentClinicContext();
+    if (!ctx) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
+
+    if (input.scope === "CLINIC_ALL") {
+      if (!isClinicScheduleAdmin(ctx)) {
+        return {
+          success: false,
+          error: "فقط مدیر کلینیک مجوز پاک کردن کل تایم‌های حضور همه پرسنل را دارد.",
+        };
+      }
+
+      const deleted = await prisma.clinicStaffSchedule.deleteMany({
+        where: { clinicId: ctx.clinicId },
+      });
+
+      revalidatePath(STAFF_SCHEDULE_PATH);
+      revalidatePath(OVERVIEW_PATH);
+      return { success: true, deletedCount: deleted.count };
+    }
+
+    if (!input.clinicUserId) {
+      return { success: false, error: "پرسنل مورد نظر مشخص نشده است." };
+    }
+
+    if (!canEditTargetStaff(ctx, input.clinicUserId)) {
+      return {
+        success: false,
+        error: "شما مجوز پاک کردن تایم‌های حضور این پرسنل را ندارید.",
+      };
+    }
+
+    if (input.scope === "STAFF_MONTH") {
+      const jy = Number(input.jy);
+      const jm = Number(input.jm);
+      if (!Number.isInteger(jy) || !Number.isInteger(jm) || jm < 1 || jm > 12) {
+        return { success: false, error: "سال یا ماه انتخاب‌شده معتبر نیست." };
+      }
+
+      const daysCount = getJalaliMonthDaysCount(jy, jm);
+      const startUtc = jalaliToGregorianUtc(jy, jm, 1);
+      const endUtc = jalaliToGregorianUtc(jy, jm, daysCount);
+
+      const deleted = await prisma.clinicStaffSchedule.deleteMany({
+        where: {
+          clinicId: ctx.clinicId,
+          clinicUserId: input.clinicUserId,
+          specificDate: {
+            gte: startUtc,
+            lte: endUtc,
+          },
+        },
+      });
+
+      revalidatePath(STAFF_SCHEDULE_PATH);
+      revalidatePath(OVERVIEW_PATH);
+      return { success: true, deletedCount: deleted.count };
+    }
+
+    const deleted = await prisma.clinicStaffSchedule.deleteMany({
+      where: {
+        clinicId: ctx.clinicId,
+        clinicUserId: input.clinicUserId,
+      },
+    });
+
+    revalidatePath(STAFF_SCHEDULE_PATH);
+    revalidatePath(OVERVIEW_PATH);
+    return { success: true, deletedCount: deleted.count };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "خطا در پاک کردن تایم‌های حضور پرسنل.",
     };
   }
 }
