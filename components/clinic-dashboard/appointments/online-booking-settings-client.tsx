@@ -72,6 +72,7 @@ interface OnlineBookingSettingsClientProps {
     requireOtp: boolean;
     allowMultiSubService: boolean;
     allowMultiService: boolean;
+    skipSingleStaffStep: boolean;
     maxSecretaryRequestDates: number;
     is24Hours: boolean;
     genderFieldMode: string;
@@ -128,6 +129,9 @@ export function OnlineBookingSettingsClient({
   );
   const [allowMultiService, setAllowMultiService] = React.useState(
     hasSmartMultiBookingModule ? initialSetting.allowMultiService : false
+  );
+  const [skipSingleStaffStep, setSkipSingleStaffStep] = React.useState(
+    initialSetting.skipSingleStaffStep
   );
   const [maxSecretaryRequestDates, setMaxSecretaryRequestDates] =
     React.useState(String(initialSetting.maxSecretaryRequestDates || 5));
@@ -262,6 +266,7 @@ export function OnlineBookingSettingsClient({
         requireOtp,
         allowMultiSubService,
         allowMultiService,
+        skipSingleStaffStep,
         maxSecretaryRequestDates: Number(maxSecretaryRequestDates) || 5,
         is24Hours,
         genderFieldMode,
@@ -395,6 +400,25 @@ export function OnlineBookingSettingsClient({
                 </FieldDescription>
               </Field>
             </div>
+
+            <Field
+              orientation="horizontal"
+              className="justify-between rounded-xl border border-border/80 bg-muted/20 p-4"
+            >
+              <FieldContent>
+                <FieldLabel htmlFor="ob-skip-single-staff" className="cursor-pointer font-bold">
+                  رد شدن خودکار از مرحله انتخاب پرسنل (در حالت تک‌پرسنل)
+                </FieldLabel>
+                <FieldDescription className="text-xs">
+                  اگر برای خدمت انتخاب‌شده فقط یک پرسنل مجاز وجود داشته باشد، در صورت فعال بودن این گزینه مرحله انتخاب پرسنل نمایش داده نمی‌شود و مراجع مستقیم به انتخاب تاریخ می‌رود.
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="ob-skip-single-staff"
+                checked={skipSingleStaffStep}
+                onCheckedChange={(v) => setSkipSingleStaffStep(Boolean(v))}
+              />
+            </Field>
 
             <Field
               orientation="horizontal"

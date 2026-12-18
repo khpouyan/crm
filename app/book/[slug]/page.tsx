@@ -86,6 +86,7 @@ export default async function PublicOnlineBookingPage({
           secondaryPhone: true,
           website: true,
           instagram: true,
+          fileCompletenessConfig: true,
         },
       },
     },
@@ -163,13 +164,10 @@ export default async function PublicOnlineBookingPage({
       (s) => Number(s.startTime!.split(":")[0]) < 13
     );
     const hasAfternoon = validShifts.some(
-      (s) =>
-        Number(s.endTime!.split(":")[0]) >= 13 &&
-        Number(s.startTime!.split(":")[0]) < 21
+      (s) => Number(s.endTime!.split(":")[0]) >= 13
     );
-    const hasNight =
-      setting.is24Hours ||
-      validShifts.some((s) => Number(s.endTime!.split(":")[0]) >= 21);
+    // شیفت شب منحصراً در صورت فعال بودن گزینه ۲۴ ساعته بودن کلینیک نمایش داده می‌شود
+    const hasNight = Boolean(setting.is24Hours);
 
     workingDaysByJalali[key] = {
       isClinicHoliday: wd.isClinicHoliday || validShifts.length === 0,
@@ -179,6 +177,17 @@ export default async function PublicOnlineBookingPage({
       hasNight,
     };
   }
+
+  const clinicConfig =
+    setting.clinic.fileCompletenessConfig &&
+    typeof setting.clinic.fileCompletenessConfig === "object"
+      ? (setting.clinic.fileCompletenessConfig as Record<string, unknown>)
+      : {};
+
+  const skipSingleStaffStep =
+    typeof clinicConfig.onlineBookingSkipSingleStaff === "boolean"
+      ? clinicConfig.onlineBookingSkipSingleStaff
+      : true;
 
   const clinic: PublicBookingClinic = {
     name: setting.clinic.name,
@@ -199,6 +208,7 @@ export default async function PublicOnlineBookingPage({
     allowMultiService: Boolean(
       setting.allowMultiService && hasSmartMultiBookingModule
     ),
+    skipSingleStaffStep,
     maxSecretaryRequestDates: setting.maxSecretaryRequestDates || 5,
     is24Hours: setting.is24Hours,
     genderFieldMode: setting.genderFieldMode as "HIDDEN" | "OPTIONAL" | "REQUIRED",

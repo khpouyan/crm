@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
+import { toJalali } from "@/lib/localization/jalali";
 import {
   BookingRequestsClient,
   type BookingRequestRow,
@@ -10,6 +11,23 @@ import {
 export const metadata = {
   title: "در انتظار نوبت‌دهی | پنل کلینیک",
 };
+
+function utcToJalaliStr(dt: Date | null): string | null {
+  if (!dt) return null;
+  const localRef = new Date(
+    dt.getUTCFullYear(),
+    dt.getUTCMonth(),
+    dt.getUTCDate(),
+    12,
+    0,
+    0
+  );
+  const j = toJalali(localRef);
+  return `${j.jy}/${String(j.jm).padStart(2, "0")}/${String(j.jd).padStart(
+    2,
+    "0"
+  )}`;
+}
 
 export default async function BookingRequestsPage() {
   const ctx = await getCurrentClinicContext();
@@ -46,6 +64,7 @@ export default async function BookingRequestsPage() {
     fullName: r.fullName,
     phone: r.phone,
     gender: r.gender,
+    birthDateJalali: utcToJalaliStr(r.birthDate),
     nationalId: r.nationalId,
     requestedItems: Array.isArray(r.requestedItems)
       ? (r.requestedItems as BookingRequestRow["requestedItems"])

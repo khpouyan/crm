@@ -120,6 +120,7 @@ export interface PublicBookingSettings {
   requireOtp: boolean;
   allowMultiSubService: boolean;
   allowMultiService: boolean;
+  skipSingleStaffStep: boolean;
   maxSecretaryRequestDates: number;
   is24Hours: boolean;
   genderFieldMode: "HIDDEN" | "OPTIONAL" | "REQUIRED";
@@ -302,12 +303,10 @@ export function OnlineBookingClient({
     setMounted(true);
   }, []);
 
-  // انتخاب رادیویی در صفحه ورودی (به‌صورت پیش‌فرض هیچ‌کدام انتخاب نیست)
   const [selectedEntryMode, setSelectedEntryMode] = React.useState<
     null | "secretary" | "online"
   >(null);
 
-  // حالت رزرو فعال
   const [bookingMode, setBookingMode] = React.useState<
     null | "secretary" | "online"
   >(null);
@@ -355,7 +354,6 @@ export function OnlineBookingClient({
   const [chainLoading, setChainLoading] = React.useState(false);
   const [chainReason, setChainReason] = React.useState<string | null>(null);
 
-  // اطلاعات مراجع و OTP
   const [fullName, setFullName] = React.useState("");
   const [phone, setPhone] = React.useState("");
   const [otpSent, setOtpSent] = React.useState(false);
@@ -366,7 +364,6 @@ export function OnlineBookingClient({
   const [nationalId, setNationalId] = React.useState("");
   const [notes, setNotes] = React.useState("");
 
-  // ثبت نهایی
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [secretaryReceiptDone, setSecretaryReceiptDone] = React.useState(false);
   const [receipt, setReceipt] = React.useState<{
@@ -410,9 +407,8 @@ export function OnlineBookingClient({
     return eligible.length === 1 ? eligible[0].id : "ANY";
   }
 
-  // آیا باید مرحله انتخاب پرسنل به‌صورت خودکار رد شود؟ (وقتی هر خدمت در سبد حداکثر ۱ پرسنل دارد)
   function canSkipStaffStepForItems(items: CartServiceItem[]): boolean {
-    if (items.length === 0) return false;
+    if (!settings.skipSingleStaffStep || items.length === 0) return false;
     return items.every(
       (it) => getEligibleStaffForService(it.serviceId).length <= 1
     );
@@ -420,7 +416,7 @@ export function OnlineBookingClient({
 
   const shouldSkipStaffStep = React.useMemo(
     () => canSkipStaffStepForItems(cart),
-    [cart, staff]
+    [cart, staff, settings.skipSingleStaffStep]
   );
 
   function goNextAfterServices(items: CartServiceItem[]) {
@@ -531,7 +527,7 @@ export function OnlineBookingClient({
     const list: Array<"MORNING" | "AFTERNOON" | "NIGHT"> = [];
     if (info.hasMorning) list.push("MORNING");
     if (info.hasAfternoon) list.push("AFTERNOON");
-    if (info.hasNight || settings.is24Hours) list.push("NIGHT");
+    if (settings.is24Hours) list.push("NIGHT");
     return list.length > 0 ? list : ["MORNING", "AFTERNOON"];
   }
 
@@ -654,7 +650,6 @@ export function OnlineBookingClient({
     return "نیازمند بیعانه";
   }
 
-  // ۱. دریافت بسته‌های زنجیره‌ای هوشمند (فقط حالت آنلاین)
   React.useEffect(() => {
     if (bookingMode !== "online" || step !== 3 || !isMultiChainView || !chainDate) {
       setChainPackages([]);
@@ -713,7 +708,6 @@ export function OnlineBookingClient({
     };
   }, [bookingMode, step, isMultiChainView, chainDate, settings.slug, cart.length]);
 
-  // ۲. دریافت اسلات‌های تک‌خدمتی یا حالت دستی (فقط حالت آنلاین)
   React.useEffect(() => {
     if (
       bookingMode !== "online" ||
@@ -1272,7 +1266,6 @@ export function OnlineBookingClient({
               aria-label="روش رزرو نوبت"
               className="grid grid-cols-1 gap-3.5 sm:grid-cols-2"
             >
-              {/* گزینه ۱: منشی برایم نوبت رزرو کند */}
               <button
                 type="button"
                 role="radio"
@@ -1298,7 +1291,6 @@ export function OnlineBookingClient({
                       <Headphones className="size-5" />
                     </span>
 
-                    {/* دایره رادیویی */}
                     <span
                       className={cn(
                         "flex size-5 items-center justify-center rounded-full border-2 transition-colors",
@@ -1328,7 +1320,6 @@ export function OnlineBookingClient({
                 </Badge>
               </button>
 
-              {/* گزینه ۲: آنلاین نوبت رزرو می‌کنم */}
               <button
                 type="button"
                 role="radio"
@@ -1354,7 +1345,6 @@ export function OnlineBookingClient({
                       <CalendarCheck2 className="size-5" />
                     </span>
 
-                    {/* دایره رادیویی */}
                     <span
                       className={cn(
                         "flex size-5 items-center justify-center rounded-full border-2 transition-colors",
@@ -1822,7 +1812,7 @@ export function OnlineBookingClient({
           </section>
         )}
 
-        {/* مرحله ۳ (حالت منشی): انتخاب چند تاریخ + شیفت صبح/عصر/شب */}
+        {/* مرحله ۳ (حالت منشی): انتخاب چند تاریخ + شیفت صبح/عصر/(شب فقط در صورت ۲۴ ساعته) */}
         {bookingMode === "secretary" && step === 3 && (
           <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex items-center justify-between gap-2">

@@ -23,23 +23,39 @@ export default async function OnlineBookingSettingsPage() {
     redirect("/clinic-dashboard");
   }
 
-  const [hasSmartMultiBookingModule, setting, staffRows] = await Promise.all([
-    hasClinicModuleAccess(ctx.clinicId, "smart_multi_booking"),
-    prisma.onlineBookingSetting.findUnique({
-      where: { clinicId: ctx.clinicId },
-    }),
-    prisma.clinicUser.findMany({
-      where: {
-        clinicId: ctx.clinicId,
-        deletedAt: null,
-        isActive: true,
-      },
-      orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }],
-      include: {
-        user: { select: { fullName: true } },
-      },
-    }),
-  ]);
+  const [hasSmartMultiBookingModule, setting, staffRows, clinicRow] =
+    await Promise.all([
+      hasClinicModuleAccess(ctx.clinicId, "smart_multi_booking"),
+      prisma.onlineBookingSetting.findUnique({
+        where: { clinicId: ctx.clinicId },
+      }),
+      prisma.clinicUser.findMany({
+        where: {
+          clinicId: ctx.clinicId,
+          deletedAt: null,
+          isActive: true,
+        },
+        orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }],
+        include: {
+          user: { select: { fullName: true } },
+        },
+      }),
+      prisma.clinic.findUnique({
+        where: { id: ctx.clinicId },
+        select: { fileCompletenessConfig: true },
+      }),
+    ]);
+
+  const configObj =
+    clinicRow?.fileCompletenessConfig &&
+    typeof clinicRow.fileCompletenessConfig === "object"
+      ? (clinicRow.fileCompletenessConfig as Record<string, unknown>)
+      : {};
+
+  const skipSingleStaffStep =
+    typeof configObj.onlineBookingSkipSingleStaff === "boolean"
+      ? configObj.onlineBookingSkipSingleStaff
+      : true;
 
   const defaultSlug = (ctx.clinic.subdomain || ctx.clinic.id)
     .toLowerCase()
@@ -68,6 +84,7 @@ export default async function OnlineBookingSettingsPage() {
         requireOtp: setting?.requireOtp ?? false,
         allowMultiSubService: setting?.allowMultiSubService ?? true,
         allowMultiService: setting?.allowMultiService ?? false,
+        skipSingleStaffStep,
         maxSecretaryRequestDates: setting?.maxSecretaryRequestDates ?? 5,
         is24Hours: setting?.is24Hours ?? false,
         genderFieldMode: setting?.genderFieldMode ?? "OPTIONAL",

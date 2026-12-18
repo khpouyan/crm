@@ -4,6 +4,13 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import {
+  isValidIranPhone,
+  normalizeIranPhone,
+} from "@/lib/localization/iranian-mobile";
+import { isValidNationalId } from "@/lib/localization/national-id";
+import { resolveCalendarDate } from "@/lib/domain/scheduling/availability";
 
 const REQUESTS_PATH = "/clinic-dashboard/booking-requests";
 
@@ -73,8 +80,18 @@ export async function updateBookingRequestAction(input: {
   }
 }
 
+export interface CreateClientFromRequestInput {
+  requestId: string;
+  fullName: string;
+  phone: string;
+  gender?: string | null;
+  birthDate?: string | null;
+  nationalId?: string | null;
+  notes?: string | null;
+}
+
 export async function createClientFromBookingRequestAction(
-  requestId: string
+  input: CreateClientFromRequestInput
 ): Promise<{
   success: boolean;
   error?: string;
@@ -99,11 +116,52 @@ export async function createClientFromBookingRequestAction(
     }
 
     const req = await prisma.bookingRequest.findFirst({
-      where: { id: requestId, clinicId: ctx.clinicId },
+      where: { id: input.requestId, clinicId: ctx.clinicId },
     });
     if (!req) {
       return { success: false, error: "درخواست مورد نظر یافت نشد." };
     }
+
+    const fullName = String(input.fullName || "").trim();
+    if (fullName.length < 3) {
+      return {
+        success: false,
+        error: "وارد کردن نام و نام خانوادگی (حداقل ۳ حرف) الزامی است.",
+      };
+    }
+
+    const cleanPhone = normalizeIranPhone(input.phone || "");
+    if (!isValidIranPhone(cleanPhone)) {
+      return {
+        success: false,
+        error: "شماره موبایل وارد شده معتبر نیست.",
+      };
+    }
+
+    const cleanNationalId =
+      normalizePersianDigits(input.nationalId || "").replace(/\D/g, "") || null;
+    if (cleanNationalId && !isValidNationalId(cleanNationalId)) {
+      return {
+        success: false,
+        error: "کد ملی وارد شده معتبر نیست.",
+      };
+    }
+
+    let parsedBirthDate: Date | null = null;
+    if (input.birthDate?.trim()) {
+      const resolved = resolveCalendarDate(input.birthDate.trim());
+      if (!resolved) {
+        return {
+          success: false,
+          error: "فرمت تاریخ تولد معتبر نیست (مثلاً 1375/05/12).",
+        };
+      }
+      parsedBirthDate = resolved.utcMidnight;
+    }
+
+    const cleanGender =
+      input.gender && input.gender !== "NONE" ? input.gender.trim() : null;
+    const cleanNotes = input.notes?.trim() || null;
 
     const clinic = await prisma.clinic.findUnique({
       where: { id: ctx.clinicId },
@@ -114,10 +172,9 @@ export async function createClientFromBookingRequestAction(
     });
 
     const result = await prisma.$transaction(async (tx) => {
-      let user = await tx.user.findUnique({ where: { phone: req.phone } });
+      let user = await tx.user.findUnique({ where: { phone: cleanPhone } });
 
-      // بررسی عدم تداخل کد ملی با کاربر دیگر
-      let safeNationalId: string | null = req.nationalId;
+      let safeNationalId: string | null = cleanNationalId;
       if (safeNationalId) {
         const natOwner = await tx.user.findUnique({
           where: { nationalId: safeNationalId },
@@ -131,24 +188,24 @@ export async function createClientFromBookingRequestAction(
       if (!user) {
         user = await tx.user.create({
           data: {
-            phone: req.phone,
-            fullName: req.fullName,
+            phone: cleanPhone,
+            fullName,
             nationalId: safeNationalId,
-            gender: req.gender,
-            birthDate: req.birthDate,
+            gender: cleanGender,
+            birthDate: parsedBirthDate,
           },
         });
       } else {
         user = await tx.user.update({
           where: { id: user.id },
           data: {
-            fullName: user.fullName || req.fullName,
+            fullName: fullName || user.fullName,
             ...(safeNationalId && !user.nationalId
               ? { nationalId: safeNationalId }
               : {}),
-            ...(req.gender && !user.gender ? { gender: req.gender } : {}),
-            ...(req.birthDate && !user.birthDate
-              ? { birthDate: req.birthDate }
+            ...(cleanGender && !user.gender ? { gender: cleanGender } : {}),
+            ...(parsedBirthDate && !user.birthDate
+              ? { birthDate: parsedBirthDate }
               : {}),
           },
         });
@@ -178,12 +235,12 @@ export async function createClientFromBookingRequestAction(
           data: {
             clinicId: ctx.clinicId,
             userId: user.id,
-            fullName: req.fullName,
+            fullName,
             fileNumber: nextFileNumber,
-            gender: req.gender,
-            birthDate: req.birthDate,
+            gender: cleanGender,
+            birthDate: parsedBirthDate,
             referralSource: "نوبت‌دهی آنلاین (درخواست منشی)",
-            notes: req.notes || null,
+            notes: cleanNotes,
           },
         });
       } else {
@@ -192,7 +249,15 @@ export async function createClientFromBookingRequestAction(
 
       await tx.bookingRequest.update({
         where: { id: req.id },
-        data: { clientId: client.id },
+        data: {
+          clientId: client.id,
+          fullName,
+          phone: cleanPhone,
+          gender: cleanGender,
+          birthDate: parsedBirthDate,
+          nationalId: cleanNationalId,
+          notes: cleanNotes,
+        },
       });
 
       return {

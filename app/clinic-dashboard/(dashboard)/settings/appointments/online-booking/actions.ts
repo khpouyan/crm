@@ -40,6 +40,7 @@ export interface SaveOnlineBookingSettingInput {
   requireOtp: boolean;
   allowMultiSubService: boolean;
   allowMultiService: boolean;
+  skipSingleStaffStep: boolean;
   maxSecretaryRequestDates: number;
   is24Hours: boolean;
   genderFieldMode: string;
@@ -103,7 +104,8 @@ export async function saveOnlineBookingSettingAction(
     if (existingSlugOwner && existingSlugOwner.clinicId !== ctx.clinicId) {
       return {
         success: false,
-        error: "این اسلاگ قبلاً توسط کلینیک دیگری ثبت شده است. اسلاگ دیگری انتخاب کنید.",
+        error:
+          "این اسلاگ قبلاً توسط کلینیک دیگری ثبت شده است. اسلاگ دیگری انتخاب کنید.",
       };
     }
 
@@ -141,8 +143,9 @@ export async function saveOnlineBookingSettingAction(
       Math.min(
         10,
         Math.floor(
-          Number(normalizePersianDigits(String(input.maxPendingPerClient || 2))) ||
-            2
+          Number(
+            normalizePersianDigits(String(input.maxPendingPerClient || 2))
+          ) || 2
         )
       )
     );
@@ -203,46 +206,67 @@ export async function saveOnlineBookingSettingAction(
       ? Boolean(input.allowMultiService)
       : false;
 
-    await prisma.onlineBookingSetting.upsert({
-      where: { clinicId: ctx.clinicId },
-      create: {
-        clinicId: ctx.clinicId,
-        isEnabled: Boolean(input.isEnabled),
-        slug: cleanSlug,
-        requireOtp: Boolean(input.requireOtp),
-        allowMultiSubService: Boolean(input.allowMultiSubService),
-        allowMultiService: effectiveAllowMultiService,
-        maxSecretaryRequestDates,
-        is24Hours: Boolean(input.is24Hours),
-        genderFieldMode,
-        birthDateFieldMode,
-        nationalIdFieldMode,
-        paymentMode,
-        depositAmount,
-        noShowPolicy,
-        staffDepositRules: JSON.parse(JSON.stringify(cleanStaffRules)),
-        maxPendingPerClient,
-        welcomeMessage: input.welcomeMessage?.trim() || null,
-      },
-      update: {
-        isEnabled: Boolean(input.isEnabled),
-        slug: cleanSlug,
-        requireOtp: Boolean(input.requireOtp),
-        allowMultiSubService: Boolean(input.allowMultiSubService),
-        allowMultiService: effectiveAllowMultiService,
-        maxSecretaryRequestDates,
-        is24Hours: Boolean(input.is24Hours),
-        genderFieldMode,
-        birthDateFieldMode,
-        nationalIdFieldMode,
-        paymentMode,
-        depositAmount,
-        noShowPolicy,
-        staffDepositRules: JSON.parse(JSON.stringify(cleanStaffRules)),
-        maxPendingPerClient,
-        welcomeMessage: input.welcomeMessage?.trim() || null,
-      },
+    const clinicRow = await prisma.clinic.findUnique({
+      where: { id: ctx.clinicId },
+      select: { fileCompletenessConfig: true },
     });
+    const prevConfig =
+      clinicRow?.fileCompletenessConfig &&
+      typeof clinicRow.fileCompletenessConfig === "object"
+        ? (clinicRow.fileCompletenessConfig as Record<string, unknown>)
+        : {};
+
+    await prisma.$transaction([
+      prisma.onlineBookingSetting.upsert({
+        where: { clinicId: ctx.clinicId },
+        create: {
+          clinicId: ctx.clinicId,
+          isEnabled: Boolean(input.isEnabled),
+          slug: cleanSlug,
+          requireOtp: Boolean(input.requireOtp),
+          allowMultiSubService: Boolean(input.allowMultiSubService),
+          allowMultiService: effectiveAllowMultiService,
+          maxSecretaryRequestDates,
+          is24Hours: Boolean(input.is24Hours),
+          genderFieldMode,
+          birthDateFieldMode,
+          nationalIdFieldMode,
+          paymentMode,
+          depositAmount,
+          noShowPolicy,
+          staffDepositRules: JSON.parse(JSON.stringify(cleanStaffRules)),
+          maxPendingPerClient,
+          welcomeMessage: input.welcomeMessage?.trim() || null,
+        },
+        update: {
+          isEnabled: Boolean(input.isEnabled),
+          slug: cleanSlug,
+          requireOtp: Boolean(input.requireOtp),
+          allowMultiSubService: Boolean(input.allowMultiSubService),
+          allowMultiService: effectiveAllowMultiService,
+          maxSecretaryRequestDates,
+          is24Hours: Boolean(input.is24Hours),
+          genderFieldMode,
+          birthDateFieldMode,
+          nationalIdFieldMode,
+          paymentMode,
+          depositAmount,
+          noShowPolicy,
+          staffDepositRules: JSON.parse(JSON.stringify(cleanStaffRules)),
+          maxPendingPerClient,
+          welcomeMessage: input.welcomeMessage?.trim() || null,
+        },
+      }),
+      prisma.clinic.update({
+        where: { id: ctx.clinicId },
+        data: {
+          fileCompletenessConfig: {
+            ...prevConfig,
+            onlineBookingSkipSingleStaff: Boolean(input.skipSingleStaffStep),
+          } as never,
+        },
+      }),
+    ]);
 
     revalidatePath(SETTINGS_PATH);
     revalidatePath(`/book/${cleanSlug}`);
