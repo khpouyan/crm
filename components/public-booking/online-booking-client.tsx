@@ -302,12 +302,16 @@ export function OnlineBookingClient({
     setMounted(true);
   }, []);
 
-  // حالت رزرو: null (صفحه ورودی دوگزینه‌ای) | "secretary" | "online"
+  // انتخاب رادیویی در صفحه ورودی (به‌صورت پیش‌فرض هیچ‌کدام انتخاب نیست)
+  const [selectedEntryMode, setSelectedEntryMode] = React.useState<
+    null | "secretary" | "online"
+  >(null);
+
+  // حالت رزرو فعال
   const [bookingMode, setBookingMode] = React.useState<
     null | "secretary" | "online"
   >(null);
 
-  // مراحل: 1=خدمات، 2=پرسنل، 3=تاریخ/ساعت، 4=اطلاعات مراجع، 5=پرداخت (آنلاین)، 6=رسید
   const [step, setStep] = React.useState<1 | 2 | 3 | 4 | 5 | 6>(1);
   const [serviceSearch, setServiceSearch] = React.useState("");
   const [expandedServiceId, setExpandedServiceId] = React.useState<string>("");
@@ -319,7 +323,6 @@ export function OnlineBookingClient({
   );
   const [chainDate, setChainDate] = React.useState<string>("");
 
-  // تاریخ‌های پیشنهادی برای حالت «منشی برایم نوبت رزرو کند»
   const [secretaryDates, setSecretaryDates] = React.useState<
     SecretaryDateChoice[]
   >([]);
@@ -407,6 +410,31 @@ export function OnlineBookingClient({
     return eligible.length === 1 ? eligible[0].id : "ANY";
   }
 
+  // آیا باید مرحله انتخاب پرسنل به‌صورت خودکار رد شود؟ (وقتی هر خدمت در سبد حداکثر ۱ پرسنل دارد)
+  function canSkipStaffStepForItems(items: CartServiceItem[]): boolean {
+    if (items.length === 0) return false;
+    return items.every(
+      (it) => getEligibleStaffForService(it.serviceId).length <= 1
+    );
+  }
+
+  const shouldSkipStaffStep = React.useMemo(
+    () => canSkipStaffStepForItems(cart),
+    [cart, staff]
+  );
+
+  function goNextAfterServices(items: CartServiceItem[]) {
+    if (canSkipStaffStepForItems(items)) {
+      setActiveSlotIdx(0);
+      setMultiTimeMode("chain");
+      setChainDate("");
+      setViewMonth({ jy: todayJalali.jy, jm: todayJalali.jm });
+      setStep(3);
+    } else {
+      setStep(2);
+    }
+  }
+
   function getCartItemMetrics(item: CartServiceItem) {
     const srv = serviceMap.get(item.serviceId);
     if (!srv) return { duration: 30, price: 0, subTitles: [] as string[] };
@@ -453,7 +481,6 @@ export function OnlineBookingClient({
     bookingMode === "online" && cart.length > 1 && multiTimeMode === "chain";
   const activeCartItem = cart[activeSlotIdx] || null;
 
-  // در حالت منشی، همیشه انتخاب چند سرویس و چند زیرسرویس آزاد است
   const effectiveAllowMultiService =
     bookingMode === "secretary" ? true : settings.allowMultiService;
   const effectiveAllowMultiSubService =
@@ -497,7 +524,6 @@ export function OnlineBookingClient({
   ): Array<"MORNING" | "AFTERNOON" | "NIGHT"> {
     const info = workingDaysByJalali[jalaliKey];
     if (!info) {
-      // اگر برای این روز رکورد خاصی ثبت نشده، صبح و عصر (+ شب در صورت 24 ساعته) را نشان بده
       return settings.is24Hours
         ? ["MORNING", "AFTERNOON", "NIGHT"]
         : ["MORNING", "AFTERNOON"];
@@ -823,7 +849,7 @@ export function OnlineBookingClient({
     const defaultStaffId = getDefaultStaffIdForService(srv.id);
 
     if (!effectiveAllowMultiService) {
-      setCart([
+      const nextCart: CartServiceItem[] = [
         {
           serviceId: srv.id,
           subServiceIds: singleSubIds,
@@ -831,8 +857,9 @@ export function OnlineBookingClient({
           dateInput: "",
           slot: null,
         },
-      ]);
-      setStep(2);
+      ];
+      setCart(nextCart);
+      goNextAfterServices(nextCart);
       return;
     }
 
@@ -856,7 +883,7 @@ export function OnlineBookingClient({
     const defaultStaffId = getDefaultStaffIdForService(srv.id);
 
     if (!effectiveAllowMultiService && !effectiveAllowMultiSubService) {
-      setCart([
+      const nextCart: CartServiceItem[] = [
         {
           serviceId: srv.id,
           subServiceIds: [subId],
@@ -864,8 +891,9 @@ export function OnlineBookingClient({
           dateInput: "",
           slot: null,
         },
-      ]);
-      setStep(2);
+      ];
+      setCart(nextCart);
+      goNextAfterServices(nextCart);
       return;
     }
 
@@ -1132,6 +1160,7 @@ export function OnlineBookingClient({
 
   function resetAll() {
     abortActiveSearch();
+    setSelectedEntryMode(null);
     setBookingMode(null);
     setStep(1);
     setCart([]);
@@ -1226,36 +1255,62 @@ export function OnlineBookingClient({
           </div>
         )}
 
-        {/* صفحه ورودی دوگزینه‌ای (طراحی‌شده با UI/UX Pro Max) */}
+        {/* صفحه ورودی: کارت‌های رادیویی بدون انتخاب پیش‌فرض + دکمه ادامه */}
         {bookingMode === null && (
-          <section className="space-y-4 rounded-2xl border border-border/80 bg-card p-5 shadow-2xs sm:p-6">
+          <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-5 shadow-2xs sm:p-6">
             <div className="space-y-1 text-center">
               <h2 className="text-base font-bold tracking-tight text-foreground sm:text-lg">
                 روش رزرو نوبت خود را انتخاب کنید
               </h2>
               <p className="text-xs text-muted-foreground">
-                می‌توانید به‌صورت آنلاین ساعت دقیق انتخاب کنید یا درخواست خود را برای هماهنگی به منشی بسپارید
+                یکی از دو روش زیر را انتخاب کرده و سپس دکمه «ادامه» را بزنید
               </p>
             </div>
 
-            <div className="grid grid-cols-1 gap-3.5 pt-2 sm:grid-cols-2">
+            <div
+              role="radiogroup"
+              aria-label="روش رزرو نوبت"
+              className="grid grid-cols-1 gap-3.5 sm:grid-cols-2"
+            >
               {/* گزینه ۱: منشی برایم نوبت رزرو کند */}
               <button
                 type="button"
-                onClick={() => {
-                  setBookingMode("secretary");
-                  setStep(1);
-                }}
-                className="group flex flex-col justify-between gap-4 rounded-2xl border-2 border-border/80 bg-background p-5 text-start transition-all duration-200 hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                role="radio"
+                aria-checked={selectedEntryMode === "secretary"}
+                onClick={() => setSelectedEntryMode("secretary")}
+                className={cn(
+                  "flex flex-col justify-between gap-4 rounded-2xl border-2 p-5 text-start transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                  selectedEntryMode === "secretary"
+                    ? "border-primary bg-primary/8 ring-1 ring-primary/20"
+                    : "border-border/80 bg-background hover:border-primary/40"
+                )}
               >
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="flex size-12 items-center justify-center rounded-xl bg-primary/12 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
-                      <Headphones className="size-6" />
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={cn(
+                        "flex size-11 items-center justify-center rounded-xl transition-colors",
+                        selectedEntryMode === "secretary"
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-primary/12 text-primary"
+                      )}
+                    >
+                      <Headphones className="size-5" />
                     </span>
-                    <Badge variant="secondary" className="text-[10px]">
-                      هماهنگی با پذیرش
-                    </Badge>
+
+                    {/* دایره رادیویی */}
+                    <span
+                      className={cn(
+                        "flex size-5 items-center justify-center rounded-full border-2 transition-colors",
+                        selectedEntryMode === "secretary"
+                          ? "border-primary bg-primary"
+                          : "border-muted-foreground/40 bg-transparent"
+                      )}
+                    >
+                      {selectedEntryMode === "secretary" && (
+                        <span className="size-2 rounded-full bg-primary-foreground" />
+                      )}
+                    </span>
                   </div>
 
                   <div className="space-y-1.5">
@@ -1268,27 +1323,50 @@ export function OnlineBookingClient({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
-                  <span>شروع ثبت درخواست</span>
-                  <ArrowLeft className="size-4 transition-transform group-hover:-translate-x-1" />
-                </div>
+                <Badge variant="secondary" className="w-fit text-[10px]">
+                  هماهنگی با پذیرش
+                </Badge>
               </button>
 
               {/* گزینه ۲: آنلاین نوبت رزرو می‌کنم */}
               <button
                 type="button"
-                onClick={() => {
-                  setBookingMode("online");
-                  setStep(1);
-                }}
-                className="group flex flex-col justify-between gap-4 rounded-2xl border-2 border-primary/40 bg-primary/5 p-5 text-start transition-all duration-200 hover:border-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                role="radio"
+                aria-checked={selectedEntryMode === "online"}
+                onClick={() => setSelectedEntryMode("online")}
+                className={cn(
+                  "flex flex-col justify-between gap-4 rounded-2xl border-2 p-5 text-start transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                  selectedEntryMode === "online"
+                    ? "border-primary bg-primary/8 ring-1 ring-primary/20"
+                    : "border-border/80 bg-background hover:border-primary/40"
+                )}
               >
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="flex size-12 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs">
-                      <CalendarCheck2 className="size-6" />
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={cn(
+                        "flex size-11 items-center justify-center rounded-xl transition-colors",
+                        selectedEntryMode === "online"
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-primary/12 text-primary"
+                      )}
+                    >
+                      <CalendarCheck2 className="size-5" />
                     </span>
-                    <Badge className="text-[10px]">رزرو مستقیم</Badge>
+
+                    {/* دایره رادیویی */}
+                    <span
+                      className={cn(
+                        "flex size-5 items-center justify-center rounded-full border-2 transition-colors",
+                        selectedEntryMode === "online"
+                          ? "border-primary bg-primary"
+                          : "border-muted-foreground/40 bg-transparent"
+                      )}
+                    >
+                      {selectedEntryMode === "online" && (
+                        <span className="size-2 rounded-full bg-primary-foreground" />
+                      )}
+                    </span>
                   </div>
 
                   <div className="space-y-1.5">
@@ -1301,12 +1379,25 @@ export function OnlineBookingClient({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
-                  <span>مشاهده ساعت‌های خالی</span>
-                  <ArrowLeft className="size-4 transition-transform group-hover:-translate-x-1" />
-                </div>
+                <Badge variant="secondary" className="w-fit text-[10px]">
+                  رزرو مستقیم و لحظه‌ای
+                </Badge>
               </button>
             </div>
+
+            <Button
+              type="button"
+              disabled={selectedEntryMode === null}
+              onClick={() => {
+                if (!selectedEntryMode) return;
+                setBookingMode(selectedEntryMode);
+                setStep(1);
+              }}
+              className="h-11 w-full gap-2 rounded-xl text-sm font-bold"
+            >
+              ادامه
+              <ArrowLeft className="size-4" />
+            </Button>
           </section>
         )}
 
@@ -1516,9 +1607,11 @@ export function OnlineBookingClient({
                 <Button
                   type="button"
                   className="h-11 gap-2 rounded-xl px-5 text-xs font-bold"
-                  onClick={() => setStep(2)}
+                  onClick={() => goNextAfterServices(cart)}
                 >
-                  ادامه و انتخاب پرسنل
+                  {shouldSkipStaffStep
+                    ? "ادامه و انتخاب تاریخ"
+                    : "ادامه و انتخاب پرسنل"}
                   <ArrowLeft className="size-4" />
                 </Button>
               </div>
@@ -1729,7 +1822,7 @@ export function OnlineBookingClient({
           </section>
         )}
 
-        {/* مرحله ۳ (حالت منشی): انتخاب چند تاریخ + شیفت صبح/عصر/شب بر اساس ساعات کاری کلینیک */}
+        {/* مرحله ۳ (حالت منشی): انتخاب چند تاریخ + شیفت صبح/عصر/شب */}
         {bookingMode === "secretary" && step === 3 && (
           <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex items-center justify-between gap-2">
@@ -1748,13 +1841,12 @@ export function OnlineBookingClient({
                   </p>
                 </div>
               </div>
-              <Badge variant="secondary" className="shrink-0 tabular-nums text-xs">
+              <Badge variant="secondary" className="shrink-0 text-xs tabular-nums">
                 {secretaryDates.length.toLocaleString("fa-IR")} /{" "}
                 {settings.maxSecretaryRequestDates.toLocaleString("fa-IR")}
               </Badge>
             </div>
 
-            {/* تقویم ماهانه شمسی با لحاظ تعطیلات کلینیک */}
             <div className="space-y-3 rounded-xl border border-border/80 bg-muted/25 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <Button
@@ -1843,7 +1935,6 @@ export function OnlineBookingClient({
               </div>
             </div>
 
-            {/* لیست تاریخ‌های انتخاب‌شده + انتخاب شیفت صبح/عصر/شب */}
             {secretaryDates.length === 0 ? (
               <div className="rounded-xl border border-dashed bg-muted/20 p-5 text-center text-xs text-muted-foreground">
                 روی تاریخ‌های دلخواه در تقویم بالا کلیک کنید تا شیفت (صبح / عصر) آن‌ها را مشخص کنید.
@@ -1921,10 +2012,12 @@ export function OnlineBookingClient({
                 type="button"
                 variant="outline"
                 className="h-11 w-full gap-2 rounded-xl text-xs font-semibold sm:w-auto sm:px-5"
-                onClick={() => setStep(2)}
+                onClick={() => setStep(shouldSkipStaffStep ? 1 : 2)}
               >
                 <ArrowRight className="size-4" />
-                بازگشت به انتخاب پرسنل
+                {shouldSkipStaffStep
+                  ? "بازگشت به انتخاب خدمات"
+                  : "بازگشت به انتخاب پرسنل"}
               </Button>
 
               <Button
@@ -2029,7 +2122,6 @@ export function OnlineBookingClient({
               </div>
             )}
 
-            {/* تقویم ماهانه شمسی */}
             <div className="space-y-3 rounded-xl border border-border/80 bg-muted/25 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <Button
@@ -2344,17 +2436,19 @@ export function OnlineBookingClient({
                 className="h-11 w-full gap-2 rounded-xl text-xs font-semibold sm:w-auto sm:px-5"
                 onClick={() => {
                   abortActiveSearch();
-                  setStep(2);
+                  setStep(shouldSkipStaffStep ? 1 : 2);
                 }}
               >
                 <ArrowRight className="size-4" />
-                بازگشت به انتخاب پرسنل
+                {shouldSkipStaffStep
+                  ? "بازگشت به انتخاب خدمات"
+                  : "بازگشت به انتخاب پرسنل"}
               </Button>
             </div>
           </section>
         )}
 
-        {/* مرحله ۴: اطلاعات مراجع و توضیحات (مشترک برای هر دو حالت) */}
+        {/* مرحله ۴: اطلاعات مراجع و توضیحات */}
         {bookingMode !== null && step === 4 && (
           <form
             onSubmit={handleContinueFromClientForm}
@@ -2376,7 +2470,6 @@ export function OnlineBookingClient({
               </div>
             </div>
 
-            {/* خلاصه انتخاب‌ها */}
             <div className="space-y-2 rounded-xl border border-border/70 bg-muted/35 p-3.5 text-xs">
               {cart.map((it) => {
                 const srv = serviceMap.get(it.serviceId);
@@ -2682,7 +2775,7 @@ export function OnlineBookingClient({
           </section>
         )}
 
-        {/* مرحله ۶: رسید نهایی (درخواست منشی یا رزرو آنلاین) */}
+        {/* مرحله ۶: رسید نهایی */}
         {step === 6 && (secretaryReceiptDone || receipt) && (
           <section className="space-y-5 rounded-2xl border border-border/80 bg-card p-6 text-center shadow-2xs">
             <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-primary/15 text-primary">

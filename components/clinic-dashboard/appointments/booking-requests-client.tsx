@@ -7,11 +7,14 @@ import {
   CalendarPlus,
   CheckCircle2,
   Clock,
+  FolderOpen,
+  Loader2,
   MessageSquareText,
   Phone,
   Search,
   Trash2,
   User,
+  UserPlus,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -47,12 +50,15 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { toastManager } from "@/components/ui/toast";
 import { formatJalali } from "@/lib/localization/jalali";
 import {
+  createClientFromBookingRequestAction,
   deleteBookingRequestAction,
   updateBookingRequestAction,
 } from "@/app/clinic-dashboard/(dashboard)/booking-requests/actions";
 
 export interface BookingRequestRow {
   id: string;
+  clientId: string | null;
+  clientFileNumber: number | null;
   fullName: string;
   phone: string;
   gender: string | null;
@@ -103,6 +109,9 @@ export function BookingRequestsClient({
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("ALL");
   const [isPending, startTransition] = React.useTransition();
+  const [creatingClientForId, setCreatingClientForId] = React.useState<
+    string | null
+  >(null);
 
   const [editingRow, setEditingRow] = React.useState<BookingRequestRow | null>(
     null
@@ -133,6 +142,35 @@ export function BookingRequestsClient({
     setEditingRow(row);
     setEditStatus(row.status);
     setEditNote(row.secretaryNote || "");
+  }
+
+  function handleCreateClientFile(row: BookingRequestRow) {
+    setCreatingClientForId(row.id);
+    startTransition(async () => {
+      try {
+        const res = await createClientFromBookingRequestAction(row.id);
+        if (!res.success) {
+          toastManager.add({
+            type: "error",
+            title: "خطا در تشکیل پرونده",
+            description: res.error || "تشکیل پرونده ناموفق بود.",
+          });
+          return;
+        }
+        toastManager.add({
+          type: "success",
+          title: res.alreadyExisted
+            ? "به پرونده موجود متصل شد"
+            : "پرونده با موفقیت تشکیل شد",
+          description: res.fileNumber
+            ? `شماره پرونده: ${res.fileNumber.toLocaleString("fa-IR")}`
+            : `پرونده برای ${row.fullName} آماده است.`,
+        });
+        router.refresh();
+      } finally {
+        setCreatingClientForId(null);
+      }
+    });
   }
 
   function handleSaveEdit(e: React.FormEvent) {
@@ -250,6 +288,7 @@ export function BookingRequestsClient({
                   firstPreferredDate
                 )}`
               : "/clinic-dashboard/calendar";
+            const isCreatingThis = creatingClientForId === row.id;
 
             return (
               <Card key={row.id} className="flex flex-col justify-between">
@@ -260,9 +299,16 @@ export function BookingRequestsClient({
                         <User className="size-4" />
                       </div>
                       <div>
-                        <CardTitle className="text-sm font-bold">
-                          {row.fullName}
-                        </CardTitle>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <CardTitle className="text-sm font-bold">
+                            {row.fullName}
+                          </CardTitle>
+                          {row.clientFileNumber && (
+                            <Badge variant="outline" className="text-[10px] font-mono">
+                              پرونده #{row.clientFileNumber.toLocaleString("fa-IR")}
+                            </Badge>
+                          )}
+                        </div>
                         <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
                           <a
                             href={`tel:${row.phone}`}
@@ -285,7 +331,6 @@ export function BookingRequestsClient({
                 </CardHeader>
 
                 <CardContent className="space-y-3 text-xs">
-                  {/* خدمات درخواستی */}
                   <div className="space-y-1.5 rounded-xl border bg-muted/25 p-3">
                     <div className="font-semibold text-foreground">
                       خدمات درخواستی:
@@ -310,7 +355,6 @@ export function BookingRequestsClient({
                     ))}
                   </div>
 
-                  {/* تاریخ‌ها و شیفت‌های پیشنهادی مراجع */}
                   <div className="space-y-1.5 rounded-xl border bg-primary/5 p-3">
                     <div className="flex items-center gap-1.5 font-semibold text-primary">
                       <Clock className="size-3.5" />
@@ -350,6 +394,38 @@ export function BookingRequestsClient({
 
                 <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {row.clientId ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        nativeButton={false}
+                        className="h-8 gap-1.5 rounded-lg text-xs"
+                        render={
+                          <Link href={`/clinic-dashboard/clients/${row.clientId}`} />
+                        }
+                      >
+                        <FolderOpen className="size-3.5" />
+                        مشاهده پرونده
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={isPending}
+                        onClick={() => handleCreateClientFile(row)}
+                        className="h-8 gap-1.5 rounded-lg text-xs"
+                      >
+                        {isCreatingThis ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <UserPlus className="size-3.5" />
+                        )}
+                        تشکیل پرونده
+                      </Button>
+                    )}
+
                     <Button
                       type="button"
                       size="sm"
@@ -358,7 +434,7 @@ export function BookingRequestsClient({
                       render={<Link href={calendarHref} />}
                     >
                       <CalendarPlus className="size-3.5" />
-                      ثبت / جابه‌جایی در تقویم
+                      ثبت در تقویم
                     </Button>
 
                     <Button
@@ -369,7 +445,7 @@ export function BookingRequestsClient({
                       onClick={() => openEditDialog(row)}
                     >
                       <MessageSquareText className="size-3.5" />
-                      وضعیت و یادداشت
+                      وضعیت
                     </Button>
                   </div>
 

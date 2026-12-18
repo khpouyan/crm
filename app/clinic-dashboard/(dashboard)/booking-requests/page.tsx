@@ -28,11 +28,21 @@ export default async function BookingRequestsPage() {
   const rows = await prisma.bookingRequest.findMany({
     where: { clinicId: ctx.clinicId },
     orderBy: [{ createdAt: "desc" }],
+    include: {
+      client: {
+        select: {
+          id: true,
+          fileNumber: true,
+        },
+      },
+    },
     take: 200,
   });
 
   const requests: BookingRequestRow[] = rows.map((r) => ({
     id: r.id,
+    clientId: r.clientId,
+    clientFileNumber: r.client?.fileNumber ?? null,
     fullName: r.fullName,
     phone: r.phone,
     gender: r.gender,
