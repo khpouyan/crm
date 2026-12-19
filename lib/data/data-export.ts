@@ -1,6 +1,6 @@
-// lib/export/data-export.ts
-import { cookies } from "next/headers";
+// lib/data/data-export.ts
 import { prisma } from "@/lib/core/prisma";
+import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasClinicModuleAccess } from "@/lib/clinic-permissions";
 
 export type ExportEntityType =
@@ -34,58 +34,11 @@ export async function checkClinicExportCapability(
 }
 
 async function resolveAuthorizedClinicId(): Promise<string> {
-  const cookieStore = await cookies();
-  const clinicCookie =
-    cookieStore.get("clinic_id")?.value ||
-    cookieStore.get("active_clinic_id")?.value ||
-    "";
-  const sessionToken =
-    cookieStore.get("clinic_session_token")?.value ||
-    cookieStore.get("session_token")?.value ||
-    "";
-
-  if (sessionToken) {
-    const session = await prisma.session.findUnique({
-      where: { token: sessionToken },
-      include: {
-        user: {
-          include: {
-            clinicUsers: {
-              where: { isActive: true, deletedAt: null },
-            },
-          },
-        },
-      },
-    });
-
-    if (session && session.expiresAt > new Date()) {
-      const matched = clinicCookie
-        ? session.user.clinicUsers.find((cu) => cu.clinicId === clinicCookie)
-        : session.user.clinicUsers[0];
-      if (matched) {
-        return matched.clinicId;
-      }
-    }
+  const ctx = await getCurrentClinicContext();
+  if (!ctx?.clinicId) {
+    throw new Error("نشست کاربری معتبر نیست یا کلینیک فعالی یافت نشد.");
   }
-
-  if (clinicCookie) {
-    const clinic = await prisma.clinic.findUnique({
-      where: { id: clinicCookie },
-      select: { id: true },
-    });
-    if (clinic) return clinic.id;
-  }
-
-  const fallbackClinic = await prisma.clinic.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { id: true },
-  });
-
-  if (!fallbackClinic) {
-    throw new Error("کلینیک فعالی برای دریافت خروجی یافت نشد.");
-  }
-
-  return fallbackClinic.id;
+  return ctx.clinicId;
 }
 
 function parseDateRange(from?: string, to?: string) {

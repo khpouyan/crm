@@ -1,10 +1,44 @@
 // scripts/reset-user-password.ts
+import fs from "fs";
+import path from "path";
+import bcrypt from "bcryptjs";
+import { Pool } from "pg";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 
-const prisma = new PrismaClient();
+function loadEnvIfNeeded() {
+  if (process.env.DATABASE_URL) return;
+  const envPath = path.resolve(process.cwd(), ".env");
+  if (!fs.existsSync(envPath)) return;
+
+  const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eqIdx = trimmed.indexOf("=");
+    if (eqIdx === -1) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    let val = trimmed.slice(eqIdx + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    if (!process.env[key]) {
+      process.env[key] = val;
+    }
+  }
+}
+
+function normalizePersianDigits(str: string): string {
+  return str
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+}
 
 function normalizePhone(raw: string): string {
-  const digits = String(raw || "").replace(/\D/g, "");
+  const digits = normalizePersianDigits(String(raw || "")).replace(/\D/g, "");
   if (digits.startsWith("0098") && digits.length >= 14) {
     return "0" + digits.slice(4, 14);
   }
@@ -17,16 +51,24 @@ function normalizePhone(raw: string): string {
   return digits;
 }
 
+loadEnvIfNeeded();
+
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  console.error("خطا: متغیر DATABASE_URL در فایل .env یافت نشد.");
+  process.exit(1);
+}
+
+const pool = new Pool({ connectionString });
+const adapter = new PrismaPg(pool);
+const prisma = new PrismaClient({ adapter });
+
 async function main() {
-  // استفاده:
-  // npx tsx scripts/reset-user-password.ts "09123456789" "NewPassword123!"
-  // یا با شناسه کاربر:
-  // npx tsx scripts/reset-user-password.ts --id "USER_ID" "NewPassword123!"
   const args = process.argv.slice(2);
 
   if (args.length < 2) {
     console.error(
-      "نحوه استفاده:\n  npx tsx scripts/reset-user-password.ts <شماره_موبایل> <پسورد_جدید>\nیا:\n  npx tsx scripts/reset-user-password.ts --id <userId> <پسورد_جدید>"
+      'نحوه استفاده:\n  pnpm tsx scripts/reset-user-password.ts "09123456789" "NewPass123!"\nیا:\n  pnpm tsx scripts/reset-user-password.ts --id "USER_ID" "NewPass123!"'
     );
     process.exit(1);
   }
@@ -48,7 +90,7 @@ async function main() {
   }
 
   if (!newPassword || newPassword.trim().length < 4) {
-    console.error("پسورد جدید نباید خالی یا خیلی کوتاه باشد.");
+    console.error("پسورد جدید نباید خالی یا کمتر از ۴ کاراکتر باشد.");
     process.exit(1);
   }
 
@@ -57,17 +99,19 @@ async function main() {
     : await prisma.user.findUnique({ where: { phone: phone! } });
 
   if (!user) {
-    console.error("کاربری با این مشخصات پیدا نشد.");
+    console.error(`کاربری با مشخصات (${userId || phone}) پیدا نشد.`);
     process.exit(1);
   }
 
+  const hashedPassword = await bcrypt.hash(newPassword, 12);
+
   await prisma.user.update({
     where: { id: user.id },
-    data: { password: newPassword },
+    data: { password: hashedPassword },
   });
 
   console.log(
-    `پسورد کاربر «${user.fullName || user.phone}» (${user.id}) با موفقیت تغییر کرد.`
+    `پسورد کاربر «${user.fullName || user.phone}» (${user.id}) با موفقیت هش و ذخیره شد.`
   );
 }
 
@@ -78,4 +122,8 @@ main()
   })
   .finally(async () => {
     await prisma.$disconnect();
+    await pool.end();
   });
+
+  //usage//
+  // pnpm tsx scripts/reset-user-password.ts "09123456789" 'Test1234!'
