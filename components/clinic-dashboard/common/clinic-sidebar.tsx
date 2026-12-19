@@ -9,6 +9,7 @@ import {
   CalendarClock,
   CalendarDays,
   ChartColumn,
+  Check,
   ChevronRight,
   ChevronsUpDown,
   CreditCard,
@@ -23,7 +24,6 @@ import {
   Settings2,
   SlidersHorizontal,
   Stethoscope,
-  User,
   Users,
   Wallet,
 } from "lucide-react"
@@ -59,7 +59,9 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { toastManager } from "@/components/ui/toast"
 import { LogoutButton } from "@/components/clinic-dashboard/common/logout-button"
+import { switchActiveClinicAction } from "@/app/clinic-dashboard/(auth)/login/clinic-auth"
 import { PermissionKey } from "@/lib/permissions"
 import { cn } from "@/lib/core/utils"
 
@@ -72,11 +74,21 @@ export interface SidebarUserProp {
   permissions: string[]
 }
 
+export interface SidebarClinicOption {
+  clinicUserId: string
+  clinicId: string
+  clinicName: string
+  isOwner: boolean
+  jobTitle: string
+}
+
 export interface SidebarClinicProp {
   name: string
   planName?: string
   daysRemaining?: number
   enabledModules?: string[]
+  activeClinicUserId?: string
+  availableClinics?: SidebarClinicOption[]
 }
 
 interface NavSingleItem {
@@ -136,7 +148,10 @@ function isNavHrefActive(
     return fullPath === targetHref
   }
 
-  if (pathname === "/clinic-dashboard/settings/panel" && fullPath.includes("?tab=files")) {
+  if (
+    pathname === "/clinic-dashboard/settings/panel" &&
+    fullPath.includes("?tab=files")
+  ) {
     return false
   }
 
@@ -405,7 +420,10 @@ const SETTINGS_APPOINTMENT_GROUPS: NavGroupItem[] = [
       {
         title: "مدیریت فضاها",
         href: "/clinic-dashboard/settings/appointments/spaces",
-        requiredAnyPermissions: ["appointments.settings", "management.settings"],
+        requiredAnyPermissions: [
+          "appointments.settings",
+          "management.settings",
+        ],
       },
       {
         title: "زمان‌بندی پرسنل",
@@ -428,7 +446,10 @@ const SETTINGS_APPOINTMENT_GROUPS: NavGroupItem[] = [
       {
         title: "نوبت‌دهی آنلاین",
         href: "/clinic-dashboard/settings/appointments/online-booking",
-        requiredAnyPermissions: ["appointments.settings", "management.settings"],
+        requiredAnyPermissions: [
+          "appointments.settings",
+          "management.settings",
+        ],
       },
     ],
   },
@@ -487,38 +508,132 @@ function ClinicBrandHeader({
   clinic: SidebarClinicProp
   isSettingsMode?: boolean
 }) {
+  const { isMobile, setOpenMobile } = useSidebar()
+  const [isSwitching, setIsSwitching] = React.useState(false)
+  const availableClinics = clinic.availableClinics || []
+  const canSwitch = availableClinics.length > 1
+
+  const handleSwitchClinic = async (target: SidebarClinicOption) => {
+    if (isSwitching || target.clinicUserId === clinic.activeClinicUserId) return
+    setIsSwitching(true)
+    try {
+      const res = await switchActiveClinicAction(target.clinicUserId)
+      if (res.success) {
+        if (isMobile) setOpenMobile(false)
+        toastManager.add({
+          type: "success",
+          title: "کلینیک فعال تغییر کرد",
+          description: `در حال ورود به ${target.clinicName}...`,
+        })
+        window.location.assign("/clinic-dashboard")
+      } else {
+        toastManager.add({
+          type: "error",
+          title: "خطا در تغییر کلینیک",
+          description: res.error || "امکان تغییر کلینیک وجود ندارد.",
+        })
+        setIsSwitching(false)
+      }
+    } catch {
+      toastManager.add({
+        type: "error",
+        title: "خطای ارتباط با سرور",
+        description: "لطفاً دوباره تلاش کنید.",
+      })
+      setIsSwitching(false)
+    }
+  }
+
+  const headerContent = (
+    <div className="flex w-full items-center gap-2.5 rounded-xl border border-sidebar-border bg-sidebar-accent/40 p-2 transition-colors hover:bg-sidebar-accent/70">
+      <div className="flex aspect-square size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
+        {isSettingsMode ? (
+          <Settings2 className="size-4" />
+        ) : (
+          <Building2 className="size-4" />
+        )}
+      </div>
+      <div className="grid min-w-0 flex-1 text-start leading-tight">
+        <span className="truncate text-sm font-bold text-sidebar-foreground">
+          {isSettingsMode ? "تنظیمات کلینیک" : clinic.name}
+        </span>
+        <div className="mt-0.5 flex items-center gap-1.5">
+          <span className="truncate text-[11px] text-muted-foreground">
+            {isSettingsMode ? clinic.name : clinic.planName || "پنل کلینیک"}
+          </span>
+          {!isSettingsMode &&
+          typeof clinic.daysRemaining === "number" &&
+          clinic.daysRemaining > 0 ? (
+            <Badge
+              variant="secondary"
+              className="h-4 px-1.5 text-[10px] font-normal tabular-nums"
+            >
+              {clinic.daysRemaining.toLocaleString("fa-IR")} روز
+            </Badge>
+          ) : null}
+        </div>
+      </div>
+      {canSwitch ? (
+        <ChevronsUpDown className="ms-auto size-4 shrink-0 text-muted-foreground" />
+      ) : null}
+    </div>
+  )
+
+  if (!canSwitch) {
+    return (
+      <SidebarMenu>
+        <SidebarMenuItem className="p-1">{headerContent}</SidebarMenuItem>
+      </SidebarMenu>
+    )
+  }
+
   return (
     <SidebarMenu>
       <SidebarMenuItem className="p-1">
-        <div className="flex items-center gap-2.5 rounded-xl border border-sidebar-border bg-sidebar-accent/40 p-2 transition-colors">
-          <div className="flex aspect-square size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
-            {isSettingsMode ? (
-              <Settings2 className="size-4" />
-            ) : (
-              <User className="size-4" />
-            )}
-          </div>
-          <div className="grid min-w-0 flex-1 text-start leading-tight">
-            <span className="truncate text-sm font-bold text-sidebar-foreground">
-              {isSettingsMode ? "تنظیمات کلینیک" : clinic.name}
-            </span>
-            <div className="mt-0.5 flex items-center gap-1.5">
-              <span className="truncate text-[11px] text-muted-foreground">
-                {isSettingsMode ? clinic.name : clinic.planName || "پنل کلینیک"}
-              </span>
-              {!isSettingsMode &&
-              typeof clinic.daysRemaining === "number" &&
-              clinic.daysRemaining > 0 ? (
-                <Badge
-                  variant="secondary"
-                  className="h-4 px-1.5 text-[10px] font-normal tabular-nums"
-                >
-                  {clinic.daysRemaining.toLocaleString("fa-IR")} روز
-                </Badge>
-              ) : null}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            className="w-full text-start outline-none"
+            disabled={isSwitching}
+          >
+            {headerContent}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            className="min-w-60 rounded-xl"
+            side={isMobile ? "bottom" : "left"}
+            align="start"
+            sideOffset={6}
+          >
+            <div className="px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground">
+              انتخاب شعبه / کلینیک فعال
             </div>
-          </div>
-        </div>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              {availableClinics.map((item) => {
+                const isCurrent = item.clinicUserId === clinic.activeClinicUserId
+                return (
+                  <DropdownMenuItem
+                    key={item.clinicUserId}
+                    disabled={isSwitching}
+                    onClick={() => handleSwitchClinic(item)}
+                    className="flex items-center justify-between gap-2 py-2"
+                  >
+                    <div className="grid min-w-0 flex-1 text-start leading-tight">
+                      <span className="truncate text-xs font-semibold">
+                        {item.clinicName}
+                      </span>
+                      <span className="truncate text-[10px] text-muted-foreground">
+                        {item.isOwner ? "مدیر کلینیک" : item.jobTitle}
+                      </span>
+                    </div>
+                    {isCurrent ? (
+                      <Check className="size-4 shrink-0 text-primary" />
+                    ) : null}
+                  </DropdownMenuItem>
+                )
+              })}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </SidebarMenuItem>
     </SidebarMenu>
   )
@@ -671,7 +786,9 @@ function NavCollapsibleGroupRow({
                             isActive={isLeafActive}
                             className={cn(
                               "h-8 rounded-md px-2.5 text-xs transition-colors duration-150",
-                              isLeafActive ? ACTIVE_ITEM_CLASS : INACTIVE_ITEM_CLASS
+                              isLeafActive
+                                ? ACTIVE_ITEM_CLASS
+                                : INACTIVE_ITEM_CLASS
                             )}
                             render={
                               <Link
@@ -826,13 +943,17 @@ function NavFooterUser({ user }: { user: SidebarUserProp }) {
             }
           >
             <Avatar className="size-8 rounded-lg">
-              {user.avatar ? <AvatarImage src={user.avatar} alt={user.name} /> : null}
+              {user.avatar ? (
+                <AvatarImage src={user.avatar} alt={user.name} />
+              ) : null}
               <AvatarFallback className="rounded-lg bg-primary/15 font-semibold text-primary dark:text-foreground">
                 {user.name.slice(0, 2)}
               </AvatarFallback>
             </Avatar>
             <div className="grid min-w-0 flex-1 text-start text-sm leading-tight">
-              <span className="truncate font-semibold text-sidebar-foreground">{user.name}</span>
+              <span className="truncate font-semibold text-sidebar-foreground">
+                {user.name}
+              </span>
               <span className="truncate text-[11px] text-muted-foreground">
                 {user.jobTitle}
               </span>
@@ -848,7 +969,10 @@ function NavFooterUser({ user }: { user: SidebarUserProp }) {
             <DropdownMenuGroup>
               <DropdownMenuItem
                 render={
-                  <Link href="/clinic-dashboard/settings/panel" onClick={closeMobileIfNeeded} />
+                  <Link
+                    href="/clinic-dashboard/settings/panel"
+                    onClick={closeMobileIfNeeded}
+                  />
                 }
               >
                 <Settings2 className="size-4" />
@@ -856,7 +980,10 @@ function NavFooterUser({ user }: { user: SidebarUserProp }) {
               </DropdownMenuItem>
               <DropdownMenuItem
                 render={
-                  <Link href="/clinic-dashboard/settings/panel" onClick={closeMobileIfNeeded} />
+                  <Link
+                    href="/clinic-dashboard/settings/panel"
+                    onClick={closeMobileIfNeeded}
+                  />
                 }
               >
                 <CreditCard className="size-4" />

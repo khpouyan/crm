@@ -58,15 +58,15 @@ export default async function ClinicLayout({
     planName: clinicPlanData?.activePlan?.name || "بدون پلن فعال",
     daysRemaining,
     enabledModules,
+    activeClinicUserId: ctx.clinicUserId,
+    availableClinics: ctx.availableClinics,
   };
 
   return (
     <SidebarProvider>
       <UserAppearanceSync userId={ctx.clinicUserId} />
       <DashboardScrollStyle />
-      {/* سایدبار سراسری یا تنظیمات کلینیک */}
       <ClinicSidebar clinic={sidebarClinic} user={sidebarUser} />
-      {/* ناحیه محتوای متغیر صفحات */}
       <SidebarInset className="flex h-dvh min-w-0 flex-col overflow-hidden">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 md:px-4">
           <SidebarTrigger />

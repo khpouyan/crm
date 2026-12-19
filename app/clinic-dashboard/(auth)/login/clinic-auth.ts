@@ -3,12 +3,18 @@
 
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
+import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/core/prisma";
 import { sendOTPWithKavenegar } from "@/lib/integrations/kavenegar/kavenegar";
-import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile";
+import {
+  normalizeIranPhone,
+  isValidIranPhone,
+} from "@/lib/localization/iranian-mobile";
 import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import {
+  SESSION_COOKIE_NAME,
   createSession,
   destroySession,
   getCurrentUser,
@@ -17,9 +23,6 @@ import {
 const OTP_EXPIRY_MINUTES = 2;
 const MAX_OTP_ATTEMPTS = 5;
 
-/**
- * تولید و ارسال کد OTP با محدودیت ضد اسپم
- */
 async function dispatchOtpCode(phone: string) {
   const activeOtp = await prisma.otpVerification.findFirst({
     where: {
@@ -64,9 +67,6 @@ async function dispatchOtpCode(phone: string) {
   return { success: true as const };
 }
 
-/**
- * بررسی وضعیت عضویت پرسنلی کاربر در کلینیک‌ها
- */
 async function inspectClinicMembership(phone: string) {
   const user = await prisma.user.findUnique({
     where: { phone },
@@ -75,6 +75,7 @@ async function inspectClinicMembership(phone: string) {
         where: {
           deletedAt: null,
         },
+        orderBy: { createdAt: "asc" },
       },
     },
   });
@@ -98,12 +99,10 @@ async function inspectClinicMembership(phone: string) {
   return {
     status: "ELIGIBLE" as const,
     user,
+    defaultClinicUserId: activeLoginMembership.id,
   };
 }
 
-/**
- * ۱. ورود با شماره موبایل و رمز عبور
- */
 export async function loginWithPasswordAction(
   rawPhone: string,
   password: string
@@ -131,7 +130,7 @@ export async function loginWithPasswordAction(
       return { success: false, error: membership.error };
     }
 
-    const { user } = membership;
+    const { user, defaultClinicUserId } = membership;
 
     if (!user.password) {
       return {
@@ -146,7 +145,7 @@ export async function loginWithPasswordAction(
       return { success: false, error: "شماره موبایل یا رمز عبور اشتباه است." };
     }
 
-    await createSession(user.id);
+    await createSession(user.id, defaultClinicUserId);
     return { success: true };
   } catch (error) {
     console.error("Login error:", error);
@@ -154,10 +153,6 @@ export async function loginWithPasswordAction(
   }
 }
 
-/**
- * ۲. ارسال کد ۶ رقمی OTP در صفحه ورود
- * اگر شماره در کلینیک ثبت نشده باشد، به‌جای خطا کد تأیید را می‌فرستد و کاربر را به صفحه ثبت‌نام هدایت می‌کند
- */
 export async function sendOtpAction(rawPhone: string) {
   try {
     const phone = normalizeIranPhone(rawPhone);
@@ -199,9 +194,6 @@ export async function sendOtpAction(rawPhone: string) {
   }
 }
 
-/**
- * ۳. بررسی کد OTP و ایجاد سشن در صفحه ورود
- */
 export async function verifyOtpAction(rawPhone: string, code: string) {
   try {
     const phone = normalizeIranPhone(rawPhone);
@@ -259,10 +251,10 @@ export async function verifyOtpAction(rawPhone: string, code: string) {
       return { success: false, error: membership.error };
     }
 
-    const { user } = membership;
+    const { user, defaultClinicUserId } = membership;
     const needsPassword = !user.password;
 
-    await createSession(user.id);
+    await createSession(user.id, defaultClinicUserId);
 
     return {
       success: true,
@@ -274,9 +266,6 @@ export async function verifyOtpAction(rawPhone: string, code: string) {
   }
 }
 
-/**
- * ۴. ارسال کد OTP در فرم ثبت‌نام مرکز جدید
- */
 export async function sendRegistrationOtpAction(input: {
   fullName: string;
   clinicName: string;
@@ -333,9 +322,6 @@ export async function sendRegistrationOtpAction(input: {
   }
 }
 
-/**
- * ۵. تأیید کد OTP و ساخت کامل کلینیک + مالک + نقش پیش‌فرض + سشن
- */
 export async function completeClinicRegistrationAction(input: {
   fullName: string;
   clinicName: string;
@@ -395,7 +381,6 @@ export async function completeClinicRegistrationAction(input: {
       };
     }
 
-    // تولید ساب‌دامین یکتا
     let subdomain = `clinic-${crypto.randomBytes(3).toString("hex")}`;
     const existingSub = await prisma.clinic.findUnique({
       where: { subdomain },
@@ -404,64 +389,65 @@ export async function completeClinicRegistrationAction(input: {
       subdomain = `clinic-${Date.now().toString(36)}`;
     }
 
-    const createdUserId = await prisma.$transaction(async (tx) => {
-      await tx.otpVerification.delete({
-        where: { id: otpRecord.id },
-      });
+    const { userId: createdUserId, clinicUserId } = await prisma.$transaction(
+      async (tx) => {
+        await tx.otpVerification.delete({
+          where: { id: otpRecord.id },
+        });
 
-      // اگر کاربر قبلاً به عنوان مراجع در کلینیک دیگری بوده، اطلاعاتش به‌روزرسانی می‌شود
-      const user = await tx.user.upsert({
-        where: { phone },
-        update: {
-          fullName,
-        },
-        create: {
-          phone,
-          fullName,
-        },
-      });
-
-      const clinicId = `clinic_${crypto.randomBytes(4).toString("hex")}`;
-      const clinic = await tx.clinic.create({
-        data: {
-          id: clinicId,
-          name: clinicName,
-          subdomain,
-          smsBalance: 50,
-          smsSetting: {
-            create: {},
+        const user = await tx.user.upsert({
+          where: { phone },
+          update: {
+            fullName,
           },
-        },
-      });
+          create: {
+            phone,
+            fullName,
+          },
+        });
 
-      const ownerRole = await tx.clinicRole.create({
-        data: {
-          clinicId: clinic.id,
-          name: "مدیر کلینیک",
-          permissions: [],
-        },
-      });
+        const clinicId = `clinic_${crypto.randomBytes(4).toString("hex")}`;
+        const clinic = await tx.clinic.create({
+          data: {
+            id: clinicId,
+            name: clinicName,
+            subdomain,
+            smsBalance: 50,
+            smsSetting: {
+              create: {},
+            },
+          },
+        });
 
-      await tx.clinicUser.create({
-        data: {
-          userId: user.id,
-          clinicId: clinic.id,
-          roleId: ownerRole.id,
-          jobTitle: "مدیر و مؤسس مرکز",
-          isOwner: true,
-          isActive: true,
-          canLogin: true,
-          canBeTherapist: false,
-          canBeAssistant: false,
-          canBeReferrer: true,
-          hasAllServicesAccess: true,
-        },
-      });
+        const ownerRole = await tx.clinicRole.create({
+          data: {
+            clinicId: clinic.id,
+            name: "مدیر کلینیک",
+            permissions: [],
+          },
+        });
 
-      return user.id;
-    });
+        const ownerMembership = await tx.clinicUser.create({
+          data: {
+            userId: user.id,
+            clinicId: clinic.id,
+            roleId: ownerRole.id,
+            jobTitle: "مدیر و مؤسس مرکز",
+            isOwner: true,
+            isActive: true,
+            canLogin: true,
+            canBeTherapist: false,
+            canBeAssistant: false,
+            canBeReferrer: true,
+            hasAllServicesAccess: true,
+          },
+        });
 
-    await createSession(createdUserId);
+        return { userId: user.id, clinicUserId: ownerMembership.id };
+      }
+    );
+
+    await createSession(createdUserId, clinicUserId);
 
     return { success: true };
   } catch (error) {
@@ -473,9 +459,6 @@ export async function completeClinicRegistrationAction(input: {
   }
 }
 
-/**
- * ۶. تنظیم رمز عبور برای پرسنلی که بدون پسورد و با OTP وارد شده است
- */
 export async function setInitialPasswordAction(
   newPassword: string,
   confirmPassword: string
@@ -512,8 +495,64 @@ export async function setInitialPasswordAction(
 }
 
 /**
- * ۷. خروج از حساب کاربری
+ * تعویض کلینیک فعال در نشست جاری (چندشعبه / چندنقشی)
  */
+export async function switchActiveClinicAction(targetClinicUserId: string) {
+  try {
+    if (!targetClinicUserId) {
+      return { success: false, error: "کلینیک مقصد مشخص نشده است." };
+    }
+
+    const cookieStore = await cookies();
+    const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+
+    if (!token) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
+
+    const session = await prisma.session.findUnique({
+      where: { token },
+      select: { id: true, userId: true, expiresAt: true },
+    });
+
+    if (!session || session.expiresAt <= new Date()) {
+      return { success: false, error: "نشست کاربری منقضی شده است." };
+    }
+
+    const targetMembership = await prisma.clinicUser.findFirst({
+      where: {
+        id: targetClinicUserId,
+        userId: session.userId,
+        isActive: true,
+        canLogin: true,
+        deletedAt: null,
+      },
+      select: { id: true, clinicId: true },
+    });
+
+    if (!targetMembership) {
+      return {
+        success: false,
+        error: "دسترسی ورود به کلینیک انتخاب‌شده مجاز نیست.",
+      };
+    }
+
+    await prisma.session.update({
+      where: { id: session.id },
+      data: {
+        activeClinicUserId: targetMembership.id,
+        lastSwitchedAt: new Date(),
+      },
+    });
+
+    revalidatePath("/clinic-dashboard", "layout");
+    return { success: true };
+  } catch (error) {
+    console.error("Switch active clinic error:", error);
+    return { success: false, error: "خطا در تغییر کلینیک فعال." };
+  }
+}
+
 export async function logoutAction() {
   await destroySession();
   redirect("/clinic-dashboard/login");
