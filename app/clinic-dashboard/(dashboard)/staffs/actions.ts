@@ -5,7 +5,10 @@ import bcrypt from "bcryptjs"
 import { prisma } from "@/lib/core/prisma"
 import { getCurrentClinicContext } from "@/lib/auth/session"
 import { ALL_PERMISSION_KEYS, PermissionKey } from "@/lib/permissions"
-import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile"
+import {
+  normalizeIranPhone,
+  isValidIranPhone,
+} from "@/lib/localization/iranian-mobile"
 import { isValidNationalId } from "@/lib/localization/national-id"
 import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
 import { getClinicStaffLimit } from "@/lib/clinic-permissions"
@@ -160,49 +163,100 @@ export async function upsertStaff(input: UpsertStaffInput) {
         return { success: false, error: pwErr }
       }
       hashedPassword = await bcrypt.hash(rawPassword, 12)
-    } else if (!input.clinicUserId && input.canLogin) {
-      return {
-        success: false,
-        error:
-          "برای پرسنل جدید با امکان ورود به پنل، تعیین رمز عبور قوی الزامی است.",
-      }
     }
 
     await prisma.$transaction(async (tx) => {
-      let user = await tx.user.findUnique({
+      // اعتبارسنجی اینکه سرویس‌های انتخاب‌شده متعلق به همین کلینیک هستند
+      let validAssignedServiceIds: string[] = []
+      if (!input.hasAllServicesAccess && input.assignedServiceIds.length > 0) {
+        const clinicServices = await tx.service.findMany({
+          where: {
+            clinicId,
+            id: { in: input.assignedServiceIds },
+          },
+          select: { id: true },
+        })
+        validAssignedServiceIds = clinicServices.map((s) => s.id)
+      }
+
+      const existingUser = await tx.user.findUnique({
         where: { phone: cleanPhone },
+        include: {
+          clinicUsers: {
+            where: { deletedAt: null },
+            select: { id: true, clinicId: true },
+          },
+        },
       })
+
+      const belongsToOtherClinic = Boolean(
+        existingUser &&
+          existingUser.clinicUsers.some((cu) => cu.clinicId !== clinicId)
+      )
+
+      // اگر کاربر در کلینیک دیگری عضو است، اجازه بازنویسی رمز عبور سراسری او از این کلینیک داده نمی‌شود
+      if (belongsToOtherClinic && hashedPassword) {
+        throw new Error(
+          "این کاربر در کلینیک دیگری نیز عضویت دارد؛ برای حفظ امنیت، تغییر رمز عبور سراسری او از این کلینیک مجاز نیست."
+        )
+      }
 
       if (cleanNationalId) {
         const natOwner = await tx.user.findUnique({
           where: { nationalId: cleanNationalId },
           select: { id: true },
         })
-        if (natOwner && (!user || natOwner.id !== user.id)) {
+        if (natOwner && (!existingUser || natOwner.id !== existingUser.id)) {
           throw new Error(
             "این کد ملی قبلاً برای حساب کاربری دیگری در سیستم ثبت شده است."
           )
         }
       }
 
-      if (!user) {
-        user = await tx.user.create({
+      let userId: string
+      if (!existingUser) {
+        const createdUser = await tx.user.create({
           data: {
             phone: cleanPhone,
             fullName: cleanName,
             nationalId: cleanNationalId,
             ...(hashedPassword ? { password: hashedPassword } : {}),
           },
+          select: { id: true },
         })
+        userId = createdUser.id
       } else {
-        await tx.user.update({
-          where: { id: user.id },
-          data: {
-            fullName: cleanName,
-            ...(cleanNationalId !== null ? { nationalId: cleanNationalId } : {}),
-            ...(hashedPassword ? { password: hashedPassword } : {}),
-          },
-        })
+        const userUpdateData: {
+          fullName?: string
+          nationalId?: string | null
+          password?: string
+        } = {}
+
+        if (!belongsToOtherClinic) {
+          userUpdateData.fullName = cleanName
+          if (cleanNationalId !== null) {
+            userUpdateData.nationalId = cleanNationalId
+          }
+          if (hashedPassword) {
+            userUpdateData.password = hashedPassword
+          }
+        } else {
+          // اگر در کلینیک دیگر عضو است، فقط فیلدهای خالی را تکمیل کن
+          if (!existingUser.fullName && cleanName) {
+            userUpdateData.fullName = cleanName
+          }
+          if (!existingUser.nationalId && cleanNationalId) {
+            userUpdateData.nationalId = cleanNationalId
+          }
+        }
+
+        if (Object.keys(userUpdateData).length > 0) {
+          await tx.user.update({
+            where: { id: existingUser.id },
+            data: userUpdateData,
+          })
+        }
+        userId = existingUser.id
       }
 
       if (input.clinicUserId) {
@@ -214,29 +268,31 @@ export async function upsertStaff(input: UpsertStaffInput) {
           throw new Error("پرسنل مورد نظر یافت نشد.")
         }
 
-        if (existingStaff.userId !== user.id) {
+        if (existingStaff.userId !== userId) {
           const duplicate = await tx.clinicUser.findUnique({
             where: {
-              userId_clinicId: { userId: user.id, clinicId },
+              userId_clinicId: { userId, clinicId },
             },
           })
           if (duplicate && !duplicate.deletedAt) {
             throw new Error(
-              "این شماره تماس قبلاً برای پرسنل دیگری ثبت شده است."
+              "این شماره تماس قبلاً برای پرسنل دیگری در این کلینیک ثبت شده است."
             )
           }
         }
 
+        const nextCanLogin = existingStaff.isOwner ? true : input.canLogin
+
         await tx.clinicUser.update({
           where: { id: existingStaff.id },
           data: {
-            userId: user.id,
+            userId,
             jobTitle: cleanJobTitle,
             personnelCode: input.personnelCode?.trim() || null,
             specialty: input.specialty?.trim() || null,
             avatarUrl: input.avatarUrl || existingStaff.avatarUrl,
             stampUrl: input.stampUrl || existingStaff.stampUrl,
-            canLogin: existingStaff.isOwner ? true : input.canLogin,
+            canLogin: nextCanLogin,
             canBeTherapist: input.canBeTherapist,
             canBeAssistant: input.canBeAssistant,
             canBeReferrer: input.canBeReferrer,
@@ -247,10 +303,17 @@ export async function upsertStaff(input: UpsertStaffInput) {
             assignedServices: {
               set: input.hasAllServicesAccess
                 ? []
-                : input.assignedServiceIds.map((id) => ({ id })),
+                : validAssignedServiceIds.map((id) => ({ id })),
             },
           },
         })
+
+        if (!nextCanLogin) {
+          await tx.session.updateMany({
+            where: { activeClinicUserId: existingStaff.id },
+            data: { activeClinicUserId: null },
+          })
+        }
       } else {
         const currentStaffCount = await tx.clinicUser.count({
           where: { clinicId, deletedAt: null },
@@ -264,7 +327,7 @@ export async function upsertStaff(input: UpsertStaffInput) {
 
         const existingRelation = await tx.clinicUser.findUnique({
           where: {
-            userId_clinicId: { userId: user.id, clinicId },
+            userId_clinicId: { userId, clinicId },
           },
         })
 
@@ -295,14 +358,14 @@ export async function upsertStaff(input: UpsertStaffInput) {
               assignedServices: {
                 set: input.hasAllServicesAccess
                   ? []
-                  : input.assignedServiceIds.map((id) => ({ id })),
+                  : validAssignedServiceIds.map((id) => ({ id })),
               },
             },
           })
         } else {
           await tx.clinicUser.create({
             data: {
-              userId: user.id,
+              userId,
               clinicId,
               jobTitle: cleanJobTitle,
               personnelCode: input.personnelCode?.trim() || null,
@@ -318,7 +381,7 @@ export async function upsertStaff(input: UpsertStaffInput) {
               assignedServices: {
                 connect: input.hasAllServicesAccess
                   ? []
-                  : input.assignedServiceIds.map((id) => ({ id })),
+                  : validAssignedServiceIds.map((id) => ({ id })),
               },
             },
           })
@@ -361,12 +424,21 @@ export async function toggleStaffActive(clinicUserId: string) {
 
     const nextActiveState = !staff.isActive
 
-    await prisma.clinicUser.update({
-      where: { id: staff.id },
-      data: {
-        isActive: nextActiveState,
-        leftAt: nextActiveState ? null : new Date(),
-      },
+    await prisma.$transaction(async (tx) => {
+      await tx.clinicUser.update({
+        where: { id: staff.id },
+        data: {
+          isActive: nextActiveState,
+          leftAt: nextActiveState ? null : new Date(),
+        },
+      })
+
+      if (!nextActiveState) {
+        await tx.session.updateMany({
+          where: { activeClinicUserId: staff.id },
+          data: { activeClinicUserId: null },
+        })
+      }
     })
 
     revalidatePath("/clinic-dashboard/staffs")
@@ -398,14 +470,22 @@ export async function softDeleteStaff(clinicUserId: string) {
       return { success: false, error: "امکان حذف مالک کلینیک وجود ندارد." }
     }
 
-    await prisma.clinicUser.update({
-      where: { id: staff.id },
-      data: {
-        deletedAt: new Date(),
-        leftAt: new Date(),
-        isActive: false,
-        canLogin: false,
-      },
+    await prisma.$transaction(async (tx) => {
+      await tx.clinicUser.update({
+        where: { id: staff.id },
+        data: {
+          deletedAt: new Date(),
+          leftAt: new Date(),
+          isActive: false,
+          canLogin: false,
+        },
+      })
+
+      // قطع نشست‌های متصل به این کلینیک بدون بستن نشست کاربر در کلینیک‌های دیگر
+      await tx.session.updateMany({
+        where: { activeClinicUserId: staff.id },
+        data: { activeClinicUserId: null },
+      })
     })
 
     revalidatePath("/clinic-dashboard/staffs")

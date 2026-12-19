@@ -4,7 +4,10 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/core/prisma";
 import { cookies } from "next/headers";
-import { normalizeIranPhone, isValidIranPhone } from "@/lib/localization/iranian-mobile";
+import {
+  normalizeIranPhone,
+  isValidIranPhone,
+} from "@/lib/localization/iranian-mobile";
 import { ensureDefaultPlatformModules } from "@/lib/clinic-permissions";
 import type {
   ClinicModuleKey,
@@ -109,7 +112,10 @@ export async function createClinicByAdminAction(input: {
     const cleanPhone = normalizeIranPhone(input.ownerPhone || "");
 
     if (!name || !subdomain) {
-      return { success: false, error: "نام مرکز و ساب‌دامین انگلیسی الزامی است." };
+      return {
+        success: false,
+        error: "نام مرکز و ساب‌دامین انگلیسی الزامی است.",
+      };
     }
     if (!ownerName || !cleanPhone || !isValidIranPhone(cleanPhone)) {
       return {
@@ -136,11 +142,24 @@ export async function createClinicByAdminAction(input: {
     const createdClinic = await prisma.$transaction(async (tx) => {
       const nextClinicId = await generateNextClinicId(tx);
 
-      const user = await tx.user.upsert({
+      // پشتیبانی از چندشعبه: اگر شماره مدیر قبلاً وجود داشته باشد، به همان User وصل می‌شود
+      const existingUser = await tx.user.findUnique({
         where: { phone: cleanPhone },
-        update: { fullName: ownerName },
-        create: { phone: cleanPhone, fullName: ownerName },
+        select: { id: true, fullName: true },
       });
+
+      const user = existingUser
+        ? existingUser.fullName
+          ? existingUser
+          : await tx.user.update({
+              where: { id: existingUser.id },
+              data: { fullName: ownerName },
+              select: { id: true, fullName: true },
+            })
+        : await tx.user.create({
+            data: { phone: cleanPhone, fullName: ownerName },
+            select: { id: true, fullName: true },
+          });
 
       const clinic = await tx.clinic.create({
         data: {
@@ -152,6 +171,17 @@ export async function createClinicByAdminAction(input: {
           activePlanId: input.planId || null,
           planExpiresAt: expiresAt,
           smsBalance,
+          smsSetting: {
+            create: {},
+          },
+        },
+      });
+
+      const ownerRole = await tx.clinicRole.create({
+        data: {
+          clinicId: clinic.id,
+          name: "مدیر کلینیک",
+          permissions: [],
         },
       });
 
@@ -159,6 +189,7 @@ export async function createClinicByAdminAction(input: {
         data: {
           userId: user.id,
           clinicId: clinic.id,
+          roleId: ownerRole.id,
           jobTitle: "مدیر کلینیک",
           isOwner: true,
           isActive: true,
@@ -244,7 +275,9 @@ export async function saveClinicInfoAction(input: {
               ? input.medicalCouncilCode?.trim() || null
               : clinic.medicalCouncilCode,
           province:
-            input.province !== undefined ? input.province || null : clinic.province,
+            input.province !== undefined
+              ? input.province || null
+              : clinic.province,
           city: input.city !== undefined ? input.city || null : clinic.city,
           address:
             input.address !== undefined

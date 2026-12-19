@@ -301,16 +301,6 @@ export function StaffsClient({
     }
 
     const trimmedPw = password.trim();
-    if (!selectedStaff && canLogin && !trimmedPw) {
-      toastManager.add({
-        type: "error",
-        title: "رمز عبور الزامی است",
-        description:
-          "برای پرسنل جدید با امکان ورود به پنل، تعیین رمز عبور قوی الزامی است.",
-      });
-      return;
-    }
-
     if (trimmedPw.length > 0 && !isPasswordStrong) {
       toastManager.add({
         type: "error",
@@ -803,7 +793,7 @@ export function StaffsClient({
                       دسترسی ورود به پنل
                     </h3>
                     <p className="text-xs text-muted-foreground">
-                      امکان ورود پرسنل به داشبورد کلینیک با شماره موبایل و رمز عبور قوی
+                      امکان ورود پرسنل به داشبورد کلینیک با رمز یک‌بار مصرف (OTP) یا رمز عبور
                     </p>
                   </div>
                   <Switch
@@ -829,8 +819,6 @@ export function StaffsClient({
                     <Label htmlFor="password">
                       {selectedStaff
                         ? "رمز عبور جدید (اختیاری)"
-                        : canLogin
-                        ? "رمز عبور قوی *"
                         : "رمز عبور (اختیاری)"}
                     </Label>
                     <Input
@@ -841,11 +829,10 @@ export function StaffsClient({
                       placeholder={
                         selectedStaff
                           ? "در صورت نیاز به تغییر وارد کنید"
-                          : "حداقل ۸ کاراکتر (A-z, 0-9, !@#)"
+                          : "اختیاری — در صورت خالی بودن با OTP وارد می‌شود"
                       }
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      required={!selectedStaff && canLogin}
                     />
                   </div>
                 </div>
