@@ -13,17 +13,14 @@ export default async function PanelSettingsPage() {
   const ctx = await getCurrentClinicContext();
   if (!ctx) redirect("/clinic-dashboard/login");
 
-  const canAccess =
+  const canManageFiles =
     ctx.clinicUser.isOwner ||
     hasPermission(ctx.clinicUser, "management.settings");
-
-  if (!canAccess) {
-    redirect("/clinic-dashboard");
-  }
 
   const clinic = await prisma.clinic.findUnique({
     where: { id: ctx.clinicId },
     select: {
+      name: true,
       fileNumberAutoEnabled: true,
       fileNumberStartFrom: true,
       invoiceNumberAutoEnabled: true,
@@ -36,6 +33,9 @@ export default async function PanelSettingsPage() {
 
   return (
     <PanelSettingsClient
+      userId={ctx.clinicUserId}
+      clinicName={clinic.name}
+      canManageFiles={canManageFiles}
       numbering={{
         fileNumberAutoEnabled: clinic.fileNumberAutoEnabled,
         fileNumberStartFrom: clinic.fileNumberStartFrom,

@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { useTheme } from "next-themes"
-import { Check, Moon, Monitor, Palette, Sparkles, Sun } from "lucide-react"
+import { Building2, Check, Moon, Monitor, Palette, Sparkles, Sun } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -20,6 +20,8 @@ export interface ShadcnThemePreset {
   surfaceHex: string
   textHex: string
 }
+
+export const DEFAULT_THEME_PRESET_ID = "violet-clinic"
 
 export const SHADCN_THEME_PRESETS: ShadcnThemePreset[] = [
   {
@@ -133,6 +135,7 @@ export function applyShadcnThemePreset(presetId: string) {
   if (typeof document === "undefined") return
   const preset =
     SHADCN_THEME_PRESETS.find((p) => p.id === presetId) ||
+    SHADCN_THEME_PRESETS.find((p) => p.id === DEFAULT_THEME_PRESET_ID) ||
     SHADCN_THEME_PRESETS[0]
   const root = document.documentElement
   root.setAttribute("data-shadcn-preset", preset.id)
@@ -142,22 +145,25 @@ export function applyShadcnThemePreset(presetId: string) {
 
 export function ThemePresetsSection({
   userId,
+  clinicName,
 }: {
   userId?: string | null
+  clinicName?: string
 }) {
   const { theme, setTheme } = useTheme()
   const [mounted, setMounted] = React.useState(false)
-  const [selectedPreset, setSelectedPreset] = React.useState<string>("zinc-neutral")
+  const [selectedPreset, setSelectedPreset] = React.useState<string>(
+    DEFAULT_THEME_PRESET_ID
+  )
 
   React.useEffect(() => {
     setMounted(true)
     const key = getUserPresetStorageKey(userId)
     const saved =
       window.localStorage.getItem(key) ||
-      window.localStorage.getItem(PRESET_STORAGE_PREFIX) ||
-      "zinc-neutral"
+      (!userId ? window.localStorage.getItem(PRESET_STORAGE_PREFIX) : null) ||
+      DEFAULT_THEME_PRESET_ID
     setSelectedPreset(saved)
-    window.localStorage.setItem(key, saved)
     applyShadcnThemePreset(saved)
   }, [userId])
 
@@ -168,8 +174,10 @@ export function ThemePresetsSection({
     applyShadcnThemePreset(presetId)
     toastManager.add({
       type: "success",
-      title: "قالب ذخیره شد",
-      description: `قالب «${preset?.name || presetId}» روی پنل اعمال شد.`,
+      title: "قالب اختصاصی مرکز ذخیره شد",
+      description: clinicName
+        ? `قالب «${preset?.name || presetId}» فقط برای «${clinicName}» اعمال شد.`
+        : `قالب «${preset?.name || presetId}» روی پنل اعمال شد.`,
     })
   }
 
@@ -177,7 +185,9 @@ export function ThemePresetsSection({
     setTheme(mode)
     const key = getUserPresetStorageKey(userId)
     const currentPreset =
-      window.localStorage.getItem(key) || selectedPreset || "zinc-neutral"
+      window.localStorage.getItem(key) ||
+      selectedPreset ||
+      DEFAULT_THEME_PRESET_ID
     applyShadcnThemePreset(currentPreset)
     const label =
       mode === "light" ? "روشن" : mode === "dark" ? "تیره" : "سیستمی"
@@ -196,11 +206,19 @@ export function ThemePresetsSection({
             <Palette className="size-4" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-foreground">
-              مدیریت قالب‌ها و پالت‌های رنگ CRM
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-bold text-foreground">
+                مدیریت قالب‌ها و پالت‌های رنگ CRM
+              </h2>
+              {clinicName ? (
+                <Badge variant="secondary" className="gap-1 text-[11px] font-medium">
+                  <Building2 className="size-3" />
+                  اختصاصی {clinicName}
+                </Badge>
+              ) : null}
+            </div>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              انتخاب حالت روشن/تیره، استایل کلاد و پالت‌های رایج پنل‌های CRM و کلینیک
+              انتخاب رنگ اختصاصی برای هر مرکز تا هنگام جابه‌جایی بین کلینیک‌ها دچار اشتباه نشوید
             </p>
           </div>
         </div>

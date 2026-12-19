@@ -18,6 +18,7 @@ import {
   createSession,
   destroySession,
   getCurrentUser,
+  type AvailableClinicMembership,
 } from "@/lib/auth/session";
 
 const OTP_EXPIRY_MINUTES = 2;
@@ -76,6 +77,14 @@ async function inspectClinicMembership(phone: string) {
           deletedAt: null,
         },
         orderBy: { createdAt: "asc" },
+        include: {
+          clinic: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
       },
     },
   });
@@ -84,11 +93,11 @@ async function inspectClinicMembership(phone: string) {
     return { status: "NOT_REGISTERED" as const, user };
   }
 
-  const activeLoginMembership = user.clinicUsers.find(
+  const activeMemberships = user.clinicUsers.filter(
     (cu) => cu.isActive && cu.canLogin
   );
 
-  if (!activeLoginMembership) {
+  if (activeMemberships.length === 0) {
     return {
       status: "DISABLED" as const,
       error:
@@ -96,10 +105,21 @@ async function inspectClinicMembership(phone: string) {
     };
   }
 
+  const availableClinics: AvailableClinicMembership[] = activeMemberships.map(
+    (cu) => ({
+      clinicUserId: cu.id,
+      clinicId: cu.clinicId,
+      clinicName: cu.clinic.name,
+      isOwner: cu.isOwner,
+      jobTitle: cu.isOwner ? "مدیر کلینیک" : cu.jobTitle,
+    })
+  );
+
   return {
     status: "ELIGIBLE" as const,
     user,
-    defaultClinicUserId: activeLoginMembership.id,
+    defaultClinicUserId: activeMemberships[0].id,
+    availableClinics,
   };
 }
 
@@ -130,7 +150,7 @@ export async function loginWithPasswordAction(
       return { success: false, error: membership.error };
     }
 
-    const { user, defaultClinicUserId } = membership;
+    const { user, defaultClinicUserId, availableClinics } = membership;
 
     if (!user.password) {
       return {
@@ -146,7 +166,11 @@ export async function loginWithPasswordAction(
     }
 
     await createSession(user.id, defaultClinicUserId);
-    return { success: true };
+    return {
+      success: true,
+      requiresClinicSelection: availableClinics.length > 1,
+      availableClinics,
+    };
   } catch (error) {
     console.error("Login error:", error);
     return { success: false, error: "خطایی در فرآیند ورود رخ داد." };
@@ -251,7 +275,7 @@ export async function verifyOtpAction(rawPhone: string, code: string) {
       return { success: false, error: membership.error };
     }
 
-    const { user, defaultClinicUserId } = membership;
+    const { user, defaultClinicUserId, availableClinics } = membership;
     const needsPassword = !user.password;
 
     await createSession(user.id, defaultClinicUserId);
@@ -259,6 +283,8 @@ export async function verifyOtpAction(rawPhone: string, code: string) {
     return {
       success: true,
       needsPassword,
+      requiresClinicSelection: availableClinics.length > 1,
+      availableClinics,
     };
   } catch (error) {
     console.error("Verify OTP error:", error);

@@ -13,6 +13,7 @@ import {
   CardFooter,
 } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import {
@@ -32,7 +33,9 @@ import {
   verifyOtpAction,
   loginWithPasswordAction,
   setInitialPasswordAction,
+  switchActiveClinicAction,
 } from "@/app/clinic-dashboard/(auth)/login/clinic-auth"
+import type { AvailableClinicMembership } from "@/lib/auth/session"
 import {
   ArrowRight,
   KeyRound,
@@ -47,6 +50,8 @@ import {
   AlertCircle,
   ShieldCheck,
   Building2,
+  ChevronLeft,
+  Crown,
 } from "lucide-react"
 import { ModeToggle } from "@/components/mode-toggle"
 import DotField from "@/components/kokonutui/dot-field"
@@ -55,22 +60,27 @@ import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
 export default function LoginPage() {
   const router = useRouter()
   const [authMode, setAuthMode] = useState<
-    "password" | "otp_phone" | "otp_verify" | "set_password"
+    "password" | "otp_phone" | "otp_verify" | "set_password" | "select_clinic"
   >("password")
 
   const [mobileNumber, setMobileNumber] = useState("")
   const [password, setPassword] = useState("")
   const [otpCode, setOtpCode] = useState("")
 
-  // استیت‌های مربوط به تنظیم رمز عبور اولیه
   const [newPassword, setNewPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
   const [showNewPassword, setShowNewPassword] = useState(false)
 
+  const [availableClinics, setAvailableClinics] = useState<
+    AvailableClinicMembership[]
+  >([])
+  const [selectingClinicId, setSelectingClinicId] = useState<string | null>(
+    null
+  )
+
   const [isLoading, setIsLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  // تایمر ۲ دقیقه‌ای (۱۲۰ ثانیه)
   const [timeLeft, setTimeLeft] = useState(120)
   const [canResend, setCanResend] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
@@ -104,8 +114,16 @@ export default function LoginPage() {
     try {
       const res = await loginWithPasswordAction(mobileNumber, password)
       if (res.success) {
-        router.push("/clinic-dashboard")
-        router.refresh()
+        if (
+          res.requiresClinicSelection &&
+          res.availableClinics &&
+          res.availableClinics.length > 1
+        ) {
+          setAvailableClinics(res.availableClinics)
+          setAuthMode("select_clinic")
+        } else {
+          window.location.assign("/clinic-dashboard")
+        }
       } else {
         setErrorMessage(res.error || "ورود ناموفق بود.")
       }
@@ -116,7 +134,7 @@ export default function LoginPage() {
     }
   }
 
-  // ۲. ارسال پیامک OTP و انتقال به مرحله کد تایید (یا هدایت خودکار به ثبت‌نام در صورت نبود حساب)
+  // ۲. ارسال پیامک OTP
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorMessage(null)
@@ -168,7 +186,7 @@ export default function LoginPage() {
     }
   }
 
-  // ۴. بررسی صحت OTP و انتقال به داشبورد یا صفحه ست کردن پسورد
+  // ۴. بررسی صحت OTP
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault()
     if (otpCode.length < 6) return
@@ -178,11 +196,17 @@ export default function LoginPage() {
     try {
       const res = await verifyOtpAction(mobileNumber, otpCode)
       if (res.success) {
+        const clinics = res.availableClinics || []
+        if (clinics.length > 1) {
+          setAvailableClinics(clinics)
+        }
+
         if (res.needsPassword) {
           setAuthMode("set_password")
+        } else if (res.requiresClinicSelection && clinics.length > 1) {
+          setAuthMode("select_clinic")
         } else {
-          router.push("/clinic-dashboard")
-          router.refresh()
+          window.location.assign("/clinic-dashboard")
         }
       } else if (res.redirectToRegister) {
         const cleanPhone = normalizePersianDigits(mobileNumber).trim()
@@ -199,7 +223,7 @@ export default function LoginPage() {
     }
   }
 
-  // ۵. ذخیره رمز عبور جدید برای کاربر
+  // ۵. ذخیره رمز عبور جدید
   const handleSetPassword = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorMessage(null)
@@ -208,8 +232,11 @@ export default function LoginPage() {
     try {
       const res = await setInitialPasswordAction(newPassword, confirmPassword)
       if (res.success) {
-        router.push("/clinic-dashboard")
-        router.refresh()
+        if (availableClinics.length > 1) {
+          setAuthMode("select_clinic")
+        } else {
+          window.location.assign("/clinic-dashboard")
+        }
       } else {
         setErrorMessage(res.error || "خطا در ثبت رمز عبور.")
       }
@@ -221,8 +248,31 @@ export default function LoginPage() {
   }
 
   const handleSkipPassword = () => {
-    router.push("/clinic-dashboard")
-    router.refresh()
+    if (availableClinics.length > 1) {
+      setAuthMode("select_clinic")
+    } else {
+      window.location.assign("/clinic-dashboard")
+    }
+  }
+
+  // ۶. انتخاب مرکز فعال برای کاربران چندشعبه
+  const handleSelectClinic = async (clinicUserId: string) => {
+    if (selectingClinicId) return
+    setErrorMessage(null)
+    setSelectingClinicId(clinicUserId)
+
+    try {
+      const res = await switchActiveClinicAction(clinicUserId)
+      if (res.success) {
+        window.location.assign("/clinic-dashboard")
+      } else {
+        setErrorMessage(res.error || "امکان ورود به مرکز انتخاب‌شده وجود ندارد.")
+        setSelectingClinicId(null)
+      }
+    } catch {
+      setErrorMessage("خطایی در ارتباط با سرور رخ داد.")
+      setSelectingClinicId(null)
+    }
   }
 
   const registerHref = mobileNumber.trim()
@@ -246,6 +296,8 @@ export default function LoginPage() {
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-md ring-4 ring-primary/10">
               {authMode === "set_password" ? (
                 <ShieldCheck className="h-7 w-7" />
+              ) : authMode === "select_clinic" ? (
+                <Building2 className="h-7 w-7" />
               ) : (
                 <Sparkles className="h-7 w-7" />
               )}
@@ -257,6 +309,7 @@ export default function LoginPage() {
                 {authMode === "otp_phone" && "ورود با رمز یک‌بار مصرف"}
                 {authMode === "otp_verify" && "تأیید شماره موبایل"}
                 {authMode === "set_password" && "تنظیم رمز عبور حساب"}
+                {authMode === "select_clinic" && "انتخاب مرکز / کلینیک"}
               </CardTitle>
               <CardDescription className="text-xs text-muted-foreground sm:text-sm">
                 {authMode === "password" &&
@@ -267,6 +320,8 @@ export default function LoginPage() {
                   `کد ۶ رقمی ارسال‌شده به ${mobileNumber || "شماره شما"} را وارد کنید`}
                 {authMode === "set_password" &&
                   "برای ورود سریع‌تر در مراجعات بعدی، یک رمز عبور دلخواه انتخاب کنید"}
+                {authMode === "select_clinic" &&
+                  "حساب شما در چند مرکز فعال است؛ کلینیک مورد نظر برای ورود را انتخاب کنید"}
               </CardDescription>
             </div>
           </CardHeader>
@@ -651,7 +706,7 @@ export default function LoginPage() {
                   {isLoading ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    "ذخیره رمز عبور و ورود"
+                    "ذخیره رمز عبور و ادامه"
                   )}
                 </Button>
                 <Button
@@ -665,6 +720,54 @@ export default function LoginPage() {
                 </Button>
               </CardFooter>
             </form>
+          )}
+
+          {/* ۵. مرحله انتخاب مرکز برای کاربران عضو در بیش از یک کلینیک */}
+          {authMode === "select_clinic" && (
+            <CardContent className="space-y-2.5 pb-6">
+              {availableClinics.map((item) => {
+                const isSelecting = selectingClinicId === item.clinicUserId
+                return (
+                  <button
+                    key={item.clinicUserId}
+                    type="button"
+                    disabled={Boolean(selectingClinicId)}
+                    onClick={() => handleSelectClinic(item.clinicUserId)}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-border/80 bg-muted/25 p-3.5 text-start transition-all hover:border-primary/60 hover:bg-primary/5 disabled:opacity-60"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                        <Building2 className="size-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-sm font-bold text-foreground">
+                            {item.clinicName}
+                          </span>
+                          {item.isOwner && (
+                            <Crown className="size-3.5 shrink-0 text-amber-500" />
+                          )}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5">
+                          <Badge
+                            variant={item.isOwner ? "default" : "secondary"}
+                            className="h-5 px-2 text-[10px] font-medium"
+                          >
+                            {item.isOwner ? "مدیر کلینیک" : item.jobTitle}
+                          </Badge>
+                        </div>
+                      </div>
+                    </div>
+
+                    {isSelecting ? (
+                      <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
+                    ) : (
+                      <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
+                    )}
+                  </button>
+                )
+              })}
+            </CardContent>
           )}
         </Card>
       </DotField>

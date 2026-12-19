@@ -374,7 +374,6 @@ const SETTINGS_TOP_ITEMS: NavSingleItem[] = [
     name: "تنظیمات ظاهری",
     icon: SlidersHorizontal,
     href: "/clinic-dashboard/settings/panel",
-    requiredAnyPermissions: ["management.settings"],
   },
   {
     name: "تنظیمات پرونده‌ها",

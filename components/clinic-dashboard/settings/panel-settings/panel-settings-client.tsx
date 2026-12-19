@@ -11,6 +11,8 @@ import { ThemePresetsSection } from "./theme-presets-section"
 
 interface PanelSettingsClientProps {
   userId?: string | null
+  clinicName?: string
+  canManageFiles?: boolean
   numbering: {
     fileNumberAutoEnabled: boolean
     fileNumberStartFrom: number
@@ -22,14 +24,18 @@ interface PanelSettingsClientProps {
 
 export function PanelSettingsClient({
   userId,
+  clinicName,
+  canManageFiles = false,
   numbering,
   completenessConfig,
 }: PanelSettingsClientProps) {
   const searchParams = useSearchParams()
   const isFilesSection = searchParams.get("tab") === "files"
-  const [fileTab, setFileTab] = React.useState<"numbering" | "completeness">("numbering")
+  const [fileTab, setFileTab] = React.useState<"numbering" | "completeness">(
+    "numbering"
+  )
 
-  if (isFilesSection) {
+  if (isFilesSection && canManageFiles) {
     return (
       <div key="files-section" className="space-y-6 p-4 md:p-0" dir="rtl">
         <div>
@@ -89,11 +95,7 @@ export function PanelSettingsClient({
         </p>
       </div>
 
-      <Tabs
-        defaultValue="appearance"
-        dir="rtl"
-        className="space-y-4"
-      >
+      <Tabs defaultValue="appearance" dir="rtl" className="space-y-4">
         <TabsList className="flex w-full flex-wrap justify-start gap-1 [&_[data-slot=tabs-indicator]]:hidden">
           <TabsTrigger
             value="appearance"
@@ -105,7 +107,7 @@ export function PanelSettingsClient({
         </TabsList>
 
         <TabsContent value="appearance" className="space-y-5">
-          <ThemePresetsSection userId={userId} />
+          <ThemePresetsSection userId={userId} clinicName={clinicName} />
           <FontSettingsSection userId={userId} />
         </TabsContent>
       </Tabs>
