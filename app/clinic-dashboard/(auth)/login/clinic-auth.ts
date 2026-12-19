@@ -23,6 +23,8 @@ import {
 
 const OTP_EXPIRY_MINUTES = 2;
 const MAX_OTP_ATTEMPTS = 5;
+const STRONG_PASSWORD_REGEX =
+  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
 
 async function dispatchOtpCode(phone: string) {
   const activeOtp = await prisma.otpVerification.findFirst({
@@ -498,8 +500,12 @@ export async function setInitialPasswordAction(
       };
     }
 
-    if (newPassword.length < 6) {
-      return { success: false, error: "رمز عبور باید حداقل ۶ کاراکتر باشد." };
+    if (!STRONG_PASSWORD_REGEX.test(newPassword)) {
+      return {
+        success: false,
+        error:
+          "رمز عبور باید حداقل ۸ کاراکتر و شامل حروف بزرگ انگلیسی، حروف کوچک انگلیسی، عدد و حداقل یک کاراکتر خاص (مثل @#$!) باشد.",
+      };
     }
 
     if (newPassword !== confirmPassword) {
@@ -559,7 +565,7 @@ export async function switchActiveClinicAction(targetClinicUserId: string) {
     if (!targetMembership) {
       return {
         success: false,
-        error: "دسترسی ورود به کلینیک انتخاب‌شده مجاز نیست.",
+        error: "مجوز دسترسی به این کلینیک را ندارید.",
       };
     }
 

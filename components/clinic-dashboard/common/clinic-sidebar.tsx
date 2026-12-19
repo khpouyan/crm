@@ -18,6 +18,7 @@ import {
   Gift,
   Landmark,
   LifeBuoy,
+  Loader2,
   Mail,
   Package,
   Percent,
@@ -140,7 +141,8 @@ function getCurrentFullPathWithQuery(
 function isNavHrefActive(
   targetHref: string,
   pathname: string,
-  fullPath: string
+  fullPath: string,
+  allKnownHrefs?: string[]
 ): boolean {
   if (!targetHref || targetHref === "#") return false
 
@@ -159,7 +161,29 @@ function isNavHrefActive(
     return pathname === targetHref
   }
 
-  return pathname === targetHref || pathname.startsWith(`${targetHref}/`)
+  if (pathname === targetHref) {
+    return true
+  }
+
+  if (!pathname.startsWith(`${targetHref}/`)) {
+    return false
+  }
+
+  // اگر لینک دقیق‌تری در منو وجود دارد که با pathname هم‌خوان است، لینک والد را فعال نکن
+  if (allKnownHrefs && allKnownHrefs.length > 0) {
+    const hasMoreSpecificMatch = allKnownHrefs.some(
+      (href) =>
+        href !== targetHref &&
+        !href.includes("?") &&
+        href.startsWith(`${targetHref}/`) &&
+        (pathname === href || pathname.startsWith(`${href}/`))
+    )
+    if (hasMoreSpecificMatch) {
+      return false
+    }
+  }
+
+  return true
 }
 
 function collectGroupHrefs(group: NavGroupItem): string[] {
@@ -477,6 +501,16 @@ const BACK_TO_DASHBOARD_ITEMS: NavSingleItem[] = [
   },
 ]
 
+const ALL_KNOWN_NAV_HREFS: string[] = [
+  ...SINGLE_TOP_ITEMS.map((i) => i.href),
+  ...COLLAPSIBLE_GROUPS.flatMap((g) => collectGroupHrefs(g)),
+  ...SECONDARY_ITEMS.map((i) => i.href),
+  ...SETTINGS_TOP_ITEMS.map((i) => i.href),
+  ...SETTINGS_APPOINTMENT_GROUPS.flatMap((g) => collectGroupHrefs(g)),
+  ...SETTINGS_EXTRA_ITEMS.map((i) => i.href),
+  ...BACK_TO_DASHBOARD_ITEMS.map((i) => i.href),
+]
+
 function hasAccessToItem(
   user: SidebarUserProp,
   enabledModules: string[] | undefined,
@@ -508,13 +542,16 @@ function ClinicBrandHeader({
   isSettingsMode?: boolean
 }) {
   const { isMobile, setOpenMobile } = useSidebar()
-  const [isSwitching, setIsSwitching] = React.useState(false)
+  const [switchingClinicUserId, setSwitchingClinicUserId] = React.useState<
+    string | null
+  >(null)
   const availableClinics = clinic.availableClinics || []
   const canSwitch = availableClinics.length > 1
+  const isSwitching = Boolean(switchingClinicUserId)
 
   const handleSwitchClinic = async (target: SidebarClinicOption) => {
     if (isSwitching || target.clinicUserId === clinic.activeClinicUserId) return
-    setIsSwitching(true)
+    setSwitchingClinicUserId(target.clinicUserId)
     try {
       const res = await switchActiveClinicAction(target.clinicUserId)
       if (res.success) {
@@ -529,9 +566,9 @@ function ClinicBrandHeader({
         toastManager.add({
           type: "error",
           title: "خطا در تغییر کلینیک",
-          description: res.error || "امکان تغییر کلینیک وجود ندارد.",
+          description: res.error || "مجوز دسترسی به این کلینیک را ندارید.",
         })
-        setIsSwitching(false)
+        setSwitchingClinicUserId(null)
       }
     } catch {
       toastManager.add({
@@ -539,14 +576,16 @@ function ClinicBrandHeader({
         title: "خطای ارتباط با سرور",
         description: "لطفاً دوباره تلاش کنید.",
       })
-      setIsSwitching(false)
+      setSwitchingClinicUserId(null)
     }
   }
 
   const headerContent = (
     <div className="flex w-full items-center gap-2.5 rounded-xl border border-sidebar-border bg-sidebar-accent/40 p-2 transition-colors hover:bg-sidebar-accent/70">
       <div className="flex aspect-square size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
-        {isSettingsMode ? (
+        {isSwitching ? (
+          <Loader2 className="size-4 animate-spin" />
+        ) : isSettingsMode ? (
           <Settings2 className="size-4" />
         ) : (
           <Building2 className="size-4" />
@@ -558,7 +597,11 @@ function ClinicBrandHeader({
         </span>
         <div className="mt-0.5 flex items-center gap-1.5">
           <span className="truncate text-[11px] text-muted-foreground">
-            {isSettingsMode ? clinic.name : clinic.planName || "پنل کلینیک"}
+            {isSwitching
+              ? "در حال تعویض شعبه..."
+              : isSettingsMode
+                ? clinic.name
+                : clinic.planName || "پنل کلینیک"}
           </span>
           {!isSettingsMode &&
           typeof clinic.daysRemaining === "number" &&
@@ -573,7 +616,11 @@ function ClinicBrandHeader({
         </div>
       </div>
       {canSwitch ? (
-        <ChevronsUpDown className="ms-auto size-4 shrink-0 text-muted-foreground" />
+        isSwitching ? (
+          <Loader2 className="ms-auto size-4 shrink-0 animate-spin text-primary" />
+        ) : (
+          <ChevronsUpDown className="ms-auto size-4 shrink-0 text-muted-foreground" />
+        )
       ) : null}
     </div>
   )
@@ -609,6 +656,7 @@ function ClinicBrandHeader({
             <DropdownMenuGroup>
               {availableClinics.map((item) => {
                 const isCurrent = item.clinicUserId === clinic.activeClinicUserId
+                const isItemSwitching = switchingClinicUserId === item.clinicUserId
                 return (
                   <DropdownMenuItem
                     key={item.clinicUserId}
@@ -624,7 +672,9 @@ function ClinicBrandHeader({
                         {item.isOwner ? "مدیر کلینیک" : item.jobTitle}
                       </span>
                     </div>
-                    {isCurrent ? (
+                    {isItemSwitching ? (
+                      <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
+                    ) : isCurrent ? (
                       <Check className="size-4 shrink-0 text-primary" />
                     ) : null}
                   </DropdownMenuItem>
@@ -674,7 +724,12 @@ function NavSingleList({
       ) : null}
       <SidebarMenu className="gap-1">
         {visibleItems.map((item) => {
-          const isActive = isNavHrefActive(item.href, pathname, fullPath)
+          const isActive = isNavHrefActive(
+            item.href,
+            pathname,
+            fullPath,
+            ALL_KNOWN_NAV_HREFS
+          )
 
           return (
             <SidebarMenuItem className="px-2" key={item.name}>
@@ -722,7 +777,9 @@ function NavCollapsibleGroupRow({
 
   const hasActiveChild = React.useMemo(
     () =>
-      allGroupHrefs.some((href) => isNavHrefActive(href, pathname, fullPath)),
+      allGroupHrefs.some((href) =>
+        isNavHrefActive(href, pathname, fullPath, ALL_KNOWN_NAV_HREFS)
+      ),
     [allGroupHrefs, pathname, fullPath]
   )
 
@@ -777,12 +834,14 @@ function NavCollapsibleGroupRow({
                         const isLeafActive = isNavHrefActive(
                           leaf.href,
                           pathname,
-                          fullPath
+                          fullPath,
+                          ALL_KNOWN_NAV_HREFS
                         )
                         return (
                           <SidebarMenuSubButton
                             key={leaf.title}
                             isActive={isLeafActive}
+                            data-active={isLeafActive ? "" : undefined}
                             className={cn(
                               "h-8 rounded-md px-2.5 text-xs transition-colors duration-150",
                               isLeafActive
@@ -810,13 +869,15 @@ function NavCollapsibleGroupRow({
               const isSubActive = isNavHrefActive(
                 sub.href || "#",
                 pathname,
-                fullPath
+                fullPath,
+                ALL_KNOWN_NAV_HREFS
               )
 
               return (
                 <SidebarMenuSubItem key={sub.title}>
                   <SidebarMenuSubButton
                     isActive={isSubActive}
+                    data-active={isSubActive ? "" : undefined}
                     className={cn(
                       "h-8 rounded-md px-2.5 text-xs transition-colors duration-150",
                       isSubActive ? ACTIVE_ITEM_CLASS : INACTIVE_ITEM_CLASS

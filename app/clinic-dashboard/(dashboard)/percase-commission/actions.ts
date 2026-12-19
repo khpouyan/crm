@@ -396,6 +396,7 @@ export interface CommissionTransactionRow {
   assistantNames: string;
   assistantShare: number;
   assistantRules: Array<{
+    clinicUserId: string;
     name: string;
     rule: AppliedRuleInfo | null;
     share: number;
@@ -841,6 +842,7 @@ export async function getCommissionTransactions(
     let therapistRule: AppliedRuleInfo | null = null;
 
     const assistantRules: Array<{
+      clinicUserId: string;
       name: string;
       rule: AppliedRuleInfo | null;
       share: number;
@@ -905,6 +907,7 @@ export async function getCommissionTransactions(
           )
         : 0;
       assistantRules.push({
+        clinicUserId: assistant.id,
         name: assistant.user?.fullName || assistant.jobTitle || "دستیار",
         rule: rule ? toAppliedRuleInfo(rule) : null,
         share,
@@ -942,7 +945,6 @@ export async function getCommissionTransactions(
 
     const totalStaffCommission = therapistShare + assistantShare + referrerShare;
 
-    // اگر هیچ قانونی برای این خدمت تعریف نشده باشد، گزارش کلی از تنظیمات پیش‌فرض ذخیره‌شده کلینیک استفاده می‌کند
     let netServiceAmount: number;
     let clinicShare: number;
 
@@ -1058,7 +1060,7 @@ export async function getCommissionTransactions(
     }
     for (const a of ps.assistants) {
       const matched = calc.assistantRules.find(
-        (x) => x.name === (a.user?.fullName || a.jobTitle || "دستیار")
+        (x) => x.clinicUserId === a.id
       );
       const share = matched?.share ?? 0;
       if (share > 0) {

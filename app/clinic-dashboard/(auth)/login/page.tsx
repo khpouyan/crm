@@ -34,6 +34,7 @@ import {
   loginWithPasswordAction,
   setInitialPasswordAction,
   switchActiveClinicAction,
+  logoutAction,
 } from "@/app/clinic-dashboard/(auth)/login/clinic-auth"
 import type { AvailableClinicMembership } from "@/lib/auth/session"
 import {
@@ -52,6 +53,7 @@ import {
   Building2,
   ChevronLeft,
   Crown,
+  LogOut,
 } from "lucide-react"
 import { ModeToggle } from "@/components/mode-toggle"
 import DotField from "@/components/kokonutui/dot-field"
@@ -266,12 +268,21 @@ export default function LoginPage() {
       if (res.success) {
         window.location.assign("/clinic-dashboard")
       } else {
-        setErrorMessage(res.error || "امکان ورود به مرکز انتخاب‌شده وجود ندارد.")
+        setErrorMessage(res.error || "مجوز دسترسی به این کلینیک را ندارید.")
         setSelectingClinicId(null)
       }
     } catch {
       setErrorMessage("خطایی در ارتباط با سرور رخ داد.")
       setSelectingClinicId(null)
+    }
+  }
+
+  const handleLogoutFromSelect = async () => {
+    setIsLoading(true)
+    try {
+      await logoutAction()
+    } finally {
+      setIsLoading(false)
     }
   }
 
@@ -319,7 +330,7 @@ export default function LoginPage() {
                 {authMode === "otp_verify" &&
                   `کد ۶ رقمی ارسال‌شده به ${mobileNumber || "شماره شما"} را وارد کنید`}
                 {authMode === "set_password" &&
-                  "برای ورود سریع‌تر در مراجعات بعدی، یک رمز عبور دلخواه انتخاب کنید"}
+                  "برای ورود سریع‌تر در مراجعات بعدی، یک رمز عبور قوی انتخاب کنید"}
                 {authMode === "select_clinic" &&
                   "حساب شما در چند مرکز فعال است؛ کلینیک مورد نظر برای ورود را انتخاب کنید"}
               </CardDescription>
@@ -630,7 +641,7 @@ export default function LoginPage() {
                 <FieldGroup>
                   <Field>
                     <FieldLabel htmlFor="new-password">
-                      رمز عبور جدید (حداقل ۶ کاراکتر)
+                      رمز عبور جدید (حداقل ۸ کاراکتر، حروف بزرگ/کوچک، عدد و نماد)
                     </FieldLabel>
                     <InputGroup dir="ltr" className="h-12">
                       <InputGroupAddon align="inline-start">
@@ -643,7 +654,7 @@ export default function LoginPage() {
                         className="text-left font-mono text-base"
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
-                        minLength={6}
+                        minLength={8}
                         autoFocus
                         required
                       />
@@ -685,7 +696,7 @@ export default function LoginPage() {
                         className="text-left font-mono text-base"
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
-                        minLength={6}
+                        minLength={8}
                         required
                       />
                     </InputGroup>
@@ -724,49 +735,68 @@ export default function LoginPage() {
 
           {/* ۵. مرحله انتخاب مرکز برای کاربران عضو در بیش از یک کلینیک */}
           {authMode === "select_clinic" && (
-            <CardContent className="space-y-2.5 pb-6">
-              {availableClinics.map((item) => {
-                const isSelecting = selectingClinicId === item.clinicUserId
-                return (
-                  <button
-                    key={item.clinicUserId}
-                    type="button"
-                    disabled={Boolean(selectingClinicId)}
-                    onClick={() => handleSelectClinic(item.clinicUserId)}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-border/80 bg-muted/25 p-3.5 text-start transition-all hover:border-primary/60 hover:bg-primary/5 disabled:opacity-60"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
-                        <Building2 className="size-5" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-sm font-bold text-foreground">
-                            {item.clinicName}
-                          </span>
-                          {item.isOwner && (
-                            <Crown className="size-3.5 shrink-0 text-amber-500" />
-                          )}
+            <CardContent className="space-y-3 pb-6">
+              <div className="space-y-2.5">
+                {availableClinics.map((item) => {
+                  const isSelecting = selectingClinicId === item.clinicUserId
+                  return (
+                    <button
+                      key={item.clinicUserId}
+                      type="button"
+                      disabled={Boolean(selectingClinicId) || isLoading}
+                      onClick={() => handleSelectClinic(item.clinicUserId)}
+                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-border/80 bg-muted/25 p-3.5 text-start transition-all hover:border-primary/60 hover:bg-primary/5 disabled:opacity-60"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                          <Building2 className="size-5" />
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1.5">
-                          <Badge
-                            variant={item.isOwner ? "default" : "secondary"}
-                            className="h-5 px-2 text-[10px] font-medium"
-                          >
-                            {item.isOwner ? "مدیر کلینیک" : item.jobTitle}
-                          </Badge>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-bold text-foreground">
+                              {item.clinicName}
+                            </span>
+                            {item.isOwner && (
+                              <Crown className="size-3.5 shrink-0 text-amber-500" />
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-1.5">
+                            <Badge
+                              variant={item.isOwner ? "default" : "secondary"}
+                              className="h-5 px-2 text-[10px] font-medium"
+                            >
+                              {item.isOwner ? "مدیر کلینیک" : item.jobTitle}
+                            </Badge>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    {isSelecting ? (
-                      <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
-                    ) : (
-                      <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
-                    )}
-                  </button>
-                )
-              })}
+                      {isSelecting ? (
+                        <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
+                      ) : (
+                        <ChevronLeft className="size-4 shrink-0 text-muted-foreground" />
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+
+              <Separator />
+
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={Boolean(selectingClinicId) || isLoading}
+                onClick={handleLogoutFromSelect}
+                className="w-full gap-2 text-xs text-muted-foreground"
+              >
+                {isLoading ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <LogOut className="size-3.5" />
+                )}
+                خروج و تغییر حساب کاربری
+              </Button>
             </CardContent>
           )}
         </Card>
