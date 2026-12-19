@@ -33,6 +33,9 @@ import {
   verifyOtpAction,
   loginWithPasswordAction,
   setInitialPasswordAction,
+  sendPasswordResetOtpAction,
+  verifyPasswordResetOtpAction,
+  resetPasswordWithOtpAction,
   switchActiveClinicAction,
   logoutAction,
 } from "@/app/clinic-dashboard/(auth)/login/clinic-auth"
@@ -59,11 +62,19 @@ import { ModeToggle } from "@/components/mode-toggle"
 import DotField from "@/components/kokonutui/dot-field"
 import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
 
+type AuthMode =
+  | "password"
+  | "otp_phone"
+  | "otp_verify"
+  | "set_password"
+  | "select_clinic"
+  | "reset_phone"
+  | "reset_verify"
+  | "reset_new_password"
+
 export default function LoginPage() {
   const router = useRouter()
-  const [authMode, setAuthMode] = useState<
-    "password" | "otp_phone" | "otp_verify" | "set_password" | "select_clinic"
-  >("password")
+  const [authMode, setAuthMode] = useState<AuthMode>("password")
 
   const [mobileNumber, setMobileNumber] = useState("")
   const [password, setPassword] = useState("")
@@ -87,10 +98,13 @@ export default function LoginPage() {
   const [canResend, setCanResend] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
 
+  const isOtpVerifyMode =
+    authMode === "otp_verify" || authMode === "reset_verify"
+
   useEffect(() => {
     let timer: NodeJS.Timeout
 
-    if (authMode === "otp_verify" && timeLeft > 0) {
+    if (isOtpVerifyMode && timeLeft > 0) {
       timer = setInterval(() => {
         setTimeLeft((prev) => prev - 1)
       }, 1000)
@@ -99,7 +113,45 @@ export default function LoginPage() {
     }
 
     return () => clearInterval(timer)
-  }, [authMode, timeLeft])
+  }, [isOtpVerifyMode, timeLeft])
+
+  // پشتیبانی از WebOTP API برای خواندن خودکار کد پیامک در مرورگرهای موبایل (Chrome Android)
+  useEffect(() => {
+    if (!isOtpVerifyMode) return
+    if (
+      typeof window === "undefined" ||
+      !("OTPCredential" in window) ||
+      !navigator.credentials
+    ) {
+      return
+    }
+
+    const abortController = new AbortController()
+
+    ;(
+      navigator.credentials.get({
+        otp: { transport: ["sms"] },
+        signal: abortController.signal,
+      } as CredentialRequestOptions) as Promise<{ code?: string } | null>
+    )
+      .then((cred) => {
+        if (cred?.code) {
+          const digits = normalizePersianDigits(cred.code)
+            .replace(/\D/g, "")
+            .slice(0, 6)
+          if (digits) {
+            setOtpCode(digits)
+          }
+        }
+      })
+      .catch(() => {
+        // لغو درخواست هنگام خروج از مرحله یا عدم پشتیبانی مرورگر
+      })
+
+    return () => {
+      abortController.abort()
+    }
+  }, [isOtpVerifyMode])
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60)
@@ -136,7 +188,7 @@ export default function LoginPage() {
     }
   }
 
-  // ۲. ارسال پیامک OTP
+  // ۲. ارسال پیامک OTP برای ورود
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorMessage(null)
@@ -166,14 +218,17 @@ export default function LoginPage() {
     }
   }
 
-  // ۳. ارسال مجدد کد تایید
+  // ۳. ارسال مجدد کد تایید (ورود یا بازیابی رمز)
   const handleResendOtp = async () => {
     if (!canResend || isLoading) return
     setErrorMessage(null)
     setIsLoading(true)
 
     try {
-      const res = await sendOtpAction(mobileNumber)
+      const res =
+        authMode === "reset_verify"
+          ? await sendPasswordResetOtpAction(mobileNumber)
+          : await sendOtpAction(mobileNumber)
       if (res.success) {
         setTimeLeft(120)
         setCanResend(false)
@@ -188,7 +243,7 @@ export default function LoginPage() {
     }
   }
 
-  // ۴. بررسی صحت OTP
+  // ۴. بررسی صحت OTP ورود
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault()
     if (otpCode.length < 6) return
@@ -225,7 +280,7 @@ export default function LoginPage() {
     }
   }
 
-  // ۵. ذخیره رمز عبور جدید
+  // ۵. ذخیره رمز عبور اولیه (اختیاری پس از ورود اول با OTP)
   const handleSetPassword = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorMessage(null)
@@ -249,6 +304,84 @@ export default function LoginPage() {
     }
   }
 
+  // ۶. گام ۱ بازیابی رمز: ارسال کد تایید
+  const handleSendResetOtp = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setErrorMessage(null)
+    setIsLoading(true)
+
+    try {
+      const res = await sendPasswordResetOtpAction(mobileNumber)
+      if (res.success) {
+        setTimeLeft(120)
+        setCanResend(false)
+        setOtpCode("")
+        setAuthMode("reset_verify")
+      } else {
+        setErrorMessage(res.error || "خطا در ارسال کد بازیابی.")
+      }
+    } catch {
+      setErrorMessage("خطایی در ارتباط با سرور رخ داد.")
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  // ۷. گام ۲ بازیابی رمز: تایید کد ۶ رقمی
+  const handleVerifyResetOtp = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (otpCode.length < 6) return
+    setErrorMessage(null)
+    setIsLoading(true)
+
+    try {
+      const res = await verifyPasswordResetOtpAction(mobileNumber, otpCode)
+      if (res.success) {
+        setNewPassword("")
+        setConfirmPassword("")
+        setAuthMode("reset_new_password")
+      } else {
+        setErrorMessage(res.error || "کد وارد شده صحیح نمی‌باشد.")
+      }
+    } catch {
+      setErrorMessage("خطایی در بررسی کد رخ داد.")
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  // ۸. گام ۳ بازیابی رمز: ثبت رمز جدید و ورود
+  const handleCompleteResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setErrorMessage(null)
+    setIsLoading(true)
+
+    try {
+      const res = await resetPasswordWithOtpAction({
+        phone: mobileNumber,
+        code: otpCode,
+        newPassword,
+        confirmPassword,
+      })
+
+      if (res.success) {
+        const clinics = res.availableClinics || []
+        if (res.requiresClinicSelection && clinics.length > 1) {
+          setAvailableClinics(clinics)
+          setAuthMode("select_clinic")
+        } else {
+          window.location.assign("/clinic-dashboard")
+        }
+      } else {
+        setErrorMessage(res.error || "خطا در ثبت رمز عبور جدید.")
+      }
+    } catch {
+      setErrorMessage("خطایی در ارتباط با سرور رخ داد.")
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   const handleSkipPassword = () => {
     if (availableClinics.length > 1) {
       setAuthMode("select_clinic")
@@ -257,7 +390,7 @@ export default function LoginPage() {
     }
   }
 
-  // ۶. انتخاب مرکز فعال برای کاربران چندشعبه
+  // ۹. انتخاب مرکز فعال برای کاربران چندشعبه
   const handleSelectClinic = async (clinicUserId: string) => {
     if (selectingClinicId) return
     setErrorMessage(null)
@@ -305,10 +438,13 @@ export default function LoginPage() {
         <Card className="relative z-10 w-full max-w-md border-border/60 bg-card/95 shadow-xl backdrop-blur-sm">
           <CardHeader className="space-y-4 pb-6 text-center">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-md ring-4 ring-primary/10">
-              {authMode === "set_password" ? (
+              {authMode === "set_password" ||
+              authMode === "reset_new_password" ? (
                 <ShieldCheck className="h-7 w-7" />
               ) : authMode === "select_clinic" ? (
                 <Building2 className="h-7 w-7" />
+              ) : authMode === "reset_phone" || authMode === "reset_verify" ? (
+                <KeyRound className="h-7 w-7" />
               ) : (
                 <Sparkles className="h-7 w-7" />
               )}
@@ -321,6 +457,9 @@ export default function LoginPage() {
                 {authMode === "otp_verify" && "تأیید شماره موبایل"}
                 {authMode === "set_password" && "تنظیم رمز عبور حساب"}
                 {authMode === "select_clinic" && "انتخاب مرکز / کلینیک"}
+                {authMode === "reset_phone" && "بازیابی رمز عبور"}
+                {authMode === "reset_verify" && "تأیید کد بازیابی"}
+                {authMode === "reset_new_password" && "تعیین رمز عبور جدید"}
               </CardTitle>
               <CardDescription className="text-xs text-muted-foreground sm:text-sm">
                 {authMode === "password" &&
@@ -333,6 +472,12 @@ export default function LoginPage() {
                   "برای ورود سریع‌تر در مراجعات بعدی، یک رمز عبور قوی انتخاب کنید"}
                 {authMode === "select_clinic" &&
                   "حساب شما در چند مرکز فعال است؛ کلینیک مورد نظر برای ورود را انتخاب کنید"}
+                {authMode === "reset_phone" &&
+                  "شماره موبایل ثبت‌شده در کلینیک را وارد کنید تا کد تأیید ارسال شود"}
+                {authMode === "reset_verify" &&
+                  `کد ۶ رقمی ارسال‌شده به ${mobileNumber || "شماره شما"} را وارد کنید`}
+                {authMode === "reset_new_password" &&
+                  "رمز عبور جدید خود را وارد کنید تا جایگزین رمز قبلی شود"}
               </CardDescription>
             </div>
           </CardHeader>
@@ -382,7 +527,8 @@ export default function LoginPage() {
                         className="h-auto px-0 text-xs text-muted-foreground"
                         onClick={() => {
                           setErrorMessage(null)
-                          setAuthMode("otp_phone")
+                          setOtpCode("")
+                          setAuthMode("reset_phone")
                         }}
                       >
                         فراموشی رمز؟
@@ -471,7 +617,7 @@ export default function LoginPage() {
             </form>
           )}
 
-          {/* ۲. فرم دریافت شماره موبایل جهت ارسال OTP */}
+          {/* ۲. فرم دریافت شماره موبایل جهت ارسال OTP ورود */}
           {authMode === "otp_phone" && (
             <form onSubmit={handleSendOtp}>
               <CardContent>
@@ -546,15 +692,27 @@ export default function LoginPage() {
             </form>
           )}
 
-          {/* ۳. مرحله ورود کد ۶ رقمی همراه با تایمر معکوس */}
-          {authMode === "otp_verify" && (
-            <form onSubmit={handleVerifyOtp}>
+          {/* ۳. مرحله ورود کد ۶ رقمی (ورود یا بازیابی رمز) با پشتیبانی SMS Auto-Fill */}
+          {isOtpVerifyMode && (
+            <form
+              onSubmit={
+                authMode === "reset_verify"
+                  ? handleVerifyResetOtp
+                  : handleVerifyOtp
+              }
+            >
               <CardContent className="flex flex-col items-center space-y-6">
                 <div className="flex w-full flex-col items-center space-y-3">
                   <InputOTP
                     maxLength={6}
                     value={otpCode}
-                    onChange={(val) => setOtpCode(normalizePersianDigits(val))}
+                    onChange={(val) =>
+                      setOtpCode(
+                        normalizePersianDigits(val).replace(/\D/g, "")
+                      )
+                    }
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
                     containerClassName="[direction:ltr]"
                     autoFocus
                   >
@@ -614,6 +772,8 @@ export default function LoginPage() {
                 >
                   {isLoading ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : authMode === "reset_verify" ? (
+                    "تأیید کد و ادامه"
                   ) : (
                     "تأیید و ورود"
                   )}
@@ -625,7 +785,9 @@ export default function LoginPage() {
                   className="w-full py-5 text-xs text-muted-foreground"
                   onClick={() => {
                     setErrorMessage(null)
-                    setAuthMode("otp_phone")
+                    setAuthMode(
+                      authMode === "reset_verify" ? "reset_phone" : "otp_phone"
+                    )
                   }}
                 >
                   تغییر شماره همراه
@@ -634,9 +796,80 @@ export default function LoginPage() {
             </form>
           )}
 
-          {/* ۴. مرحله تنظیم رمز عبور برای کاربران جدید (اختیاری) */}
-          {authMode === "set_password" && (
-            <form onSubmit={handleSetPassword}>
+          {/* ۴. گام ۱ بازیابی رمز عبور: دریافت شماره موبایل */}
+          {authMode === "reset_phone" && (
+            <form onSubmit={handleSendResetOtp}>
+              <CardContent>
+                <FieldGroup>
+                  <Field>
+                    <FieldLabel htmlFor="reset-mobile">شماره موبایل</FieldLabel>
+                    <InputGroup dir="ltr" className="h-12">
+                      <InputGroupAddon align="inline-start">
+                        <Phone className="h-4 w-4 text-muted-foreground" />
+                      </InputGroupAddon>
+                      <InputGroupInput
+                        id="reset-mobile"
+                        type="tel"
+                        inputMode="tel"
+                        placeholder="09123456789"
+                        className="text-left font-mono tracking-wider"
+                        value={mobileNumber}
+                        onChange={(e) =>
+                          setMobileNumber(
+                            normalizePersianDigits(e.target.value)
+                          )
+                        }
+                        autoFocus
+                        required
+                      />
+                    </InputGroup>
+                  </Field>
+                </FieldGroup>
+
+                <div className="pt-4">
+                  <Separator />
+                </div>
+              </CardContent>
+
+              <CardFooter className="flex flex-col gap-2.5 pt-2">
+                <Button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full py-5"
+                >
+                  {isLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    "ارسال کد بازیابی"
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={isLoading}
+                  className="w-full gap-2 py-5 text-muted-foreground"
+                  onClick={() => {
+                    setErrorMessage(null)
+                    setAuthMode("password")
+                  }}
+                >
+                  <ArrowRight className="h-4 w-4" />
+                  بازگشت به ورود با رمز عبور
+                </Button>
+              </CardFooter>
+            </form>
+          )}
+
+          {/* ۵. مرحله تنظیم رمز عبور اولیه یا ثبت رمز جدید پس از بازیابی */}
+          {(authMode === "set_password" ||
+            authMode === "reset_new_password") && (
+            <form
+              onSubmit={
+                authMode === "reset_new_password"
+                  ? handleCompleteResetPassword
+                  : handleSetPassword
+              }
+            >
               <CardContent>
                 <FieldGroup>
                   <Field>
@@ -655,6 +888,7 @@ export default function LoginPage() {
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         minLength={8}
+                        autoComplete="new-password"
                         autoFocus
                         required
                       />
@@ -697,6 +931,7 @@ export default function LoginPage() {
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         minLength={8}
+                        autoComplete="new-password"
                         required
                       />
                     </InputGroup>
@@ -716,24 +951,41 @@ export default function LoginPage() {
                 >
                   {isLoading ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : authMode === "reset_new_password" ? (
+                    "ثبت رمز عبور جدید و ورود"
                   ) : (
                     "ذخیره رمز عبور و ادامه"
                   )}
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={isLoading}
-                  className="w-full py-5 text-muted-foreground"
-                  onClick={handleSkipPassword}
-                >
-                  بعداً پسورد ست می‌کنم
-                </Button>
+                {authMode === "set_password" ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isLoading}
+                    className="w-full py-5 text-muted-foreground"
+                    onClick={handleSkipPassword}
+                  >
+                    بعداً پسورد ست می‌کنم
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={isLoading}
+                    className="w-full py-4 text-xs text-muted-foreground"
+                    onClick={() => {
+                      setErrorMessage(null)
+                      setAuthMode("password")
+                    }}
+                  >
+                    انصراف و بازگشت به ورود
+                  </Button>
+                )}
               </CardFooter>
             </form>
           )}
 
-          {/* ۵. مرحله انتخاب مرکز برای کاربران عضو در بیش از یک کلینیک */}
+          {/* ۶. مرحله انتخاب مرکز برای کاربران عضو در بیش از یک کلینیک */}
           {authMode === "select_clinic" && (
             <CardContent className="space-y-3 pb-6">
               <div className="space-y-2.5">

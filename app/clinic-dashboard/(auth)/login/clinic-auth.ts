@@ -294,6 +294,198 @@ export async function verifyOtpAction(rawPhone: string, code: string) {
   }
 }
 
+/**
+ * گام ۱ بازیابی رمز عبور کاربر کلینیک: ارسال کد تایید به شماره ثبت‌شده
+ */
+export async function sendPasswordResetOtpAction(rawPhone: string) {
+  try {
+    const phone = normalizeIranPhone(rawPhone);
+
+    if (!isValidIranPhone(phone)) {
+      return {
+        success: false,
+        error: "لطفاً یک شماره موبایل معتبر وارد کنید (مثال: 09123456789).",
+      };
+    }
+
+    const membership = await inspectClinicMembership(phone);
+    if (membership.status === "NOT_REGISTERED") {
+      return {
+        success: false,
+        error: "حساب کلینیکی با این شماره موبایل یافت نشد.",
+      };
+    }
+    if (membership.status === "DISABLED") {
+      return { success: false, error: membership.error };
+    }
+
+    const otpRes = await dispatchOtpCode(phone);
+    if (!otpRes.success) {
+      return { success: false, error: otpRes.error };
+    }
+
+    return { success: true };
+  } catch (error) {
+    console.error("Send password reset OTP error:", error);
+    return {
+      success: false,
+      error: "ارسال پیامک بازیابی با خطا مواجه شد. لطفاً دقایقی دیگر تلاش کنید.",
+    };
+  }
+}
+
+/**
+ * گام ۲ بازیابی رمز عبور: بررسی صحت کد تایید (بدون حذف آن تا ثبت نهایی رمز)
+ */
+export async function verifyPasswordResetOtpAction(
+  rawPhone: string,
+  code: string
+) {
+  try {
+    const phone = normalizeIranPhone(rawPhone);
+    const normalizedCode = normalizePersianDigits(code).trim();
+
+    if (!isValidIranPhone(phone) || normalizedCode.length !== 6) {
+      return { success: false, error: "کد تأیید ۶ رقمی را به درستی وارد کنید." };
+    }
+
+    const otpRecord = await prisma.otpVerification.findFirst({
+      where: {
+        phone,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!otpRecord) {
+      return {
+        success: false,
+        error: "کد تأیید منقضی شده یا وجود ندارد. مجدداً درخواست دهید.",
+      };
+    }
+
+    if (otpRecord.attempts >= MAX_OTP_ATTEMPTS) {
+      await prisma.otpVerification.delete({ where: { id: otpRecord.id } });
+      return {
+        success: false,
+        error:
+          "تعداد تلاش‌های ناموفق بیش از حد مجاز بود. لطفاً کد جدید دریافت کنید.",
+      };
+    }
+
+    if (otpRecord.code !== normalizedCode) {
+      await prisma.otpVerification.update({
+        where: { id: otpRecord.id },
+        data: { attempts: { increment: 1 } },
+      });
+      return { success: false, error: "کد وارد شده صحیح نمی‌باشد." };
+    }
+
+    return { success: true };
+  } catch (error) {
+    console.error("Verify password reset OTP error:", error);
+    return { success: false, error: "خطا در بررسی کد تأیید." };
+  }
+}
+
+/**
+ * گام ۳ بازیابی رمز عبور: اعتبارسنجی مجدد کد، ذخیره رمز جدید (bcryptjs) و ورود کاربر
+ */
+export async function resetPasswordWithOtpAction(input: {
+  phone: string;
+  code: string;
+  newPassword: string;
+  confirmPassword: string;
+}) {
+  try {
+    const phone = normalizeIranPhone(input.phone || "");
+    const normalizedCode = normalizePersianDigits(input.code || "").trim();
+    const { newPassword, confirmPassword } = input;
+
+    if (!isValidIranPhone(phone) || normalizedCode.length !== 6) {
+      return { success: false, error: "اطلاعات تأیید معتبر نیست." };
+    }
+
+    if (!STRONG_PASSWORD_REGEX.test(newPassword)) {
+      return {
+        success: false,
+        error:
+          "رمز عبور باید حداقل ۸ کاراکتر و شامل حروف بزرگ انگلیسی، حروف کوچک انگلیسی، عدد و حداقل یک کاراکتر خاص (مثل @#$!) باشد.",
+      };
+    }
+
+    if (newPassword !== confirmPassword) {
+      return { success: false, error: "رمز عبور و تکرار آن یکسان نیستند." };
+    }
+
+    const membership = await inspectClinicMembership(phone);
+    if (membership.status === "NOT_REGISTERED") {
+      return {
+        success: false,
+        error: "حساب کلینیکی با این شماره موبایل یافت نشد.",
+      };
+    }
+    if (membership.status === "DISABLED") {
+      return { success: false, error: membership.error };
+    }
+
+    const otpRecord = await prisma.otpVerification.findFirst({
+      where: {
+        phone,
+        expiresAt: { gt: new Date() },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!otpRecord) {
+      return {
+        success: false,
+        error: "کد تأیید منقضی شده است. لطفاً مجدداً کد دریافت کنید.",
+      };
+    }
+
+    if (otpRecord.attempts >= MAX_OTP_ATTEMPTS) {
+      await prisma.otpVerification.delete({ where: { id: otpRecord.id } });
+      return {
+        success: false,
+        error: "تعداد تلاش‌های ناموفق بیش از حد مجاز بود. کد جدید دریافت کنید.",
+      };
+    }
+
+    if (otpRecord.code !== normalizedCode) {
+      await prisma.otpVerification.update({
+        where: { id: otpRecord.id },
+        data: { attempts: { increment: 1 } },
+      });
+      return { success: false, error: "کد تأیید صحیح نمی‌باشد." };
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 12);
+    const { user, defaultClinicUserId, availableClinics } = membership;
+
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { password: hashedPassword },
+      });
+      await tx.otpVerification.deleteMany({
+        where: { phone },
+      });
+    });
+
+    await createSession(user.id, defaultClinicUserId);
+
+    return {
+      success: true,
+      requiresClinicSelection: availableClinics.length > 1,
+      availableClinics,
+    };
+  } catch (error) {
+    console.error("Reset password with OTP error:", error);
+    return { success: false, error: "خطا در ذخیره رمز عبور جدید." };
+  }
+}
+
 export async function sendRegistrationOtpAction(input: {
   fullName: string;
   clinicName: string;
