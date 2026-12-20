@@ -64,12 +64,14 @@ export function ClinicAppointmentsTab({
   appointments,
   bookableServices,
   bookableTherapists,
+  allowRescheduleRequest = true,
 }: {
   clinicId: string;
   clinicName: string;
   appointments: ClinicAppointmentItem[];
   bookableServices: BookableServiceOption[];
   bookableTherapists: BookableTherapistOption[];
+  allowRescheduleRequest?: boolean;
 }) {
   const [bookOpen, setBookOpen] = useState(false);
   const [rescheduleTarget, setRescheduleTarget] =
@@ -81,7 +83,9 @@ export function ClinicAppointmentsTab({
         <div>
           <p className="text-sm font-semibold">نوبت‌های شما در {clinicName}</p>
           <p className="text-xs text-muted-foreground">
-            نوبت جدید رزرو کنید یا برای نوبت‌های آینده درخواست جابه‌جایی ثبت کنید.
+            {allowRescheduleRequest
+              ? "نوبت جدید رزرو کنید یا برای نوبت‌های آینده درخواست جابه‌جایی ثبت کنید."
+              : "نوبت‌های ثبت‌شده خود را مشاهده کنید یا نوبت جدید رزرو نمایید."}
           </p>
         </div>
 
@@ -114,6 +118,7 @@ export function ClinicAppointmentsTab({
               variant: "secondary" as const,
             };
             const canReschedule =
+              allowRescheduleRequest &&
               (appt.status === "PENDING" || appt.status === "CONFIRMED") &&
               appt.latestReschedule?.status !== "PENDING";
 

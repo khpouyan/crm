@@ -65,6 +65,10 @@ export default async function ClientPortalSettingsPage() {
           raw.allowRescheduleRequest === undefined
             ? true
             : Boolean(raw.allowRescheduleRequest),
+        showOffersAndDiscounts:
+          raw.showOffersAndDiscounts === undefined
+            ? true
+            : Boolean(raw.showOffersAndDiscounts),
         profileRewardEnabled: Boolean(raw.profileRewardEnabled),
         profileRewardAmount:
           typeof raw.profileRewardAmount === "number" &&

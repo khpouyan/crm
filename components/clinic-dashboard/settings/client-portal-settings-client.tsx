@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Save,
   Smartphone,
+  Tag,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -58,6 +59,9 @@ export function ClientPortalSettingsClient({
   );
   const [allowRescheduleRequest, setAllowRescheduleRequest] = React.useState(
     initialConfig.allowRescheduleRequest
+  );
+  const [showOffersAndDiscounts, setShowOffersAndDiscounts] = React.useState(
+    initialConfig.showOffersAndDiscounts
   );
   const [profileRewardEnabled, setProfileRewardEnabled] = React.useState(
     initialConfig.profileRewardEnabled
@@ -112,6 +116,7 @@ export function ClientPortalSettingsClient({
         allowAttachmentsView,
         callCenterEnabled,
         allowRescheduleRequest,
+        showOffersAndDiscounts,
         profileRewardEnabled,
         profileRewardAmount: parsedRewardAmount,
         profileRewardRequiredFields: requiredFields,
@@ -138,7 +143,6 @@ export function ClientPortalSettingsClient({
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6 p-4 pb-16 md:p-0" dir="rtl">
-      {/* هدر صفحه */}
       <div>
         <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
           تنظیمات پرتال مراجعین
@@ -166,6 +170,29 @@ export function ClientPortalSettingsClient({
           </div>
 
           <FieldGroup className="space-y-3">
+            <Field
+              orientation="horizontal"
+              className="justify-between rounded-xl border border-border/70 bg-muted/20 p-4"
+            >
+              <FieldContent>
+                <FieldLabel
+                  htmlFor="portal-offers"
+                  className="flex cursor-pointer items-center gap-2 text-xs font-bold sm:text-sm"
+                >
+                  <Tag className="size-4 text-primary" />
+                  نمایش آفرها، کش‌بک‌ها و کدهای تخفیف
+                </FieldLabel>
+                <FieldDescription className="text-[11px] leading-relaxed">
+                  تب «تخفیف‌ها و آفرها» در پرتال فعال می‌شود تا مراجع کدهای تخفیف اختصاصی خودش، آفرهای عمومی و قوانین کش‌بک فعال کلینیک را ببیند.
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="portal-offers"
+                checked={showOffersAndDiscounts}
+                onCheckedChange={(v) => setShowOffersAndDiscounts(Boolean(v))}
+              />
+            </Field>
+
             <Field
               orientation="horizontal"
               className="justify-between rounded-xl border border-border/70 bg-muted/20 p-4"

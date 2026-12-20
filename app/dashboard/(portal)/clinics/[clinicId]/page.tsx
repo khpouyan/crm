@@ -174,8 +174,132 @@ export default async function ClientClinicDetailPage({
       : {};
 
   const allowAttachmentsView = Boolean(portalCfg.allowAttachmentsView);
+  const allowRescheduleRequest =
+    portalCfg.allowRescheduleRequest === undefined
+      ? true
+      : Boolean(portalCfg.allowRescheduleRequest);
+  const showOffersAndDiscounts =
+    portalCfg.showOffersAndDiscounts === undefined
+      ? true
+      : Boolean(portalCfg.showOffersAndDiscounts);
   const showCallCenterTab =
     Boolean(portalCfg.callCenterEnabled) || client.callCenterLogs.length > 0;
+
+  const now = new Date();
+  const [rawDiscounts, rawCashbacks] = showOffersAndDiscounts
+    ? await Promise.all([
+        prisma.discountCode.findMany({
+          where: {
+            clinicId,
+            isActive: true,
+            validFrom: { lte: now },
+            validTo: { gte: now },
+            OR: [
+              { clients: { none: {} } },
+              { clients: { some: { id: client.id } } },
+            ],
+          },
+          orderBy: { validTo: "asc" },
+          select: {
+            id: true,
+            code: true,
+            title: true,
+            description: true,
+            type: true,
+            value: true,
+            maxDiscountAmount: true,
+            minInvoiceAmount: true,
+            maxUsageCount: true,
+            maxUsagePerClient: true,
+            usedCount: true,
+            validTo: true,
+            services: { select: { title: true } },
+            subServices: { select: { title: true } },
+            _count: {
+              select: {
+                clients: true,
+              },
+            },
+            redemptions: {
+              where: { clientId: client.id },
+              select: { id: true },
+            },
+          },
+        }),
+        prisma.cashbackRule.findMany({
+          where: {
+            clinicId,
+            isActive: true,
+            validFrom: { lte: now },
+            validTo: { gte: now },
+          },
+          orderBy: { validTo: "asc" },
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            type: true,
+            value: true,
+            maxCashbackAmount: true,
+            validTo: true,
+            services: { select: { title: true } },
+            subServices: { select: { title: true } },
+          },
+        }),
+      ])
+    : [[], []];
+
+  const offerDiscounts = rawDiscounts
+    .filter((d) => {
+      if (d.maxUsageCount !== null && d.usedCount >= d.maxUsageCount) {
+        return false;
+      }
+      if (
+        d.maxUsagePerClient !== null &&
+        d.redemptions.length >= d.maxUsagePerClient
+      ) {
+        return false;
+      }
+      return true;
+    })
+    .map((d) => ({
+      id: d.id,
+      code: d.code,
+      title: d.title,
+      description: d.description,
+      type: d.type,
+      value: d.value,
+      maxDiscountAmount: d.maxDiscountAmount,
+      minInvoiceAmount: d.minInvoiceAmount,
+      validToIso: d.validTo.toISOString(),
+      isExclusive: d._count.clients > 0,
+      remainingClientUses:
+        d.maxUsagePerClient !== null
+          ? Math.max(0, d.maxUsagePerClient - d.redemptions.length)
+          : null,
+      serviceTitles: Array.from(
+        new Set([
+          ...d.services.map((s) => s.title),
+          ...d.subServices.map((ss) => ss.title),
+        ])
+      ),
+    }));
+
+  const offerCashbacks = rawCashbacks.map((cb) => ({
+    id: cb.id,
+    title: cb.title,
+    description: cb.description,
+    type: cb.type,
+    value: cb.value,
+    maxCashbackAmount: cb.maxCashbackAmount,
+    validToIso: cb.validTo.toISOString(),
+    serviceTitles: Array.from(
+      new Set([
+        ...cb.services.map((s) => s.title),
+        ...cb.subServices.map((ss) => ss.title),
+      ])
+    ),
+  }));
 
   return (
     <ClinicDetailClient
@@ -189,6 +313,8 @@ export default async function ClientClinicDetailPage({
       }}
       walletBalance={client.walletBalance}
       allowAttachmentsView={allowAttachmentsView}
+      allowRescheduleRequest={allowRescheduleRequest}
+      showOffersAndDiscounts={showOffersAndDiscounts}
       showCallCenterTab={showCallCenterTab}
       initialTab={tab ?? "services"}
       services={client.providedServices.map((s) => ({
@@ -263,6 +389,8 @@ export default async function ClientClinicDetailPage({
         recordingUrl: c.recordingUrl,
         calledAtIso: c.calledAt.toISOString(),
       }))}
+      offerDiscounts={offerDiscounts}
+      offerCashbacks={offerCashbacks}
     />
   );
 }

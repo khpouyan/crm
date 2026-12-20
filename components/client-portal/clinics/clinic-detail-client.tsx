@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Building2,
   CalendarClock,
+  Gift,
   Image as ImageIcon,
   MapPin,
   Phone,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { toPersianDigits } from "@/lib/localization/persian-date";
 import {
   ClinicServicesTab,
@@ -32,6 +34,11 @@ import {
   ClinicCallCenterTab,
   type ClinicCallLogItem,
 } from "./clinic-call-center-tab";
+import {
+  ClinicOffersTab,
+  type ClinicOfferCashbackItem,
+  type ClinicOfferDiscountItem,
+} from "./clinic-offers-tab";
 import type {
   BookableServiceOption,
   BookableTherapistOption,
@@ -48,6 +55,8 @@ interface ClinicDetailClientProps {
   };
   walletBalance: number;
   allowAttachmentsView: boolean;
+  allowRescheduleRequest: boolean;
+  showOffersAndDiscounts: boolean;
   showCallCenterTab: boolean;
   initialTab: string;
   services: ClinicServiceRecordItem[];
@@ -57,12 +66,16 @@ interface ClinicDetailClientProps {
   bookableServices: BookableServiceOption[];
   bookableTherapists: BookableTherapistOption[];
   callCenterLogs: ClinicCallLogItem[];
+  offerDiscounts: ClinicOfferDiscountItem[];
+  offerCashbacks: ClinicOfferCashbackItem[];
 }
 
 export function ClinicDetailClient({
   clinic,
   walletBalance,
   allowAttachmentsView,
+  allowRescheduleRequest,
+  showOffersAndDiscounts,
   showCallCenterTab,
   initialTab,
   services,
@@ -72,17 +85,21 @@ export function ClinicDetailClient({
   bookableServices,
   bookableTherapists,
   callCenterLogs,
+  offerDiscounts,
+  offerCashbacks,
 }: ClinicDetailClientProps) {
   const validTabs = [
     "services",
     "appointments",
     "wallet",
+    ...(showOffersAndDiscounts ? ["offers"] : []),
     ...(allowAttachmentsView ? ["attachments"] : []),
     ...(showCallCenterTab ? ["call-center"] : []),
   ];
   const defaultTab = validTabs.includes(initialTab) ? initialTab : "services";
 
   const locationText = [clinic.province, clinic.city].filter(Boolean).join("، ");
+  const totalOffersCount = offerDiscounts.length + offerCashbacks.length;
 
   return (
     <div className="space-y-5">
@@ -152,6 +169,24 @@ export function ClinicDetailClient({
             کیف پول
           </TabsTrigger>
 
+          {showOffersAndDiscounts && (
+            <TabsTrigger
+              value="offers"
+              className="gap-1.5 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs"
+            >
+              <Gift className="size-4" />
+              تخفیف‌ها و آفرها
+              {totalOffersCount > 0 && (
+                <Badge
+                  variant="secondary"
+                  className="h-4 min-w-4 px-1 text-[10px] font-bold"
+                >
+                  {toPersianDigits(String(totalOffersCount))}
+                </Badge>
+              )}
+            </TabsTrigger>
+          )}
+
           {allowAttachmentsView && (
             <TabsTrigger
               value="attachments"
@@ -184,6 +219,7 @@ export function ClinicDetailClient({
             appointments={appointments}
             bookableServices={bookableServices}
             bookableTherapists={bookableTherapists}
+            allowRescheduleRequest={allowRescheduleRequest}
           />
         </TabsContent>
 
@@ -195,6 +231,16 @@ export function ClinicDetailClient({
             transactions={walletTransactions}
           />
         </TabsContent>
+
+        {showOffersAndDiscounts && (
+          <TabsContent value="offers">
+            <ClinicOffersTab
+              clinicName={clinic.name}
+              discounts={offerDiscounts}
+              cashbacks={offerCashbacks}
+            />
+          </TabsContent>
+        )}
 
         {allowAttachmentsView && (
           <TabsContent value="attachments">

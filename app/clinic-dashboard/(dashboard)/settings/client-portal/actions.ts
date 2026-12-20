@@ -21,6 +21,7 @@ export interface ClientPortalConfigInput {
   allowAttachmentsView: boolean;
   callCenterEnabled: boolean;
   allowRescheduleRequest: boolean;
+  showOffersAndDiscounts: boolean;
   profileRewardEnabled: boolean;
   profileRewardAmount: number;
   profileRewardRequiredFields: ProfileFieldKey[];
@@ -97,6 +98,7 @@ export async function saveClientPortalConfigAction(
       allowAttachmentsView: Boolean(input.allowAttachmentsView),
       callCenterEnabled: Boolean(input.callCenterEnabled),
       allowRescheduleRequest: Boolean(input.allowRescheduleRequest),
+      showOffersAndDiscounts: Boolean(input.showOffersAndDiscounts),
       profileRewardEnabled: Boolean(input.profileRewardEnabled),
       profileRewardAmount: input.profileRewardEnabled ? cleanRewardAmount : 0,
       profileRewardRequiredFields:
