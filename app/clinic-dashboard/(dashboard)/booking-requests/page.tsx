@@ -43,19 +43,48 @@ export default async function BookingRequestsPage() {
     redirect("/clinic-dashboard");
   }
 
-  const rows = await prisma.bookingRequest.findMany({
-    where: { clinicId: ctx.clinicId },
-    orderBy: [{ createdAt: "desc" }],
-    include: {
-      client: {
-        select: {
-          id: true,
-          fileNumber: true,
+  const [rows, servicesRows, staffRows, obSetting] = await Promise.all([
+    prisma.bookingRequest.findMany({
+      where: { clinicId: ctx.clinicId },
+      orderBy: [{ createdAt: "desc" }],
+      include: {
+        client: {
+          select: {
+            id: true,
+            fileNumber: true,
+          },
         },
       },
-    },
-    take: 200,
-  });
+      take: 250,
+    }),
+    prisma.service.findMany({
+      where: { clinicId: ctx.clinicId },
+      orderBy: { title: "asc" },
+      select: {
+        id: true,
+        title: true,
+        subServices: {
+          orderBy: { title: "asc" },
+          select: { id: true, title: true },
+        },
+      },
+    }),
+    prisma.clinicUser.findMany({
+      where: {
+        clinicId: ctx.clinicId,
+        deletedAt: null,
+        isActive: true,
+      },
+      orderBy: [{ isOwner: "desc" }, { createdAt: "asc" }],
+      include: {
+        user: { select: { fullName: true, phone: true } },
+      },
+    }),
+    prisma.onlineBookingSetting.findUnique({
+      where: { clinicId: ctx.clinicId },
+      select: { is24Hours: true },
+    }),
+  ]);
 
   const requests: BookingRequestRow[] = rows.map((r) => ({
     id: r.id,
@@ -66,14 +95,20 @@ export default async function BookingRequestsPage() {
     gender: r.gender,
     birthDateJalali: utcToJalaliStr(r.birthDate),
     nationalId: r.nationalId,
+    channel: (r.channel || "ONLINE_BOOKING") as BookingRequestRow["channel"],
     requestedItems: Array.isArray(r.requestedItems)
-      ? (r.requestedItems as BookingRequestRow["requestedItems"])
+      ? (r.requestedItems as unknown as BookingRequestRow["requestedItems"])
       : [],
     preferredDates: Array.isArray(r.preferredDates)
-      ? (r.preferredDates as BookingRequestRow["preferredDates"])
+      ? (r.preferredDates as unknown as BookingRequestRow["preferredDates"])
       : [],
     notes: r.notes,
     status: r.status as BookingRequestRow["status"],
+    contactOutcome:
+      (r.contactOutcome as BookingRequestRow["contactOutcome"]) ?? null,
+    contactLogs: Array.isArray(r.contactLogs)
+      ? (r.contactLogs as unknown as BookingRequestRow["contactLogs"])
+      : [],
     secretaryNote: r.secretaryNote,
     createdAtIso: r.createdAt.toISOString(),
   }));
@@ -82,6 +117,13 @@ export default async function BookingRequestsPage() {
     <BookingRequestsClient
       clinicName={ctx.clinic.name}
       initialRequests={requests}
+      services={servicesRows}
+      staffList={staffRows.map((st) => ({
+        id: st.id,
+        fullName: st.user.fullName || st.user.phone || st.jobTitle,
+        jobTitle: st.jobTitle,
+      }))}
+      is24Hours={Boolean(obSetting?.is24Hours)}
     />
   );
 }

@@ -3,1575 +3,1513 @@ generator client {
 }
 
 datasource db {
-provider = "postgresql"
+  provider = "postgresql"
 }
 
 // ==========================================
 // ENUMS (مقادیر استاندارد سیستمی)
 // ==========================================
 enum TicketStatus {
-OPEN
-PENDING_ADMIN
-ANSWERED
-CLOSED
+  OPEN
+  PENDING_ADMIN
+  ANSWERED
+  CLOSED
 }
 
 enum TicketPriority {
-LOW
-MEDIUM
-HIGH
-URGENT
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
 }
 
 enum ClinicSpaceType {
-ROOM // اتاق کلینیک
-MULTI_UNIT // فضای چندیونیتی / چندتخته
-HOSPITAL // بیمارستان / اتاق عمل / آنکال
+  ROOM // اتاق کلینیک
+  MULTI_UNIT // فضای چندیونیتی / چندتخته
+  HOSPITAL // بیمارستان / اتاق عمل / آنکال
 }
 
 enum ServiceTimingMode {
-SINGLE_STAGE // تک‌مرحله‌ای عادی
-SPLIT_STAGE // چندمرحله‌ای با تایم آزاد میانی
+  SINGLE_STAGE // تک‌مرحله‌ای عادی
+  SPLIT_STAGE // چندمرحله‌ای با تایم آزاد میانی
 }
 
 enum StaffScheduleStatus {
-IN_CLINIC // حضور عادی در کلینیک / مطب برای نوبت‌دهی
-ON_CALL // آنکال بیمارستان
-RESIDENT // مقیم بیمارستان/مرکز
-HOSPITAL_SHIFT // شیفت بیمارستان
-DAY_OFF // مرخصی / عدم حضور
+  IN_CLINIC // حضور عادی در کلینیک / مطب برای نوبت‌دهی
+  ON_CALL // آنکال بیمارستان
+  RESIDENT // مقیم بیمارستان/مرکز
+  HOSPITAL_SHIFT // شیفت بیمارستان
+  DAY_OFF // مرخصی / عدم حضور
 }
 
 enum AppointmentBookingSource {
-MANUAL // رزرو دستی توسط پذیرش / پرسنل کلینیک
-AUTO // رزرو اتوماتیک / دستیار هوشمند
+  MANUAL // رزرو دستی توسط پذیرش / پرسنل کلینیک
+  AUTO // رزرو اتوماتیک / دستیار هوشمند
 }
 
 enum AppointmentStatus {
-PENDING // در انتظار تایید
-CONFIRMED // تایید شده
-IN_PROGRESS // در حال انجام
-COMPLETED // انجام شده
-CANCELED // لغو شده
-NO_SHOW // عدم حضور مراجع
+  PENDING // در انتظار تایید
+  CONFIRMED // تایید شده
+  IN_PROGRESS // در حال انجام
+  COMPLETED // انجام شده
+  CANCELED // لغو شده
+  NO_SHOW // عدم حضور مراجع
 }
 
 enum AccountingEntryType {
-PAYOUT // پرداختی به ذی‌نفع
-DEBT // بدهی به ذی‌نفع
+  PAYOUT // پرداختی به ذی‌نفع
+  DEBT // بدهی به ذی‌نفع
 }
 
 enum SmsTemplateApprovalStatus {
-Rejected
-PendingReview
-Approved
+  Rejected
+  PendingReview
+  Approved
 }
 
 enum RewardValueType {
-PERCENT
-FIXED_AMOUNT
-}
-
-enum ImportBatchStatus {
-STAGED
-REVIEWED
-IMPORTING
-COMPLETED
-FAILED
-ROLLED_BACK
-}
-
-enum ImportMatchAction {
-NEW
-SKIP_DUPLICATE
-UPDATE_EXISTING
-MANUAL_REVIEW
-IMPORTED
-ERROR
+  PERCENT
+  FIXED_AMOUNT
 }
 
 // ==========================================
 // 1. هویت، احراز هویت و دسترسی‌های سراسری
 // ==========================================
 model User {
-id         String   @id @default(uuid())
-phone      String   @unique
-fullName   String?
-password   String?
-nationalId String?  @unique
+  id         String   @id @default(uuid())
+  phone      String   @unique
+  fullName   String?
+  password   String?
+  nationalId String?  @unique
 
-// اطلاعات پروفایل سراسری مراجع (قابل همگام‌سازی با کلینیک‌ها)
-gender           String?
-birthDate        DateTime?
-province         String?
-city             String?
-address          String?   @db.Text
-socialProfiles   Json      @default("{}") // { telegram, whatsapp, instagram, bale, eitaa }
-refundCardNumber String?
-refundIban       String?
-refundBankName   String?
-medicalProfile   Json      @default("{}") // { medications, allergies, medicalHistory, bloodType, ... }
+  // اطلاعات پروفایل سراسری مراجع (قابل همگام‌سازی با کلینیک‌ها)
+  gender           String?
+  birthDate        DateTime?
+  province         String?
+  city             String?
+  address          String?   @db.Text
+  socialProfiles   Json      @default("{}") // { telegram, whatsapp, instagram, bale, eitaa }
+  refundCardNumber String?
+  refundIban       String?
+  refundBankName   String?
+  medicalProfile   Json      @default("{}") // { medications, allergies, medicalHistory, bloodType, ... }
 
-createdAt DateTime @default(now())
-updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-sessions           Session[]
-systemAdmins       SystemAdmin[]
-clinicUsers        ClinicUser[]
-clientProfiles     Client[]
-ticketMessages     TicketMessage[]
-notifications      ClientNotification[]
-pushSubscriptions  ClientPushSubscription[]
-rescheduleRequests AppointmentRescheduleRequest[]
+  sessions           Session[]
+  systemAdmins       SystemAdmin[]
+  clinicUsers        ClinicUser[]
+  clientProfiles     Client[]
+  ticketMessages     TicketMessage[]
+  notifications      ClientNotification[]
+  pushSubscriptions  ClientPushSubscription[]
+  rescheduleRequests AppointmentRescheduleRequest[]
 }
 
 model OtpVerification {
-id        String   @id @default(uuid())
-phone     String
-code      String
-attempts  Int      @default(0)
-expiresAt DateTime
-createdAt DateTime @default(now())
+  id        String   @id @default(uuid())
+  phone     String
+  code      String
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
 
-@@index([phone])
-@@index([phone, expiresAt])
+  @@index([phone])
+  @@index([phone, expiresAt])
 }
 
 model Session {
-id                 String    @id @default(uuid())
-userId             String
-activeClinicUserId String?
-token              String    @unique
-expiresAt          DateTime
-lastSwitchedAt     DateTime?
-createdAt          DateTime  @default(now())
+  id                 String    @id @default(uuid())
+  userId             String
+  token              String    @unique
+  activeClinicUserId String?
+  lastSwitchedAt     DateTime?
+  expiresAt          DateTime
+  createdAt          DateTime  @default(now())
 
-user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-activeClinicUser ClinicUser? @relation("SessionActiveClinicUser", fields: [activeClinicUserId], references: [id], onDelete: SetNull)
+  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeClinicUser ClinicUser? @relation("ActiveSessionClinicUser", fields: [activeClinicUserId], references: [id], onDelete: SetNull)
 
-@@index([userId])
-@@index([activeClinicUserId])
+  @@index([userId])
+  @@index([activeClinicUserId])
 }
 
 model SystemAdmin {
-id     String @id @default(uuid())
-userId String
-level  String @default("SUPER_ADMIN")
+  id     String @id @default(uuid())
+  userId String
+  level  String @default("SUPER_ADMIN")
 
-user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // ==========================================
 // 2. پلن‌های داینامیک، ماژول‌های قابل‌توسعه و دسترسی کلینیک
 // ==========================================
 model PlatformModule {
-id          String   @id @default(uuid())
-key         String   @unique
-title       String
-description String?  @db.Text
-routePrefix String?
-isActive    Boolean  @default(true)
-sortOrder   Int      @default(0)
-createdAt   DateTime @default(now())
-updatedAt   DateTime @default(now()) @updatedAt
+  id          String   @id @default(uuid())
+  key         String   @unique
+  title       String
+  description String?  @db.Text
+  routePrefix String?
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
 
-planModules  PlanModule[]
-clinicAccess ClinicModuleAccess[]
+  planModules  PlanModule[]
+  clinicAccess ClinicModuleAccess[]
 }
 
 model Plan {
-id           String   @id @default(uuid())
-name         String
-description  String?  @db.Text
-durationDays Int
-price        Int
-maxStaff     Int      @default(5)
-isActive     Boolean  @default(true)
-sortOrder    Int      @default(0)
-createdAt    DateTime @default(now())
-updatedAt    DateTime @default(now()) @updatedAt
+  id           String   @id @default(uuid())
+  name         String
+  description  String?  @db.Text
+  durationDays Int
+  price        Int
+  maxStaff     Int      @default(5)
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
 
-modules       PlanModule[]
-subscriptions ClinicSubscription[]
-clinics       Clinic[]             @relation("ActiveClinicPlan")
+  modules       PlanModule[]
+  subscriptions ClinicSubscription[]
+  clinics       Clinic[]             @relation("ActiveClinicPlan")
 }
 
 model PlanModule {
-id       String @id @default(uuid())
-planId   String
-moduleId String
+  id       String @id @default(uuid())
+  planId   String
+  moduleId String
 
-plan   Plan           @relation(fields: [planId], references: [id], onDelete: Cascade)
-module PlatformModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  plan   Plan           @relation(fields: [planId], references: [id], onDelete: Cascade)
+  module PlatformModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
 
-@@unique([planId, moduleId])
-@@index([moduleId])
+  @@unique([planId, moduleId])
+  @@index([moduleId])
 }
 
 model ClinicModuleAccess {
-id        String    @id @default(uuid())
-clinicId  String
-moduleId  String
-isEnabled Boolean   @default(true)
-source    String    @default("PLAN")
-expiresAt DateTime?
-createdAt DateTime  @default(now())
-updatedAt DateTime  @default(now()) @updatedAt
+  id        String    @id @default(uuid())
+  clinicId  String
+  moduleId  String
+  isEnabled Boolean   @default(true)
+  source    String    @default("PLAN")
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @default(now()) @updatedAt
 
-clinic Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-module PlatformModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  clinic Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  module PlatformModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
 
-@@unique([clinicId, moduleId])
-@@index([clinicId, isEnabled])
+  @@unique([clinicId, moduleId])
+  @@index([clinicId, isEnabled])
 }
 
 // ==========================================
 // 3. ساختار کلینیک، اشتراک و پرسنل (Multi-tenant)
 // ==========================================
 model Clinic {
-id        String @id
-name      String
-subdomain String @unique
+  id        String @id
+  name      String
+  subdomain String @unique
 
-// اطلاعات تکمیلی و هویتی مرکز
-logoUrl            String?
-province           String?
-city               String?
-address            String? @db.Text
-postalCode         String?
-landlinePhone      String?
-secondaryPhone     String?
-ownerNationalId    String?
-medicalCouncilCode String?
-website            String?
-instagram          String?
+  // اطلاعات تکمیلی و هویتی مرکز
+  logoUrl            String?
+  province           String?
+  city               String?
+  address            String? @db.Text
+  postalCode         String?
+  landlinePhone      String?
+  secondaryPhone     String?
+  ownerNationalId    String?
+  medicalCouncilCode String?
+  website            String?
+  instagram          String?
 
-activePlanId     String?
-planExpiresAt    DateTime?
-maxStaffOverride Int?
-smsBalance       Int       @default(50)
-vatPercent       Float     @default(0)
+  activePlanId     String?
+  planExpiresAt    DateTime?
+  maxStaffOverride Int?
+  smsBalance       Int       @default(50)
+  vatPercent       Float     @default(0)
 
-// تنظیمات شماره‌گذاری پرونده و فاکتور و تکمیل پرونده و پرتال مراجعین
-fileNumberAutoEnabled    Boolean @default(true)
-fileNumberStartFrom      Int     @default(1001)
-invoiceNumberAutoEnabled Boolean @default(true)
-invoiceNumberStartFrom   Int     @default(150001)
-fileCompletenessConfig   Json    @default("{}")
-clientPortalConfig       Json    @default("{}") // { allowAttachmentsView, profileRewardEnabled, profileRewardAmount, profileRewardRequiredFields, allowRescheduleRequest }
+  // تنظیمات شماره‌گذاری پرونده و فاکتور و تکمیل پرونده و پرتال مراجعین
+  fileNumberAutoEnabled    Boolean @default(true)
+  fileNumberStartFrom      Int     @default(1001)
+  invoiceNumberAutoEnabled Boolean @default(true)
+  invoiceNumberStartFrom   Int     @default(150001)
+  fileCompletenessConfig   Json    @default("{}")
+  clientPortalConfig       Json    @default("{}")
 
-createdAt DateTime @default(now())
+  createdAt DateTime @default(now())
 
-activePlan           Plan?                       @relation("ActiveClinicPlan", fields: [activePlanId], references: [id], onDelete: SetNull)
-moduleAccesses       ClinicModuleAccess[]
-roles                ClinicRole[]
-users                ClinicUser[]
-clients              Client[]
-services             Service[]
-spaces               ClinicSpace[]
-staffSchedules       ClinicStaffSchedule[]
-staffServiceTimings  ClinicStaffServiceTiming[]
-appointments         Appointment[]
-bookingRequests      BookingRequest[]
-products             ClinicProduct[]
-stockOuts            InventoryStockOut[]
-bankAccounts         ClinicBankAccount[]
-terminals            PaymentTerminal[]
-creditProviders      ClinicCreditProvider[]
-invoices             Invoice[]
-beneficiaries        AccountingBeneficiary[]
-descriptionItems     AccountingDescriptionItem[]
-ledgerEntries        AccountingLedgerEntry[]
-exportLogs           DataExportLog[]
-importBatches        ImportBatch[]
-workingDays          ClinicWorkingDay[]
-onlineBookingSetting OnlineBookingSetting?
+  activePlan           Plan?                       @relation("ActiveClinicPlan", fields: [activePlanId], references: [id], onDelete: SetNull)
+  moduleAccesses       ClinicModuleAccess[]
+  roles                ClinicRole[]
+  users                ClinicUser[]
+  clients              Client[]
+  services             Service[]
+  spaces               ClinicSpace[]
+  staffSchedules       ClinicStaffSchedule[]
+  staffServiceTimings  ClinicStaffServiceTiming[]
+  appointments         Appointment[]
+  bookingRequests      BookingRequest[]
+  products             ClinicProduct[]
+  stockOuts            InventoryStockOut[]
+  bankAccounts         ClinicBankAccount[]
+  terminals            PaymentTerminal[]
+  creditProviders      ClinicCreditProvider[]
+  invoices             Invoice[]
+  beneficiaries        AccountingBeneficiary[]
+  descriptionItems     AccountingDescriptionItem[]
+  ledgerEntries        AccountingLedgerEntry[]
+  exportLogs           DataExportLog[]
+  workingDays          ClinicWorkingDay[]
+  onlineBookingSetting OnlineBookingSetting?
 
-smsSetting       ClinicSmsSetting?
-careSmsTemplates CareSmsTemplate[]
-bulkSmsCampaigns BulkSmsCampaign[]
-smsLogs          SmsLog[]
-smsPackageOrders ClinicSmsPackageOrder[]
+  smsSetting       ClinicSmsSetting?
+  careSmsTemplates CareSmsTemplate[]
+  bulkSmsCampaigns BulkSmsCampaign[]
+  smsLogs          SmsLog[]
+  smsPackageOrders ClinicSmsPackageOrder[]
 
-subscriptions       ClinicSubscription[]
-supportTickets      SupportTicket[]
-b2bOrders           B2BOrder[]
-commissionRules     CommissionRule[]
-discountCodes       DiscountCode[]
-discountRedemptions DiscountRedemption[]
-cashbackRules       CashbackRule[]
+  subscriptions       ClinicSubscription[]
+  supportTickets      SupportTicket[]
+  b2bOrders           B2BOrder[]
+  commissionRules     CommissionRule[]
+  discountCodes       DiscountCode[]
+  discountRedemptions DiscountRedemption[]
+  cashbackRules       CashbackRule[]
 
-clientNotifications ClientNotification[]
-rescheduleRequests  AppointmentRescheduleRequest[]
-callCenterLogs      CallCenterLog[]
-}
-
-model ImportBatch {
-id                  String            @id @default(uuid())
-clinicId            String
-sourceSystem        String
-entityType          String // CLIENTS | APPOINTMENTS | INVOICES
-status              ImportBatchStatus @default(STAGED)
-totalCount          Int               @default(0)
-newCount            Int               @default(0)
-dupCount            Int               @default(0)
-reviewCount         Int               @default(0)
-errorCount          Int               @default(0)
-createdById         String?
-createdByClinicUserId String?
-createdByName       String?
-createdAt           DateTime          @default(now())
-completedAt         DateTime?
-
-clinic              Clinic                @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-createdByClinicUser ClinicUser?           @relation("ImportBatchCreator", fields: [createdByClinicUserId], references: [id], onDelete: SetNull)
-records             ImportStagingRecord[]
-
-@@index([clinicId, createdAt])
-@@index([clinicId, sourceSystem, status])
-@@index([createdByClinicUserId])
-}
-
-model ImportStagingRecord {
-id               String            @id @default(uuid())
-batchId          String
-clinicId         String
-sourceSystem     String
-sourceRecordId   String?
-fingerprint      String
-rawPayload       Json              @default("{}")
-normalized       Json              @default("{}")
-action           ImportMatchAction @default(NEW)
-matchedEntityId  String?
-conflictReason   String?           @db.Text
-importedEntityId String?
-createdAt        DateTime          @default(now())
-
-batch ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
-
-@@unique([clinicId, sourceSystem, fingerprint])
-@@index([batchId, action])
-@@index([clinicId, fingerprint])
+  clientNotifications ClientNotification[]
+  rescheduleRequests  AppointmentRescheduleRequest[]
+  callCenterLogs      CallCenterLog[]
 }
 
 model OnlineBookingSetting {
-id                       String   @id @default(uuid())
-clinicId                 String   @unique
-isEnabled                Boolean  @default(false)
-slug                     String   @unique
-requireOtp               Boolean  @default(false)
-allowMultiSubService     Boolean  @default(true)
-allowMultiService        Boolean  @default(false)
-maxSecretaryRequestDates Int      @default(5)
-is24Hours                Boolean  @default(false)
-genderFieldMode          String   @default("OPTIONAL") // HIDDEN | OPTIONAL | REQUIRED
-birthDateFieldMode       String   @default("OPTIONAL") // HIDDEN | OPTIONAL | REQUIRED
-nationalIdFieldMode      String   @default("OPTIONAL") // HIDDEN | OPTIONAL | REQUIRED
-paymentMode              String   @default("NONE") // NONE | DEPOSIT_FIXED | DEPOSIT_PERCENT | FULL
-depositAmount            Int      @default(0)
-noShowPolicy             String   @default("FORFEIT") // FORFEIT | WALLET_CREDIT | REFUND
-staffDepositRules        Json     @default("[]")
-maxPendingPerClient      Int      @default(2)
-welcomeMessage           String?  @db.Text
-createdAt                DateTime @default(now())
-updatedAt                DateTime @default(now()) @updatedAt
+  id                       String   @id @default(uuid())
+  clinicId                 String   @unique
+  isEnabled                Boolean  @default(false)
+  slug                     String   @unique
+  requireOtp               Boolean  @default(false)
+  allowMultiSubService     Boolean  @default(true)
+  allowMultiService        Boolean  @default(false)
+  maxSecretaryRequestDates Int      @default(5)
+  is24Hours                Boolean  @default(false)
+  genderFieldMode          String   @default("OPTIONAL")
+  birthDateFieldMode       String   @default("OPTIONAL")
+  nationalIdFieldMode      String   @default("OPTIONAL")
+  paymentMode              String   @default("NONE")
+  depositAmount            Int      @default(0)
+  noShowPolicy             String   @default("FORFEIT")
+  staffDepositRules        Json     @default("[]")
+  maxPendingPerClient      Int      @default(2)
+  welcomeMessage           String?  @db.Text
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @default(now()) @updatedAt
 
-clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
 
-@@index([slug, isEnabled])
+  @@index([slug, isEnabled])
 }
 
 model BookingRequest {
-id             String    @id @default(uuid())
-clinicId       String
-clientId       String?
-fullName       String
-phone          String
-gender         String?
-birthDate      DateTime?
-nationalId     String?
-requestedItems Json      @default("[]") // [{ serviceId, serviceTitle, subServiceIds, subServiceTitles, staffId, staffName }]
-preferredDates Json      @default("[]") // [{ jalaliDate, shifts: ("MORNING" | "AFTERNOON" | "NIGHT")[] }]
-notes          String?   @db.Text
-status         String    @default("PENDING") // PENDING | CONTACTED | SCHEDULED | CANCELED
-secretaryNote  String?   @db.Text
-createdAt      DateTime  @default(now())
-updatedAt      DateTime  @updatedAt
+  id             String    @id @default(uuid())
+  clinicId       String
+  clientId       String?
+  fullName       String
+  phone          String
+  gender         String?
+  birthDate      DateTime?
+  nationalId     String?
+  channel        String    @default("ONLINE_BOOKING") // ONLINE_BOOKING | CLIENT_PORTAL | INSTAGRAM | TELEGRAM | BALE | MANUAL
+  requestedItems Json      @default("[]")
+  preferredDates Json      @default("[]")
+  notes          String?   @db.Text
+  status         String    @default("PENDING") // PENDING | CONTACTED | SCHEDULED | CANCELED
+  contactOutcome String? // NO_ANSWER | PHONE_OFF | BUSY | ANSWERED
+  contactLogs    Json      @default("[]") // [{ at, byName, outcome, note }]
+  secretaryNote  String?   @db.Text
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
-clinic Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  clinic Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
 
-@@index([clinicId, status, createdAt])
-@@index([clinicId, phone])
+  @@index([clinicId, status, createdAt])
+  @@index([clinicId, channel])
+  @@index([clinicId, phone])
 }
 
 model ClinicWorkingDay {
-id              String   @id @default(uuid())
-clinicId        String
-date            DateTime
-isClinicHoliday Boolean  @default(false)
-holidayNote     String?
-shifts          Json     @default("[]")
-createdAt       DateTime @default(now())
-updatedAt       DateTime @default(now()) @updatedAt
+  id              String   @id @default(uuid())
+  clinicId        String
+  date            DateTime
+  isClinicHoliday Boolean  @default(false)
+  holidayNote     String?
+  shifts          Json     @default("[]")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
 
-clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
 
-@@unique([clinicId, date])
-@@index([clinicId, date])
+  @@unique([clinicId, date])
+  @@index([clinicId, date])
 }
 
 model ClinicSpace {
-id              String          @id @default(uuid())
-clinicId        String
-name            String
-spaceType       ClinicSpaceType @default(ROOM)
-capacity        Int             @default(1)
-allowOverlap    Boolean         @default(false)
-requiresPrivacy Boolean         @default(false)
-equipmentNotes  String?         @db.Text
-description     String?         @db.Text
-isActive        Boolean         @default(true)
-sortOrder       Int             @default(0)
-createdAt       DateTime        @default(now())
-updatedAt       DateTime        @default(now()) @updatedAt
+  id              String          @id @default(uuid())
+  clinicId        String
+  name            String
+  spaceType       ClinicSpaceType @default(ROOM)
+  capacity        Int             @default(1)
+  allowOverlap    Boolean         @default(false)
+  requiresPrivacy Boolean         @default(false)
+  equipmentNotes  String?         @db.Text
+  description     String?         @db.Text
+  isActive        Boolean         @default(true)
+  sortOrder       Int             @default(0)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @default(now()) @updatedAt
 
-clinic          Clinic                @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-allowedServices Service[]             @relation("SpaceAllowedServices")
-staffSchedules  ClinicStaffSchedule[]
-appointments    Appointment[]
+  clinic          Clinic                @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  allowedServices Service[]             @relation("SpaceAllowedServices")
+  staffSchedules  ClinicStaffSchedule[]
+  appointments    Appointment[]
 
-@@index([clinicId, spaceType, isActive])
-@@index([clinicId, sortOrder])
+  @@index([clinicId, spaceType, isActive])
+  @@index([clinicId, sortOrder])
 }
 
 model ClinicStaffSchedule {
-id               String              @id @default(uuid())
-clinicId         String
-clinicUserId     String
-spaceId          String?
-weekday          Int?
-specificDate     DateTime?
-startTime        String
-endTime          String
-status           StaffScheduleStatus @default(IN_CLINIC)
-blocksClinicBook Boolean             @default(false)
-note             String?             @db.Text
-isActive         Boolean             @default(true)
-createdAt        DateTime            @default(now())
-updatedAt        DateTime            @default(now()) @updatedAt
+  id               String              @id @default(uuid())
+  clinicId         String
+  clinicUserId     String
+  spaceId          String?
+  weekday          Int?
+  specificDate     DateTime?
+  startTime        String
+  endTime          String
+  status           StaffScheduleStatus @default(IN_CLINIC)
+  blocksClinicBook Boolean             @default(false)
+  note             String?             @db.Text
+  isActive         Boolean             @default(true)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @default(now()) @updatedAt
 
-clinic          Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-clinicUser      ClinicUser   @relation(fields: [clinicUserId], references: [id], onDelete: Cascade)
-space           ClinicSpace? @relation(fields: [spaceId], references: [id], onDelete: SetNull)
-allowedServices Service[]    @relation("ScheduleAllowedServices")
+  clinic          Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinicUser      ClinicUser   @relation(fields: [clinicUserId], references: [id], onDelete: Cascade)
+  space           ClinicSpace? @relation(fields: [spaceId], references: [id], onDelete: SetNull)
+  allowedServices Service[]    @relation("ScheduleAllowedServices")
 
-@@index([clinicId, clinicUserId, weekday])
-@@index([clinicId, clinicUserId, specificDate])
-@@index([clinicId, spaceId])
+  @@index([clinicId, clinicUserId, weekday])
+  @@index([clinicId, clinicUserId, specificDate])
+  @@index([clinicId, spaceId])
 }
 
 model ClinicStaffServiceTiming {
-id                String            @id @default(uuid())
-clinicId          String
-clinicUserId      String
-serviceId         String
-timingMode        ServiceTimingMode @default(SINGLE_STAGE)
-prepBeforeMinutes Int               @default(0)
-durationMinutes   Int               @default(30)
-stage1Minutes     Int               @default(15)
-freeGapMinutes    Int               @default(0)
-stage2Minutes     Int               @default(15)
-restAfterMinutes  Int               @default(0)
-requiresPrivacy   Boolean           @default(false)
-createdAt         DateTime          @default(now())
-updatedAt         DateTime          @default(now()) @updatedAt
+  id                String            @id @default(uuid())
+  clinicId          String
+  clinicUserId      String
+  serviceId         String
+  timingMode        ServiceTimingMode @default(SINGLE_STAGE)
+  prepBeforeMinutes Int               @default(0)
+  durationMinutes   Int               @default(30)
+  stage1Minutes     Int               @default(15)
+  freeGapMinutes    Int               @default(0)
+  stage2Minutes     Int               @default(15)
+  restAfterMinutes  Int               @default(0)
+  requiresPrivacy   Boolean           @default(false)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @default(now()) @updatedAt
 
-clinic     Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-clinicUser ClinicUser @relation(fields: [clinicUserId], references: [id], onDelete: Cascade)
-service    Service    @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  clinic     Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinicUser ClinicUser @relation(fields: [clinicUserId], references: [id], onDelete: Cascade)
+  service    Service    @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 
-@@unique([clinicUserId, serviceId])
-@@index([clinicId, serviceId])
+  @@unique([clinicUserId, serviceId])
+  @@index([clinicId, serviceId])
 }
 
 model ClinicRole {
-id          String   @id @default(uuid())
-clinicId    String
-name        String
-permissions String[]
+  id          String   @id @default(uuid())
+  clinicId    String
+  name        String
+  permissions String[]
 
-clinic Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-users  ClinicUser[]
+  clinic Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  users  ClinicUser[]
 }
 
 model ClinicUser {
-id       String  @id @default(uuid())
-userId   String
-clinicId String
-roleId   String?
+  id       String  @id @default(uuid())
+  userId   String
+  clinicId String
+  roleId   String?
 
-jobTitle      String  @default("پرسنل")
-personnelCode String?
-specialty     String?
-avatarUrl     String?
-stampUrl      String?
+  jobTitle      String  @default("پرسنل")
+  personnelCode String?
+  specialty     String?
+  avatarUrl     String?
+  stampUrl      String?
 
-isOwner   Boolean   @default(false)
-isActive  Boolean   @default(true)
-canLogin  Boolean   @default(true)
-leftAt    DateTime?
-deletedAt DateTime?
+  isOwner   Boolean   @default(false)
+  isActive  Boolean   @default(true)
+  canLogin  Boolean   @default(true)
+  leftAt    DateTime?
+  deletedAt DateTime?
 
-canBeTherapist Boolean @default(false)
-canBeAssistant Boolean @default(false)
-canBeReferrer  Boolean @default(false)
+  canBeTherapist Boolean @default(false)
+  canBeAssistant Boolean @default(false)
+  canBeReferrer  Boolean @default(false)
 
-hasAllServicesAccess Boolean  @default(true)
-permissions          String[] @default([])
+  hasAllServicesAccess Boolean  @default(true)
+  permissions          String[] @default([])
 
-createdAt DateTime @default(now())
-updatedAt DateTime @default(now()) @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
-user   User        @relation(fields: [userId], references: [id], onDelete: Restrict)
-clinic Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-role   ClinicRole? @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  user   User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  clinic Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  role   ClinicRole? @relation(fields: [roleId], references: [id], onDelete: SetNull)
 
-activeSessions      Session[]                  @relation("SessionActiveClinicUser")
-createdImportBatches ImportBatch[]              @relation("ImportBatchCreator")
-assignedServices    Service[]                  @relation("ServiceStaff")
-staffSchedules      ClinicStaffSchedule[]
-staffServiceTimings ClinicStaffServiceTiming[]
-staffAppointments   Appointment[]              @relation("AppointmentTherapist")
-createdAppointments Appointment[]              @relation("AppointmentCreator")
-providedServices    ProvidedService[]          @relation("ServiceTherapist")
-assistedServices    ProvidedService[]          @relation("ServiceAssistants")
-referredServices    ProvidedService[]          @relation("ServiceReferrer")
-referredClients     Client[]                   @relation("StaffClientReferrer")
-ledgerEntries       AccountingLedgerEntry[]
-exclusiveBatches    ProductBatch[]
-stockOuts           InventoryStockOut[]
-exportLogs          DataExportLog[]
-createdTickets      SupportTicket[]
-commissionRules     CommissionRule[]
-discountCodes       DiscountCode[]             @relation("DiscountCodeStaffs")
+  activeSessions      Session[]                  @relation("ActiveSessionClinicUser")
+  assignedServices    Service[]                  @relation("ServiceStaff")
+  staffSchedules      ClinicStaffSchedule[]
+  staffServiceTimings ClinicStaffServiceTiming[]
+  staffAppointments   Appointment[]              @relation("AppointmentTherapist")
+  createdAppointments Appointment[]              @relation("AppointmentCreator")
+  providedServices    ProvidedService[]          @relation("ServiceTherapist")
+  assistedServices    ProvidedService[]          @relation("ServiceAssistants")
+  referredServices    ProvidedService[]          @relation("ServiceReferrer")
+  referredClients     Client[]                   @relation("StaffClientReferrer")
+  ledgerEntries       AccountingLedgerEntry[]
+  exclusiveBatches    ProductBatch[]
+  stockOuts           InventoryStockOut[]
+  exportLogs          DataExportLog[]
+  createdTickets      SupportTicket[]
+  commissionRules     CommissionRule[]
+  discountCodes       DiscountCode[]             @relation("DiscountCodeStaffs")
 
-@@unique([userId, clinicId])
-@@index([clinicId, deletedAt])
+  @@unique([userId, clinicId])
+  @@index([clinicId, deletedAt])
 }
 
 model Client {
-id                     String    @id @default(uuid())
-userId                 String
-clinicId               String
-fullName               String?
-fileNumber             Int?
-nickname               String? // محرمانه کلینیک - هرگز به مراجع نمایش داده نمی‌شود
-walletBalance          Int       @default(0)
-profileRewardClaimedAt DateTime?
+  id                     String    @id @default(uuid())
+  userId                 String
+  clinicId               String
+  fullName               String?
+  fileNumber             Int?
+  nickname               String?
+  walletBalance          Int       @default(0)
+  profileRewardClaimedAt DateTime?
 
-gender         String?
-birthDate      DateTime?
-referralSource String?
-tag            String?
-notes          String?   @db.Text
+  gender         String?
+  birthDate      DateTime?
+  referralSource String?
+  tag            String?
+  notes          String?   @db.Text
 
-referrerClientId String?
-referrerStaffId  String?
+  referrerClientId String?
+  referrerStaffId  String?
 
-additionalInfo Json @default("{}")
-medicalRecord  Json @default("{}")
+  additionalInfo Json @default("{}")
+  medicalRecord  Json @default("{}")
 
-createdAt DateTime @default(now())
-updatedAt DateTime @default(now()) @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
-user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-clinic          Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-referrerClient  Client?     @relation("ClientToClientReferral", fields: [referrerClientId], references: [id], onDelete: SetNull)
-referredClients Client[]    @relation("ClientToClientReferral")
-referrerStaff   ClinicUser? @relation("StaffClientReferrer", fields: [referrerStaffId], references: [id], onDelete: SetNull)
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clinic          Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  referrerClient  Client?     @relation("ClientToClientReferral", fields: [referrerClientId], references: [id], onDelete: SetNull)
+  referredClients Client[]    @relation("ClientToClientReferral")
+  referrerStaff   ClinicUser? @relation("StaffClientReferrer", fields: [referrerStaffId], references: [id], onDelete: SetNull)
 
-appointments        Appointment[]
-bookingRequests     BookingRequest[]
-providedServices    ProvidedService[]
-referredServices    ProvidedService[]              @relation("ServiceClientReferrer")
-invoices            Invoice[]
-ledgerEntries       AccountingLedgerEntry[]
-smsLogs             SmsLog[]
-attachments         ClientAttachment[]
-walletTransactions  WalletTransaction[]
-discountCodes       DiscountCode[]                 @relation("DiscountCodeClients")
-discountRedemptions DiscountRedemption[]
-notifications       ClientNotification[]
-rescheduleRequests  AppointmentRescheduleRequest[]
-callCenterLogs      CallCenterLog[]
+  appointments        Appointment[]
+  bookingRequests     BookingRequest[]
+  providedServices    ProvidedService[]
+  referredServices    ProvidedService[]              @relation("ServiceClientReferrer")
+  invoices            Invoice[]
+  ledgerEntries       AccountingLedgerEntry[]
+  smsLogs             SmsLog[]
+  attachments         ClientAttachment[]
+  walletTransactions  WalletTransaction[]
+  discountCodes       DiscountCode[]                 @relation("DiscountCodeClients")
+  discountRedemptions DiscountRedemption[]
+  notifications       ClientNotification[]
+  rescheduleRequests  AppointmentRescheduleRequest[]
+  callCenterLogs      CallCenterLog[]
 
-@@unique([userId, clinicId])
-@@index([clinicId, fileNumber])
+  @@unique([userId, clinicId])
+  @@index([clinicId, fileNumber])
 }
 
 model ClientAttachment {
-id                String   @id @default(uuid())
-clientId          String
-title             String
-fileUrl           String
-fileType          String?
-isVisibleToClient Boolean  @default(true)
-uploadedById      String?
-createdAt         DateTime @default(now())
+  id                String   @id @default(uuid())
+  clientId          String
+  title             String
+  fileUrl           String
+  fileType          String?
+  isVisibleToClient Boolean  @default(true)
+  uploadedById      String?
+  createdAt         DateTime @default(now())
 
-client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
-@@index([clientId, createdAt])
+  @@index([clientId, createdAt])
 }
 
 model WalletTransaction {
-id             String   @id @default(uuid())
-clientId       String
-type           String // CREDIT | DEBIT | CASHBACK | CASHBACK_REVERSAL
-source         String   @default("MANUAL") // MANUAL | DEPOSIT | INVOICE_PAYMENT | CASHBACK | CASHBACK_REVERSAL | PROFILE_REWARD | PORTAL_TOPUP
-amount         Int
-paymentMethod  String?
-terminalId     String?
-invoiceId      String?
-cashbackRuleId String?
-description    String?  @db.Text
-createdById    String?
-createdAt      DateTime @default(now())
+  id             String   @id @default(uuid())
+  clientId       String
+  type           String
+  source         String   @default("MANUAL")
+  amount         Int
+  paymentMethod  String?
+  terminalId     String?
+  invoiceId      String?
+  cashbackRuleId String?
+  description    String?  @db.Text
+  createdById    String?
+  createdAt      DateTime @default(now())
 
-client       Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
-invoice      Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
-cashbackRule CashbackRule? @relation(fields: [cashbackRuleId], references: [id], onDelete: SetNull)
+  client       Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  invoice      Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  cashbackRule CashbackRule? @relation(fields: [cashbackRuleId], references: [id], onDelete: SetNull)
 
-@@index([clientId, createdAt])
-@@index([clientId, source])
-@@index([invoiceId])
+  @@index([clientId, createdAt])
+  @@index([clientId, source])
+  @@index([invoiceId])
 }
 
 // ==========================================
 // 3.1. پرتال مراجعین (اعلان‌ها، پوش نوتیفیکیشن، درخواست جابه‌جایی و کال‌سنتر)
 // ==========================================
 model ClientNotification {
-id        String    @id @default(uuid())
-clinicId  String?
-clientId  String?
-userId    String
-title     String
-body      String    @db.Text
-type      String    @default("GENERAL") // GENERAL | APPOINTMENT | WALLET | REWARD | CALL_CENTER
-isRead    Boolean   @default(false)
-readAt    DateTime?
-metadata  Json      @default("{}")
-createdAt DateTime  @default(now())
+  id        String    @id @default(uuid())
+  clinicId  String?
+  clientId  String?
+  userId    String
+  title     String
+  body      String    @db.Text
+  type      String    @default("GENERAL")
+  isRead    Boolean   @default(false)
+  readAt    DateTime?
+  metadata  Json      @default("{}")
+  createdAt DateTime  @default(now())
 
-clinic Clinic? @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-client Client? @relation(fields: [clientId], references: [id], onDelete: Cascade)
-user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clinic Clinic? @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  client Client? @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-@@index([userId, isRead, createdAt])
-@@index([clinicId, clientId])
+  @@index([userId, isRead, createdAt])
+  @@index([clinicId, clientId])
 }
 
 model ClientPushSubscription {
-id        String   @id @default(uuid())
-userId    String
-endpoint  String   @unique
-p256dh    String
-auth      String
-userAgent String?
-createdAt DateTime @default(now())
-updatedAt DateTime @updatedAt
+  id        String   @id @default(uuid())
+  userId    String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-@@index([userId])
+  @@index([userId])
 }
 
 model AppointmentRescheduleRequest {
-id                 String   @id @default(uuid())
-clinicId           String
-clientId           String
-userId             String
-appointmentId      String
-requestedDate      DateTime
-requestedStartTime String
-reason             String?  @db.Text
-status             String   @default("PENDING") // PENDING | APPROVED | REJECTED
-clinicResponse     String?  @db.Text
-createdAt          DateTime @default(now())
-updatedAt          DateTime @default(now()) @updatedAt
+  id                 String   @id @default(uuid())
+  clinicId           String
+  clientId           String
+  userId             String
+  appointmentId      String
+  requestedDate      DateTime
+  requestedStartTime String
+  reason             String?  @db.Text
+  status             String   @default("PENDING")
+  clinicResponse     String?  @db.Text
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
-clinic      Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-client      Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
-user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  clinic      Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  client      Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
 
-@@index([clinicId, status])
-@@index([appointmentId])
-@@index([userId, createdAt])
+  @@index([clinicId, status])
+  @@index([appointmentId])
+  @@index([userId, createdAt])
 }
 
 model CallCenterLog {
-id              String   @id @default(uuid())
-clinicId        String
-clientId        String
-direction       String   @default("INBOUND") // INBOUND | OUTBOUND
-phoneNumber     String
-durationSeconds Int      @default(0)
-status          String   @default("ANSWERED") // ANSWERED | MISSED | VOICEMAIL
-summary         String?  @db.Text
-recordingUrl    String?
-calledAt        DateTime @default(now())
-createdAt       DateTime @default(now())
+  id              String   @id @default(uuid())
+  clinicId        String
+  clientId        String
+  direction       String   @default("INBOUND")
+  phoneNumber     String
+  durationSeconds Int      @default(0)
+  status          String   @default("ANSWERED")
+  summary         String?  @db.Text
+  recordingUrl    String?
+  calledAt        DateTime @default(now())
+  createdAt       DateTime @default(now())
 
-clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
-@@index([clinicId, clientId, calledAt])
+  @@index([clinicId, clientId, calledAt])
 }
 
 // ==========================================
 // 4. اشتراک‌های پرداخت‌شده کلینیک
 // ==========================================
 model ClinicSubscription {
-id         String   @id @default(uuid())
-clinicId   String
-planId     String
-startDate  DateTime @default(now())
-endDate    DateTime
-paidAmount Int
-paymentRef String?
-status     String   @default("ACTIVE")
+  id         String   @id @default(uuid())
+  clinicId   String
+  planId     String
+  startDate  DateTime @default(now())
+  endDate    DateTime
+  paidAmount Int
+  paymentRef String?
+  status     String   @default("ACTIVE")
 
-clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-plan   Plan   @relation(fields: [planId], references: [id], onDelete: Restrict)
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  plan   Plan   @relation(fields: [planId], references: [id], onDelete: Restrict)
 
-@@index([clinicId, status])
-@@index([planId])
+  @@index([clinicId, status])
+  @@index([planId])
 }
 
 model DataExportLog {
-id           String   @id @default(uuid())
-clinicId     String
-clinicUserId String?
-entityType   String
-format       String
-recordCount  Int      @default(0)
-createdAt    DateTime @default(now())
+  id           String   @id @default(uuid())
+  clinicId     String
+  clinicUserId String?
+  entityType   String
+  format       String
+  recordCount  Int      @default(0)
+  createdAt    DateTime @default(now())
 
-clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-clinicUser ClinicUser? @relation(fields: [clinicUserId], references: [id], onDelete: SetNull)
+  clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinicUser ClinicUser? @relation(fields: [clinicUserId], references: [id], onDelete: SetNull)
 
-@@index([clinicId, createdAt])
+  @@index([clinicId, createdAt])
 }
 
 // ==========================================
 // 5. فروشگاه مرکزی تامین کالا (B2B Supply Store)
 // ==========================================
 model PlatformProductCategory {
-id    String @id @default(uuid())
-title String
-slug  String @unique
+  id    String @id @default(uuid())
+  title String
+  slug  String @unique
 
-products PlatformProduct[]
+  products PlatformProduct[]
 }
 
 model PlatformProduct {
-id          String  @id @default(uuid())
-categoryId  String
-name        String
-sku         String  @unique
-brand       String?
-unit        String
-price       Int
-stock       Int     @default(100)
-description String? @db.Text
+  id          String  @id @default(uuid())
+  categoryId  String
+  name        String
+  sku         String  @unique
+  brand       String?
+  unit        String
+  price       Int
+  stock       Int     @default(100)
+  description String? @db.Text
 
-category   PlatformProductCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-orderItems B2BOrderItem[]
+  category   PlatformProductCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  orderItems B2BOrderItem[]
 }
 
 model B2BOrder {
-id           String   @id @default(uuid())
-clinicId     String
-totalAmount  Int
-status       String
-trackingCode String?
-createdAt    DateTime @default(now())
+  id           String   @id @default(uuid())
+  clinicId     String
+  totalAmount  Int
+  status       String
+  trackingCode String?
+  createdAt    DateTime @default(now())
 
-clinic Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-items  B2BOrderItem[]
+  clinic Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  items  B2BOrderItem[]
 }
 
 model B2BOrderItem {
-id                String @id @default(uuid())
-orderId           String
-platformProductId String
-quantity          Int
-unitPrice         Int
+  id                String @id @default(uuid())
+  orderId           String
+  platformProductId String
+  quantity          Int
+  unitPrice         Int
 
-order           B2BOrder        @relation(fields: [orderId], references: [id], onDelete: Cascade)
-platformProduct PlatformProduct @relation(fields: [platformProductId], references: [id])
+  order           B2BOrder        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  platformProduct PlatformProduct @relation(fields: [platformProductId], references: [id])
 }
 
 // ==========================================
 // 6. سیستم تیکت و پشتیبانی
 // ==========================================
 model SupportTicket {
-id                  String         @id @default(uuid())
-clinicId            String
-creatorClinicUserId String?
-creatorNameSnapshot String?
-subject             String
-department          String
-priority            TicketPriority @default(MEDIUM)
-status              TicketStatus   @default(OPEN)
-createdAt           DateTime       @default(now())
-updatedAt           DateTime       @updatedAt
+  id                  String         @id @default(uuid())
+  clinicId            String
+  creatorClinicUserId String?
+  creatorNameSnapshot String?
+  subject             String
+  department          String
+  priority            TicketPriority @default(MEDIUM)
+  status              TicketStatus   @default(OPEN)
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
 
-clinic   Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-creator  ClinicUser?     @relation(fields: [creatorClinicUserId], references: [id], onDelete: SetNull)
-messages TicketMessage[]
+  clinic   Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  creator  ClinicUser?     @relation(fields: [creatorClinicUserId], references: [id], onDelete: SetNull)
+  messages TicketMessage[]
 }
 
 model TicketMessage {
-id            String   @id @default(uuid())
-ticketId      String
-senderUserId  String?
-isFromAdmin   Boolean  @default(false)
-body          String   @db.Text
-attachmentUrl String?
-createdAt     DateTime @default(now())
+  id            String   @id @default(uuid())
+  ticketId      String
+  senderUserId  String?
+  isFromAdmin   Boolean  @default(false)
+  body          String   @db.Text
+  attachmentUrl String?
+  createdAt     DateTime @default(now())
 
-ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-sender User?         @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  sender User?         @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
 }
 
 // ==========================================
 // 7. کاتالوگ خدمات کلینیک
 // ==========================================
 model Service {
-id         String  @id @default(uuid())
-clinicId   String
-title      String
-taxEnabled Boolean @default(false)
+  id         String  @id @default(uuid())
+  clinicId   String
+  title      String
+  taxEnabled Boolean @default(false)
 
-timingMode        ServiceTimingMode @default(SINGLE_STAGE)
-prepBeforeMinutes Int               @default(0)
-durationMinutes   Int               @default(30)
-stage1Minutes     Int               @default(15)
-freeGapMinutes    Int               @default(0)
-stage2Minutes     Int               @default(15)
-restAfterMinutes  Int               @default(0)
-requiresPrivacy   Boolean           @default(false)
+  timingMode        ServiceTimingMode @default(SINGLE_STAGE)
+  prepBeforeMinutes Int               @default(0)
+  durationMinutes   Int               @default(30)
+  stage1Minutes     Int               @default(15)
+  freeGapMinutes    Int               @default(0)
+  stage2Minutes     Int               @default(15)
+  restAfterMinutes  Int               @default(0)
+  requiresPrivacy   Boolean           @default(false)
 
-clinic                 Clinic                          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-subServices            SubService[]
-defaultServiceProducts ServiceCategoryDefaultProduct[]
-careSmsTemplates       CareSmsTemplate[]
-assignedStaff          ClinicUser[]                    @relation("ServiceStaff")
-allowedSpaces          ClinicSpace[]                   @relation("SpaceAllowedServices")
-staffSchedules         ClinicStaffSchedule[]           @relation("ScheduleAllowedServices")
-staffServiceTimings    ClinicStaffServiceTiming[]
-ledgerEntries          AccountingLedgerEntry[]
-appointments           Appointment[]
-commissionRules        CommissionRule[]
-discountCodes          DiscountCode[]                  @relation("DiscountCodeServices")
-cashbackRules          CashbackRule[]                  @relation("CashbackRuleServices")
+  clinic                 Clinic                          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  subServices            SubService[]
+  defaultServiceProducts ServiceCategoryDefaultProduct[]
+  careSmsTemplates       CareSmsTemplate[]
+  assignedStaff          ClinicUser[]                    @relation("ServiceStaff")
+  allowedSpaces          ClinicSpace[]                   @relation("SpaceAllowedServices")
+  staffSchedules         ClinicStaffSchedule[]           @relation("ScheduleAllowedServices")
+  staffServiceTimings    ClinicStaffServiceTiming[]
+  ledgerEntries          AccountingLedgerEntry[]
+  appointments           Appointment[]
+  commissionRules        CommissionRule[]
+  discountCodes          DiscountCode[]                  @relation("DiscountCodeServices")
+  cashbackRules          CashbackRule[]                  @relation("CashbackRuleServices")
 }
 
 model SubService {
-id         String @id @default(uuid())
-serviceId  String
-title      String
-price      Int
-attributes Json   @default("[]")
+  id         String @id @default(uuid())
+  serviceId  String
+  title      String
+  price      Int
+  attributes Json   @default("[]")
 
-timingMode        ServiceTimingMode?
-prepBeforeMinutes Int?
-durationMinutes   Int?
-stage1Minutes     Int?
-freeGapMinutes    Int?
-stage2Minutes     Int?
-restAfterMinutes  Int?
-requiresPrivacy   Boolean?
+  timingMode        ServiceTimingMode?
+  prepBeforeMinutes Int?
+  durationMinutes   Int?
+  stage1Minutes     Int?
+  freeGapMinutes    Int?
+  stage2Minutes     Int?
+  restAfterMinutes  Int?
+  requiresPrivacy   Boolean?
 
-service          Service                 @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-providedServices ProvidedService[]
-defaultProducts  ServiceDefaultProduct[]
-exclusiveBatches ProductBatch[]
-careSmsTemplates CareSmsTemplate[]
-appointments     Appointment[]
-commissionRules  CommissionRule[]
-discountCodes    DiscountCode[]          @relation("DiscountCodeSubServices")
-cashbackRules    CashbackRule[]          @relation("CashbackRuleSubServices")
+  service          Service                 @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  providedServices ProvidedService[]
+  defaultProducts  ServiceDefaultProduct[]
+  exclusiveBatches ProductBatch[]
+  careSmsTemplates CareSmsTemplate[]
+  appointments     Appointment[]
+  commissionRules  CommissionRule[]
+  discountCodes    DiscountCode[]          @relation("DiscountCodeSubServices")
+  cashbackRules    CashbackRule[]          @relation("CashbackRuleSubServices")
 }
 
 // ==========================================
 // 8. نوبت‌دهی و رزرواسیون
 // ==========================================
 model Appointment {
-id           String  @id @default(uuid())
-clinicId     String
-clientId     String
-serviceId    String
-subServiceId String?
-therapistId  String?
-spaceId      String?
-createdById  String?
+  id           String  @id @default(uuid())
+  clinicId     String
+  clientId     String
+  serviceId    String
+  subServiceId String?
+  therapistId  String?
+  spaceId      String?
+  createdById  String?
 
-bookingSource AppointmentBookingSource @default(MANUAL)
-status        AppointmentStatus        @default(CONFIRMED)
+  bookingSource AppointmentBookingSource @default(MANUAL)
+  channel       String                   @default("MANUAL") // ONLINE_BOOKING | CLIENT_PORTAL | INSTAGRAM | TELEGRAM | BALE | MANUAL
+  status        AppointmentStatus        @default(CONFIRMED)
 
-date         DateTime
-arrivalTime  String
-startTime    String
-endTime      String
-blockEndTime String
+  date         DateTime
+  arrivalTime  String
+  startTime    String
+  endTime      String
+  blockEndTime String
 
-timingMode        ServiceTimingMode @default(SINGLE_STAGE)
-prepBeforeMinutes Int               @default(0)
-durationMinutes   Int               @default(30)
-stage1Minutes     Int               @default(15)
-freeGapMinutes    Int               @default(0)
-stage2Minutes     Int               @default(15)
-restAfterMinutes  Int               @default(0)
-requiresPrivacy   Boolean           @default(false)
+  timingMode        ServiceTimingMode @default(SINGLE_STAGE)
+  prepBeforeMinutes Int               @default(0)
+  durationMinutes   Int               @default(30)
+  stage1Minutes     Int               @default(15)
+  freeGapMinutes    Int               @default(0)
+  stage2Minutes     Int               @default(15)
+  restAfterMinutes  Int               @default(0)
+  requiresPrivacy   Boolean           @default(false)
 
-depositAmount Int     @default(0)
-depositPolicy String? // FORFEIT | WALLET_CREDIT | REFUND
-depositStatus String? // PAID | CREDITED_TO_WALLET | REFUND_PENDING | REFUNDED | FORFEITED
+  depositAmount Int     @default(0)
+  depositPolicy String?
+  depositStatus String?
 
-isManualOverride   Boolean @default(false)
-overrideReason     String? @db.Text
-notes              String? @db.Text
-cancellationReason String? @db.Text
+  isManualOverride   Boolean @default(false)
+  overrideReason     String? @db.Text
+  notes              String? @db.Text
+  cancellationReason String? @db.Text
 
-createdAt DateTime @default(now())
-updatedAt DateTime @default(now()) @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
-clinic             Clinic                         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-client             Client                         @relation(fields: [clientId], references: [id], onDelete: Cascade)
-service            Service                        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-subService         SubService?                    @relation(fields: [subServiceId], references: [id], onDelete: SetNull)
-therapist          ClinicUser?                    @relation("AppointmentTherapist", fields: [therapistId], references: [id], onDelete: SetNull)
-space              ClinicSpace?                   @relation(fields: [spaceId], references: [id], onDelete: SetNull)
-createdBy          ClinicUser?                    @relation("AppointmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
-rescheduleRequests AppointmentRescheduleRequest[]
+  clinic             Clinic                         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  client             Client                         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  service            Service                        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  subService         SubService?                    @relation(fields: [subServiceId], references: [id], onDelete: SetNull)
+  therapist          ClinicUser?                    @relation("AppointmentTherapist", fields: [therapistId], references: [id], onDelete: SetNull)
+  space              ClinicSpace?                   @relation(fields: [spaceId], references: [id], onDelete: SetNull)
+  createdBy          ClinicUser?                    @relation("AppointmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  rescheduleRequests AppointmentRescheduleRequest[]
 
-@@index([clinicId, date])
-@@index([clinicId, therapistId, date])
-@@index([clinicId, spaceId, date])
-@@index([clinicId, clientId, date])
-@@index([clinicId, status])
+  @@index([clinicId, date])
+  @@index([clinicId, therapistId, date])
+  @@index([clinicId, spaceId, date])
+  @@index([clinicId, clientId, date])
+  @@index([clinicId, status])
+  @@index([clinicId, channel])
 }
 
 // ==========================================
 // 9. انبارداری داخلی کلینیک
 // ==========================================
 model ClinicProduct {
-id              String  @id @default(uuid())
-clinicId        String
-name            String
-code            String?
-unit            String
-packageUnit     String?
-unitsPerPackage Float   @default(1)
-alertThreshold  Float   @default(0)
+  id              String  @id @default(uuid())
+  clinicId        String
+  name            String
+  code            String?
+  unit            String
+  packageUnit     String?
+  unitsPerPackage Float   @default(1)
+  alertThreshold  Float   @default(0)
 
-clinic                      Clinic                          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-batches                     ProductBatch[]
-usedInServices              UsedConsumable[]
-stockOuts                   InventoryStockOut[]
-defaultForServices          ServiceDefaultProduct[]
-defaultForServiceCategories ServiceCategoryDefaultProduct[]
+  clinic                      Clinic                          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  batches                     ProductBatch[]
+  usedInServices              UsedConsumable[]
+  stockOuts                   InventoryStockOut[]
+  defaultForServices          ServiceDefaultProduct[]
+  defaultForServiceCategories ServiceCategoryDefaultProduct[]
 
-@@index([clinicId])
+  @@index([clinicId])
 }
 
 model ProductBatch {
-id              String    @id @default(uuid())
-clinicProductId String
-quantity        Float
-initialQuantity Float     @default(0)
-purchasePrice   Int
-sellingPrice    Int?
-expirationDate  DateTime?
-createdAt       DateTime  @default(now())
+  id              String    @id @default(uuid())
+  clinicProductId String
+  quantity        Float
+  initialQuantity Float     @default(0)
+  purchasePrice   Int
+  sellingPrice    Int?
+  expirationDate  DateTime?
+  createdAt       DateTime  @default(now())
 
-exclusiveSubServiceId String?
-exclusiveTherapistId  String?
+  exclusiveSubServiceId String?
+  exclusiveTherapistId  String?
 
-clinicProduct       ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
-exclusiveSubService SubService?   @relation(fields: [exclusiveSubServiceId], references: [id], onDelete: SetNull)
-exclusiveTherapist  ClinicUser?   @relation(fields: [exclusiveTherapistId], references: [id], onDelete: SetNull)
+  clinicProduct       ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
+  exclusiveSubService SubService?   @relation(fields: [exclusiveSubServiceId], references: [id], onDelete: SetNull)
+  exclusiveTherapist  ClinicUser?   @relation(fields: [exclusiveTherapistId], references: [id], onDelete: SetNull)
 
-@@index([clinicProductId, createdAt])
+  @@index([clinicProductId, createdAt])
 }
 
 model InventoryStockOut {
-id              String   @id @default(uuid())
-clinicId        String
-clinicProductId String
-createdById     String?
-quantity        Float
-unitCost        Int
-sellingPrice    Int?
-reason          String?
-createdAt       DateTime @default(now())
+  id              String   @id @default(uuid())
+  clinicId        String
+  clinicProductId String
+  createdById     String?
+  quantity        Float
+  unitCost        Int
+  sellingPrice    Int?
+  reason          String?
+  createdAt       DateTime @default(now())
 
-clinic        Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
-createdBy     ClinicUser?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  clinic        Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
+  createdBy     ClinicUser?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
 
-@@index([clinicId, createdAt])
+  @@index([clinicId, createdAt])
 }
 
 model ServiceCategoryDefaultProduct {
-id              String @id @default(uuid())
-serviceId       String
-clinicProductId String
-quantity        Float
+  id              String @id @default(uuid())
+  serviceId       String
+  clinicProductId String
+  quantity        Float
 
-service       Service       @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
+  service       Service       @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
 
-@@unique([serviceId, clinicProductId])
+  @@unique([serviceId, clinicProductId])
 }
 
 model ServiceDefaultProduct {
-id              String @id @default(uuid())
-subServiceId    String
-clinicProductId String
-quantity        Float
+  id              String @id @default(uuid())
+  subServiceId    String
+  clinicProductId String
+  quantity        Float
 
-subService    SubService    @relation(fields: [subServiceId], references: [id], onDelete: Cascade)
-clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
+  subService    SubService    @relation(fields: [subServiceId], references: [id], onDelete: Cascade)
+  clinicProduct ClinicProduct @relation(fields: [clinicProductId], references: [id], onDelete: Cascade)
 
-@@unique([subServiceId, clinicProductId])
+  @@unique([subServiceId, clinicProductId])
 }
 
 // ==========================================
 // 10. فاکتور، اقساط، خدمات ارائه‌شده و مصرفیات بیمار
 // ==========================================
 model Invoice {
-id            String @id @default(uuid())
-clinicId      String
-clientId      String
-invoiceNumber Int?
+  id            String @id @default(uuid())
+  clinicId      String
+  clientId      String
+  invoiceNumber Int?
 
-subTotalAmount    Int     @default(0)
-discountAmount    Int     @default(0)
-discountReason    String? @db.Text
-discountCodeId    String?
-extraChargeAmount Int     @default(0)
-extraChargeReason String? @db.Text
-taxAmount         Int     @default(0)
-creditFeeAmount   Int     @default(0)
-totalAmount       Int
+  subTotalAmount    Int     @default(0)
+  discountAmount    Int     @default(0)
+  discountReason    String? @db.Text
+  discountCodeId    String?
+  extraChargeAmount Int     @default(0)
+  extraChargeReason String? @db.Text
+  taxAmount         Int     @default(0)
+  creditFeeAmount   Int     @default(0)
+  totalAmount       Int
 
-depositAmount       Int     @default(0)
-depositServiceTitle String?
+  depositAmount       Int     @default(0)
+  depositServiceTitle String?
 
-cashbackAmount   Int     @default(0)
-cashbackCredited Boolean @default(false)
+  cashbackAmount   Int     @default(0)
+  cashbackCredited Boolean @default(false)
 
-status     String
-paidAmount Int      @default(0)
-createdAt  DateTime @default(now())
-updatedAt  DateTime @updatedAt
+  status     String
+  paidAmount Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-clinic              Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-client              Client               @relation(fields: [clientId], references: [id], onDelete: Cascade)
-discountCode        DiscountCode?        @relation(fields: [discountCodeId], references: [id], onDelete: SetNull)
-providedServices    ProvidedService[]
-payments            Payment[]
-installments        InvoiceInstallment[]
-discountRedemptions DiscountRedemption[]
-walletTransactions  WalletTransaction[]
+  clinic              Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  client              Client               @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  discountCode        DiscountCode?        @relation(fields: [discountCodeId], references: [id], onDelete: SetNull)
+  providedServices    ProvidedService[]
+  payments            Payment[]
+  installments        InvoiceInstallment[]
+  discountRedemptions DiscountRedemption[]
+  walletTransactions  WalletTransaction[]
 
-@@index([clinicId, createdAt])
-@@index([discountCodeId])
+  @@index([clinicId, createdAt])
+  @@index([discountCodeId])
 }
 
 model InvoiceInstallment {
-id                String    @id @default(uuid())
-invoiceId         String
-installmentNumber Int
-amount            Int
-dueDate           DateTime
-isCheck           Boolean   @default(false)
-checkNumber       String?
-status            String    @default("PENDING")
-paidAt            DateTime?
+  id                String    @id @default(uuid())
+  invoiceId         String
+  installmentNumber Int
+  amount            Int
+  dueDate           DateTime
+  isCheck           Boolean   @default(false)
+  checkNumber       String?
+  status            String    @default("PENDING")
+  paidAt            DateTime?
 
-invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 
-@@index([invoiceId])
+  @@index([invoiceId])
 }
 
 model ProvidedService {
-id                    String  @id @default(uuid())
-invoiceId             String?
-clientId              String
-subServiceId          String
-therapistId           String?
-therapistNameSnapshot String?
-referrerId            String?
-referrerClientId      String?
-createdById           String?
-tag                   String?
+  id                    String  @id @default(uuid())
+  invoiceId             String?
+  clientId              String
+  subServiceId          String
+  therapistId           String?
+  therapistNameSnapshot String?
+  referrerId            String?
+  referrerClientId      String?
+  createdById           String?
+  tag                   String?
 
-performedAt     DateTime @default(now())
-finalPrice      Int
-description     String?  @db.Text
-therapistAmount Int      @default(0)
-assistantAmount Int      @default(0)
-referrerAmount  Int      @default(0)
-clinicNetProfit Int      @default(0)
-createdAt       DateTime @default(now())
+  performedAt     DateTime @default(now())
+  finalPrice      Int
+  description     String?  @db.Text
+  therapistAmount Int      @default(0)
+  assistantAmount Int      @default(0)
+  referrerAmount  Int      @default(0)
+  clinicNetProfit Int      @default(0)
+  createdAt       DateTime @default(now())
 
-invoice         Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-client          Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
-subService      SubService       @relation(fields: [subServiceId], references: [id])
-therapist       ClinicUser?      @relation("ServiceTherapist", fields: [therapistId], references: [id], onDelete: SetNull)
-referrer        ClinicUser?      @relation("ServiceReferrer", fields: [referrerId], references: [id], onDelete: SetNull)
-referrerClient  Client?          @relation("ServiceClientReferrer", fields: [referrerClientId], references: [id], onDelete: SetNull)
-assistants      ClinicUser[]     @relation("ServiceAssistants")
-usedConsumables UsedConsumable[]
-attributes      Json             @default("[]")
+  invoice         Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  client          Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  subService      SubService       @relation(fields: [subServiceId], references: [id])
+  therapist       ClinicUser?      @relation("ServiceTherapist", fields: [therapistId], references: [id], onDelete: SetNull)
+  referrer        ClinicUser?      @relation("ServiceReferrer", fields: [referrerId], references: [id], onDelete: SetNull)
+  referrerClient  Client?          @relation("ServiceClientReferrer", fields: [referrerClientId], references: [id], onDelete: SetNull)
+  assistants      ClinicUser[]     @relation("ServiceAssistants")
+  usedConsumables UsedConsumable[]
+  attributes      Json             @default("[]")
 }
 
 model UsedConsumable {
-id                String  @id @default(uuid())
-providedServiceId String
-clinicProductId   String
-productBatchId    String?
+  id                String  @id @default(uuid())
+  providedServiceId String
+  clinicProductId   String
+  productBatchId    String?
 
-quantity     Float
-sellingPrice Int?
-unitCost     Int
+  quantity     Float
+  sellingPrice Int?
+  unitCost     Int
 
-providedService ProvidedService @relation(fields: [providedServiceId], references: [id], onDelete: Cascade)
-clinicProduct   ClinicProduct   @relation(fields: [clinicProductId], references: [id])
+  providedService ProvidedService @relation(fields: [providedServiceId], references: [id], onDelete: Cascade)
+  clinicProduct   ClinicProduct   @relation(fields: [clinicProductId], references: [id])
 }
 
 // ==========================================
 // 11. مالی، پرداخت‌ها و صندوق و حسابداری
 // ==========================================
 model ClinicBankAccount {
-id            String  @id @default(uuid())
-clinicId      String
-bankName      String
-accountNumber String
-cardNumber    String?
-iban          String?
-ownerName     String
-isActive      Boolean @default(true)
+  id            String  @id @default(uuid())
+  clinicId      String
+  bankName      String
+  accountNumber String
+  cardNumber    String?
+  iban          String?
+  ownerName     String
+  isActive      Boolean @default(true)
 
-clinic    Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-terminals PaymentTerminal[]
+  clinic    Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  terminals PaymentTerminal[]
 }
 
 model PaymentTerminal {
-id            String  @id @default(uuid())
-clinicId      String
-bankAccountId String
-name          String
-type          String  @default("POS")
-terminalCode  String?
-isActive      Boolean @default(true)
+  id            String  @id @default(uuid())
+  clinicId      String
+  bankAccountId String
+  name          String
+  type          String  @default("POS")
+  terminalCode  String?
+  isActive      Boolean @default(true)
 
-clinic      Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-bankAccount ClinicBankAccount @relation(fields: [bankAccountId], references: [id])
-payments    Payment[]
+  clinic      Clinic            @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  bankAccount ClinicBankAccount @relation(fields: [bankAccountId], references: [id])
+  payments    Payment[]
 }
 
 model ClinicCreditProvider {
-id                String   @id @default(uuid())
-clinicId          String
-title             String
-commissionPercent Float    @default(0)
-clientFeePercent  Float    @default(0)
-isActive          Boolean  @default(true)
-createdAt         DateTime @default(now())
+  id                String   @id @default(uuid())
+  clinicId          String
+  title             String
+  commissionPercent Float    @default(0)
+  clientFeePercent  Float    @default(0)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
 
-clinic   Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-payments Payment[]
+  clinic   Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  payments Payment[]
 
-@@index([clinicId, isActive])
+  @@index([clinicId, isActive])
 }
 
 model Payment {
-id            String @id @default(uuid())
-invoiceId     String
-amount        Int
-paymentMethod String
+  id            String @id @default(uuid())
+  invoiceId     String
+  amount        Int
+  paymentMethod String
 
-terminalId       String?
-creditProviderId String?
-creditProvider   String?
-creditPrincipal  Int      @default(0)
-creditClientFee  Int      @default(0)
-creditClinicCost Int      @default(0)
-trackingCode     String?
-status           String
-createdAt        DateTime @default(now())
-paidAt           DateTime @default(now())
+  terminalId       String?
+  creditProviderId String?
+  creditProvider   String?
+  creditPrincipal  Int      @default(0)
+  creditClientFee  Int      @default(0)
+  creditClinicCost Int      @default(0)
+  trackingCode     String?
+  status           String
+  createdAt        DateTime @default(now())
+  paidAt           DateTime @default(now())
 
-invoice              Invoice               @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-terminal             PaymentTerminal?      @relation(fields: [terminalId], references: [id])
-creditProviderConfig ClinicCreditProvider? @relation(fields: [creditProviderId], references: [id], onDelete: SetNull)
+  invoice              Invoice               @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  terminal             PaymentTerminal?      @relation(fields: [terminalId], references: [id])
+  creditProviderConfig ClinicCreditProvider? @relation(fields: [creditProviderId], references: [id], onDelete: SetNull)
 }
 
 model AccountingBeneficiary {
-id        String   @id @default(uuid())
-clinicId  String
-fullName  String
-phone     String?
-notes     String?  @db.Text
-createdAt DateTime @default(now())
+  id        String   @id @default(uuid())
+  clinicId  String
+  fullName  String
+  phone     String?
+  notes     String?  @db.Text
+  createdAt DateTime @default(now())
 
-clinic        Clinic                  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-ledgerEntries AccountingLedgerEntry[]
+  clinic        Clinic                  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  ledgerEntries AccountingLedgerEntry[]
 
-@@index([clinicId])
+  @@index([clinicId])
 }
 
 model AccountingDescriptionItem {
-id        String   @id @default(uuid())
-clinicId  String
-scope     String
-title     String
-createdAt DateTime @default(now())
+  id        String   @id @default(uuid())
+  clinicId  String
+  scope     String
+  title     String
+  createdAt DateTime @default(now())
 
-clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
 
-@@index([clinicId, scope])
+  @@index([clinicId, scope])
 }
 
 model AccountingLedgerEntry {
-id              String              @id @default(uuid())
-clinicId        String
-entryType       AccountingEntryType
-beneficiaryId   String?
-serviceId       String?
-therapistId     String?
-clientId        String?
-createdById     String?
-paymentMethod   String?
-descriptionText String?
-amount          Int
-notes           String?             @db.Text
-entryDate       DateTime            @default(now())
-createdAt       DateTime            @default(now())
+  id              String              @id @default(uuid())
+  clinicId        String
+  entryType       AccountingEntryType
+  beneficiaryId   String?
+  serviceId       String?
+  therapistId     String?
+  clientId        String?
+  createdById     String?
+  paymentMethod   String?
+  descriptionText String?
+  amount          Int
+  notes           String?             @db.Text
+  entryDate       DateTime            @default(now())
+  createdAt       DateTime            @default(now())
 
-clinic      Clinic                 @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-beneficiary AccountingBeneficiary? @relation(fields: [beneficiaryId], references: [id], onDelete: SetNull)
-service     Service?               @relation(fields: [serviceId], references: [id], onDelete: SetNull)
-therapist   ClinicUser?            @relation(fields: [therapistId], references: [id], onDelete: SetNull)
-client      Client?                @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  clinic      Clinic                 @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  beneficiary AccountingBeneficiary? @relation(fields: [beneficiaryId], references: [id], onDelete: SetNull)
+  service     Service?               @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  therapist   ClinicUser?            @relation(fields: [therapistId], references: [id], onDelete: SetNull)
+  client      Client?                @relation(fields: [clientId], references: [id], onDelete: SetNull)
 
-@@index([clinicId, entryType, entryDate])
+  @@index([clinicId, entryType, entryDate])
 }
 
 // ==========================================
 // 11.1. قوانین کمیسیون و پرکیس
 // ==========================================
 model CommissionRule {
-id                        String    @id @default(uuid())
-clinicId                  String
-clinicUserId              String
-role                      String // THERAPIST | ASSISTANT | REFERRER
-serviceId                 String?
-subServiceId              String?
-calcType                  String // PERCENT | FIXED_AMOUNT
-value                     Float // درصد (۰–۱۰۰) یا مبلغ ثابت (تومان)
-baseType                  String // GROSS | AFTER_PURCHASE | AFTER_SELL | PROFIT
-deductPurchaseCost        Boolean   @default(false) // کسر قیمت خرید کالا
-removeProductCost         Boolean   @default(false) // کسر قیمت فروش کالا
-profitShare               Boolean   @default(false) // مشارکت در سود فروش کالا
-deductDiscount            Boolean   @default(false) // کسر تخفیف
-addExtraCharge            Boolean   @default(false) // کسر اضافه پرداخت
-deductCreditFeeFromStaff  Boolean   @default(false) // کسر سهم کلینیک از کارمزد اعتباری از مبنای پرسنل
-deductCreditFeeFromClinic Boolean   @default(false) // کسر سهم کلینیک از کارمزد اعتباری از سهم کلینیک
-effectiveFrom             DateTime? // شروع بازه زمانی
-effectiveTo               DateTime? // پایان بازه زمانی
-isActive                  Boolean   @default(true)
-createdAt                 DateTime  @default(now())
-updatedAt                 DateTime  @updatedAt
+  id                        String    @id @default(uuid())
+  clinicId                  String
+  clinicUserId              String
+  role                      String
+  serviceId                 String?
+  subServiceId              String?
+  calcType                  String
+  value                     Float
+  baseType                  String
+  deductPurchaseCost        Boolean   @default(false)
+  removeProductCost         Boolean   @default(false)
+  profitShare               Boolean   @default(false)
+  deductDiscount            Boolean   @default(false)
+  addExtraCharge            Boolean   @default(false)
+  deductCreditFeeFromStaff  Boolean   @default(false)
+  deductCreditFeeFromClinic Boolean   @default(false)
+  effectiveFrom             DateTime?
+  effectiveTo               DateTime?
+  isActive                  Boolean   @default(true)
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
 
-clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-clinicUser ClinicUser  @relation(fields: [clinicUserId], references: [id], onDelete: Cascade)
-service    Service?    @relation(fields: [serviceId], references: [id], onDelete: SetNull)
-subService SubService? @relation(fields: [subServiceId], references: [id], onDelete: SetNull)
+  clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinicUser ClinicUser  @relation(fields: [clinicUserId], references: [id], onDelete: Cascade)
+  service    Service?    @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  subService SubService? @relation(fields: [subServiceId], references: [id], onDelete: SetNull)
 
-@@index([clinicId, clinicUserId])
-@@index([clinicId, serviceId])
-@@index([clinicId, subServiceId])
-@@index([clinicId, isActive])
+  @@index([clinicId, clinicUserId])
+  @@index([clinicId, serviceId])
+  @@index([clinicId, subServiceId])
+  @@index([clinicId, isActive])
 }
 
 // ==========================================
 // 11.2. تخفیف‌ها و جایزه‌ها (کد تخفیف و کش‌بک)
 // ==========================================
 model DiscountCode {
-id          String  @id @default(uuid())
-clinicId    String
-code        String
-title       String
-description String? @db.Text
+  id          String  @id @default(uuid())
+  clinicId    String
+  code        String
+  title       String
+  description String? @db.Text
 
-type              RewardValueType @default(PERCENT)
-value             Float // درصد (۰-۱۰۰) یا مبلغ ثابت (تومان)
-minDiscountAmount Int? // حداقل مبلغ تخفیف (تومان)
-maxDiscountAmount Int? // سقف عددی / حداکثر مبلغ تخفیف (تومان)
+  type              RewardValueType @default(PERCENT)
+  value             Float
+  minDiscountAmount Int?
+  maxDiscountAmount Int?
 
-validFrom       DateTime // شروع اعتبار تخفیف (الزامی)
-validTo         DateTime // پایان اعتبار تخفیف (الزامی)
-serviceDateFrom DateTime? // شروع بازه تاریخ سرویس (اختیاری)
-serviceDateTo   DateTime? // پایان بازه تاریخ سرویس (اختیاری)
+  validFrom       DateTime
+  validTo         DateTime
+  serviceDateFrom DateTime?
+  serviceDateTo   DateTime?
 
-minInvoiceAmount  Int  @default(0) // حداقل هزینه فاکتور
-maxUsageCount     Int? // محدودیت کل دفعات استفاده (null = نامحدود)
-maxUsagePerClient Int? // محدودیت استفاده به ازای هر مراجع
-usedCount         Int  @default(0)
+  minInvoiceAmount  Int  @default(0)
+  maxUsageCount     Int?
+  maxUsagePerClient Int?
+  usedCount         Int  @default(0)
 
-minServicePrice Int? // حداقل قیمت سرویس
-maxServicePrice Int? // حداکثر قیمت سرویس
-minServiceCount Int? // حداقل تعداد سرویس
-maxServiceCount Int? // حداکثر تعداد سرویس
+  minServicePrice Int?
+  maxServicePrice Int?
+  minServiceCount Int?
+  maxServiceCount Int?
 
-allowWithCashback Boolean @default(false) // اجازه استفاده همزمان با کش‌بک
-sendSmsOnCreate   Boolean @default(false) // ارسال پیامک به کاربران منتخب (فعلاً Placeholder)
-isActive          Boolean @default(true)
+  allowWithCashback Boolean @default(false)
+  sendSmsOnCreate   Boolean @default(false)
+  isActive          Boolean @default(true)
 
-createdAt DateTime @default(now())
-updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-clinic      Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-services    Service[]            @relation("DiscountCodeServices")
-subServices SubService[]         @relation("DiscountCodeSubServices")
-clients     Client[]             @relation("DiscountCodeClients")
-staffs      ClinicUser[]         @relation("DiscountCodeStaffs")
-redemptions DiscountRedemption[]
-invoices    Invoice[]
+  clinic      Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  services    Service[]            @relation("DiscountCodeServices")
+  subServices SubService[]         @relation("DiscountCodeSubServices")
+  clients     Client[]             @relation("DiscountCodeClients")
+  staffs      ClinicUser[]         @relation("DiscountCodeStaffs")
+  redemptions DiscountRedemption[]
+  invoices    Invoice[]
 
-@@unique([clinicId, code])
-@@index([clinicId, isActive])
-@@index([clinicId, validFrom, validTo])
+  @@unique([clinicId, code])
+  @@index([clinicId, isActive])
+  @@index([clinicId, validFrom, validTo])
 }
 
 model DiscountRedemption {
-id             String   @id @default(uuid())
-clinicId       String
-discountCodeId String
-invoiceId      String
-clientId       String
-discountAmount Int
-createdAt      DateTime @default(now())
+  id             String   @id @default(uuid())
+  clinicId       String
+  discountCodeId String
+  invoiceId      String
+  clientId       String
+  discountAmount Int
+  createdAt      DateTime @default(now())
 
-clinic       Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-discountCode DiscountCode @relation(fields: [discountCodeId], references: [id], onDelete: Cascade)
-invoice      Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-client       Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clinic       Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  discountCode DiscountCode @relation(fields: [discountCodeId], references: [id], onDelete: Cascade)
+  invoice      Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  client       Client       @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
-@@index([clinicId, discountCodeId])
-@@index([discountCodeId, clientId])
-@@index([invoiceId])
+  @@index([clinicId, discountCodeId])
+  @@index([discountCodeId, clientId])
+  @@index([invoiceId])
 }
 
 model CashbackRule {
-id          String  @id @default(uuid())
-clinicId    String
-title       String
-description String? @db.Text
+  id          String  @id @default(uuid())
+  clinicId    String
+  title       String
+  description String? @db.Text
 
-type              RewardValueType @default(PERCENT)
-value             Float // درصد (۰-۱۰۰) یا مبلغ ثابت (تومان)
-maxCashbackAmount Int? // سقف مبلغ کش‌بک (تومان)
+  type              RewardValueType @default(PERCENT)
+  value             Float
+  maxCashbackAmount Int?
 
-validFrom DateTime // تاریخ شروع فعال بودن
-validTo   DateTime // تاریخ پایان فعال بودن
+  validFrom DateTime
+  validTo   DateTime
 
-allowWithDiscountCode Boolean @default(false) // اجازه استفاده همزمان با کد تخفیف
-isActive              Boolean @default(true)
+  allowWithDiscountCode Boolean @default(false)
+  isActive              Boolean @default(true)
 
-createdAt DateTime @default(now())
-updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-clinic             Clinic              @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-services           Service[]           @relation("CashbackRuleServices")
-subServices        SubService[]        @relation("CashbackRuleSubServices")
-walletTransactions WalletTransaction[]
+  clinic             Clinic              @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  services           Service[]           @relation("CashbackRuleServices")
+  subServices        SubService[]        @relation("CashbackRuleSubServices")
+  walletTransactions WalletTransaction[]
 
-@@index([clinicId, isActive])
-@@index([clinicId, validFrom, validTo])
+  @@index([clinicId, isActive])
+  @@index([clinicId, validFrom, validTo])
 }
 
 // ==========================================
 // 12. سیستم اطلاع‌رسانی، پیامک و تماس صوتی کاوه‌نگار
 // ==========================================
 model AdminSmsSetting {
-id                     String   @id @default(uuid())
-defaultSourceType      Int      @default(0)
-defaultFallBackMethod  Int      @default(0)
-clinicSmsUnitPriceRial Int      @default(2500)
-clinicVoicePriceRial   Int      @default(3500)
-webhookSecret          String?
-updatedAt              DateTime @default(now()) @updatedAt
+  id                     String   @id @default(uuid())
+  defaultSourceType      Int      @default(0)
+  defaultFallBackMethod  Int      @default(0)
+  clinicSmsUnitPriceRial Int      @default(2500)
+  clinicVoicePriceRial   Int      @default(3500)
+  webhookSecret          String?
+  updatedAt              DateTime @default(now()) @updatedAt
 }
 
 model SmsMessageCategory {
-id          String   @id @default(uuid())
-key         String   @unique
-title       String
-description String?  @db.Text
-buttons     Json     @default("[]")
-isActive    Boolean  @default(true)
-sortOrder   Int      @default(0)
-createdAt   DateTime @default(now())
-updatedAt   DateTime @default(now()) @updatedAt
+  id          String   @id @default(uuid())
+  key         String   @unique
+  title       String
+  description String?  @db.Text
+  buttons     Json     @default("[]")
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
 }
 
 model PlatformSmsTemplate {
-id                  String                    @id @default(uuid())
-key                 String                    @unique
-title               String
-templateName        String
-kavenegarTemplateId String?
-clinicIdPrefix      String?
-eventCategory       String                    @default("APPOINTMENT")
-sourceType          Int                       @default(0)
-sendMethod          Int                       @default(1)
-fallBackMethod      Int                       @default(0)
-switchTTL           Int?
-sourceUrl           String?
-sourceName          String?
-primaryLineNumber   String?
-secondaryLineNumber String?
-approvalStatus      SmsTemplateApprovalStatus @default(PendingReview)
-patternText         String                    @db.Text
-textMessage         String?                   @db.Text
-voiceMessage        String?                   @db.Text
-tokenMapping        Json                      @default("{}")
-isActive            Boolean                   @default(true)
-sortOrder           Int                       @default(0)
-createdAt           DateTime                  @default(now())
-updatedAt           DateTime                  @default(now()) @updatedAt
+  id                  String                    @id @default(uuid())
+  key                 String                    @unique
+  title               String
+  templateName        String
+  kavenegarTemplateId String?
+  clinicIdPrefix      String?
+  eventCategory       String                    @default("APPOINTMENT")
+  sourceType          Int                       @default(0)
+  sendMethod          Int                       @default(1)
+  fallBackMethod      Int                       @default(0)
+  switchTTL           Int?
+  sourceUrl           String?
+  sourceName          String?
+  primaryLineNumber   String?
+  secondaryLineNumber String?
+  approvalStatus      SmsTemplateApprovalStatus @default(PendingReview)
+  patternText         String                    @db.Text
+  textMessage         String?                   @db.Text
+  voiceMessage        String?                   @db.Text
+  tokenMapping        Json                      @default("{}")
+  isActive            Boolean                   @default(true)
+  sortOrder           Int                       @default(0)
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @default(now()) @updatedAt
 }
 
 model SmsPackage {
-id             String   @id @default(uuid())
-title          String
-description    String?  @db.Text
-smsCount       Int      @default(0)
-voiceCallCount Int      @default(0)
-priceRial      Int
-isActive       Boolean  @default(true)
-sortOrder      Int      @default(0)
-createdAt      DateTime @default(now())
-updatedAt      DateTime @default(now()) @updatedAt
+  id             String   @id @default(uuid())
+  title          String
+  description    String?  @db.Text
+  smsCount       Int      @default(0)
+  voiceCallCount Int      @default(0)
+  priceRial      Int
+  isActive       Boolean  @default(true)
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
 
-orders ClinicSmsPackageOrder[]
+  orders ClinicSmsPackageOrder[]
 }
 
 model ClinicSmsPackageOrder {
-id             String   @id @default(uuid())
-clinicId       String
-packageId      String
-smsCount       Int      @default(0)
-voiceCallCount Int      @default(0)
-salePriceRial  Int
-status         String   @default("COMPLETED")
-createdAt      DateTime @default(now())
+  id             String   @id @default(uuid())
+  clinicId       String
+  packageId      String
+  smsCount       Int      @default(0)
+  voiceCallCount Int      @default(0)
+  salePriceRial  Int
+  status         String   @default("COMPLETED")
+  createdAt      DateTime @default(now())
 
-clinic  Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-package SmsPackage @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  clinic  Clinic     @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  package SmsPackage @relation(fields: [packageId], references: [id], onDelete: Restrict)
 
-@@index([clinicId, createdAt])
-@@index([packageId])
+  @@index([clinicId, createdAt])
+  @@index([packageId])
 }
 
 model SmsWebhookEndpoint {
-id        String   @id @default(uuid())
-title     String
-eventType String   @default("INBOUND_SMS")
-url       String
-isActive  Boolean  @default(true)
-notes     String?  @db.Text
-createdAt DateTime @default(now())
-updatedAt DateTime @default(now()) @updatedAt
+  id        String   @id @default(uuid())
+  title     String
+  eventType String   @default("INBOUND_SMS")
+  url       String
+  isActive  Boolean  @default(true)
+  notes     String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 }
 
 model ClinicSmsSetting {
-id       String @id @default(uuid())
-clinicId String @unique
+  id       String @id @default(uuid())
+  clinicId String @unique
 
-appointmentBooked   Boolean @default(true)
-appointmentReminder Boolean @default(true)
-appointmentCanceled Boolean @default(true)
-appointmentEdited   Boolean @default(true)
-serviceRegistered   Boolean @default(true)
-paymentReceived     Boolean @default(true)
-surveySent          Boolean @default(false)
-birthdayGreeting    Boolean @default(false)
-fileRegistered      Boolean @default(true)
-discountCodeCreated Boolean @default(false)
-walletIncreased     Boolean @default(true)
-walletDecreased     Boolean @default(true)
+  appointmentBooked   Boolean @default(true)
+  appointmentReminder Boolean @default(true)
+  appointmentCanceled Boolean @default(true)
+  appointmentEdited   Boolean @default(true)
+  serviceRegistered   Boolean @default(true)
+  paymentReceived     Boolean @default(true)
+  surveySent          Boolean @default(false)
+  birthdayGreeting    Boolean @default(false)
+  fileRegistered      Boolean @default(true)
+  discountCodeCreated Boolean @default(false)
+  walletIncreased     Boolean @default(true)
+  walletDecreased     Boolean @default(true)
 
-clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
 }
 
 model CareSmsTemplate {
-id           String  @id @default(uuid())
-clinicId     String
-serviceId    String?
-subServiceId String?
+  id           String  @id @default(uuid())
+  clinicId     String
+  serviceId    String?
+  subServiceId String?
 
-title       String
-triggerType String
-offsetHours Int
-messageBody String  @db.Text
-isActive    Boolean @default(true)
+  title       String
+  triggerType String
+  offsetHours Int
+  messageBody String  @db.Text
+  isActive    Boolean @default(true)
 
-clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-service    Service?    @relation(fields: [serviceId], references: [id], onDelete: SetNull)
-subService SubService? @relation(fields: [subServiceId], references: [id], onDelete: SetNull)
+  clinic     Clinic      @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  service    Service?    @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  subService SubService? @relation(fields: [subServiceId], references: [id], onDelete: SetNull)
 }
 
 model BulkSmsCampaign {
-id            String    @id @default(uuid())
-clinicId      String
-title         String
-messageBody   String    @db.Text
-scheduledFor  DateTime?
-targetFilters Json?
+  id            String    @id @default(uuid())
+  clinicId      String
+  title         String
+  messageBody   String    @db.Text
+  scheduledFor  DateTime?
+  targetFilters Json?
 
-status    String
-createdAt DateTime @default(now())
+  status    String
+  createdAt DateTime @default(now())
 
-clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
 }
 
 model SmsLog {
-id                 String  @id @default(uuid())
-clinicId           String
-clientId           String?
-kavenegarMessageId String?
+  id                 String  @id @default(uuid())
+  clinicId           String
+  clientId           String?
+  kavenegarMessageId String?
 
-mobileNumber String
-title        String?
-messageBody  String  @db.Text
-partsCount   Int     @default(1)
+  mobileNumber String
+  title        String?
+  messageBody  String  @db.Text
+  partsCount   Int     @default(1)
 
-type   String
-status String
-sentAt DateTime @default(now())
+  type   String
+  status String
+  sentAt DateTime @default(now())
 
-clinic Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
-client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  clinic Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
 
-@@index([kavenegarMessageId])
+  @@index([kavenegarMessageId])
 }

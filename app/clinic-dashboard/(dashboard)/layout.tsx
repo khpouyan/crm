@@ -23,16 +23,24 @@ export default async function ClinicLayout({
     redirect("/clinic-dashboard/login");
   }
 
-  const [enabledModules, clinicPlanData] = await Promise.all([
-    getClinicEnabledModuleKeys(ctx.clinicId),
-    prisma.clinic.findUnique({
-      where: { id: ctx.clinicId },
-      select: {
-        planExpiresAt: true,
-        activePlan: { select: { name: true } },
-      },
-    }),
-  ]);
+  const [enabledModules, clinicPlanData, pendingBookingRequestsCount] =
+    await Promise.all([
+      getClinicEnabledModuleKeys(ctx.clinicId),
+      prisma.clinic.findUnique({
+        where: { id: ctx.clinicId },
+        select: {
+          planExpiresAt: true,
+          activePlan: { select: { name: true } },
+        },
+      }),
+      // تعداد درخواست‌های در انتظار بررسی + تماس‌گرفته‌شده‌های نهایی‌نشده
+      prisma.bookingRequest.count({
+        where: {
+          clinicId: ctx.clinicId,
+          status: { in: ["PENDING", "CONTACTED"] },
+        },
+      }),
+    ]);
 
   const daysRemaining = clinicPlanData?.planExpiresAt
     ? Math.max(
@@ -60,6 +68,7 @@ export default async function ClinicLayout({
     enabledModules,
     activeClinicUserId: ctx.clinicUserId,
     availableClinics: ctx.availableClinics,
+    pendingBookingRequestsCount,
   };
 
   return (
