@@ -9,6 +9,7 @@ import {
   CalendarClock,
   CalendarDays,
   ChartColumn,
+  Check,
   ChevronRight,
   ChevronsUpDown,
   CreditCard,
@@ -17,13 +18,13 @@ import {
   Gift,
   Landmark,
   LifeBuoy,
+  Loader2,
   Mail,
   Package,
   Percent,
   Settings2,
   SlidersHorizontal,
   Stethoscope,
-  User,
   Users,
   Wallet,
 } from "lucide-react"
@@ -59,7 +60,9 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { toastManager } from "@/components/ui/toast"
 import { LogoutButton } from "@/components/clinic-dashboard/common/logout-button"
+import { switchActiveClinicAction } from "@/app/clinic-dashboard/(auth)/login/clinic-auth"
 import { PermissionKey } from "@/lib/permissions"
 import { cn } from "@/lib/core/utils"
 
@@ -72,19 +75,21 @@ export interface SidebarUserProp {
   permissions: string[]
 }
 
+export interface SidebarClinicOption {
+  clinicUserId: string
+  clinicId: string
+  clinicName: string
+  isOwner: boolean
+  jobTitle: string
+}
+
 export interface SidebarClinicProp {
   name: string
   planName?: string
   daysRemaining?: number
   enabledModules?: string[]
   activeClinicUserId?: string
-  availableClinics?: Array<{
-    clinicUserId: string
-    clinicId: string
-    clinicName: string
-    jobTitle: string
-    isOwner: boolean
-  }>
+  availableClinics?: SidebarClinicOption[]
   pendingBookingRequestsCount?: number
 }
 
@@ -138,7 +143,8 @@ function getCurrentFullPathWithQuery(
 function isNavHrefActive(
   targetHref: string,
   pathname: string,
-  fullPath: string
+  fullPath: string,
+  allKnownHrefs?: string[]
 ): boolean {
   if (!targetHref || targetHref === "#") return false
 
@@ -146,7 +152,10 @@ function isNavHrefActive(
     return fullPath === targetHref
   }
 
-  if (pathname === "/clinic-dashboard/settings/panel" && fullPath.includes("?tab=files")) {
+  if (
+    pathname === "/clinic-dashboard/settings/panel" &&
+    fullPath.includes("?tab=files")
+  ) {
     return false
   }
 
@@ -154,7 +163,29 @@ function isNavHrefActive(
     return pathname === targetHref
   }
 
-  return pathname === targetHref || pathname.startsWith(`${targetHref}/`)
+  if (pathname === targetHref) {
+    return true
+  }
+
+  if (!pathname.startsWith(`${targetHref}/`)) {
+    return false
+  }
+
+  // اگر لینک دقیق‌تری در منو وجود دارد که با pathname هم‌خوان است، لینک والد را فعال نکن
+  if (allKnownHrefs && allKnownHrefs.length > 0) {
+    const hasMoreSpecificMatch = allKnownHrefs.some(
+      (href) =>
+        href !== targetHref &&
+        !href.includes("?") &&
+        href.startsWith(`${targetHref}/`) &&
+        (pathname === href || pathname.startsWith(`${href}/`))
+    )
+    if (hasMoreSpecificMatch) {
+      return false
+    }
+  }
+
+  return true
 }
 
 function collectGroupHrefs(group: NavGroupItem): string[] {
@@ -370,7 +401,6 @@ const SETTINGS_TOP_ITEMS: NavSingleItem[] = [
     name: "تنظیمات ظاهری",
     icon: SlidersHorizontal,
     href: "/clinic-dashboard/settings/panel",
-    requiredAnyPermissions: ["management.settings"],
   },
   {
     name: "تنظیمات پرونده‌ها",
@@ -416,7 +446,10 @@ const SETTINGS_APPOINTMENT_GROUPS: NavGroupItem[] = [
       {
         title: "مدیریت فضاها",
         href: "/clinic-dashboard/settings/appointments/spaces",
-        requiredAnyPermissions: ["appointments.settings", "management.settings"],
+        requiredAnyPermissions: [
+          "appointments.settings",
+          "management.settings",
+        ],
       },
       {
         title: "زمان‌بندی پرسنل",
@@ -439,7 +472,10 @@ const SETTINGS_APPOINTMENT_GROUPS: NavGroupItem[] = [
       {
         title: "نوبت‌دهی آنلاین",
         href: "/clinic-dashboard/settings/appointments/online-booking",
-        requiredAnyPermissions: ["appointments.settings", "management.settings"],
+        requiredAnyPermissions: [
+          "appointments.settings",
+          "management.settings",
+        ],
       },
     ],
   },
@@ -466,6 +502,16 @@ const BACK_TO_DASHBOARD_ITEMS: NavSingleItem[] = [
     icon: ArrowRight,
     href: "/clinic-dashboard",
   },
+]
+
+const ALL_KNOWN_NAV_HREFS: string[] = [
+  ...SINGLE_TOP_ITEMS.map((i) => i.href),
+  ...COLLAPSIBLE_GROUPS.flatMap((g) => collectGroupHrefs(g)),
+  ...SECONDARY_ITEMS.map((i) => i.href),
+  ...SETTINGS_TOP_ITEMS.map((i) => i.href),
+  ...SETTINGS_APPOINTMENT_GROUPS.flatMap((g) => collectGroupHrefs(g)),
+  ...SETTINGS_EXTRA_ITEMS.map((i) => i.href),
+  ...BACK_TO_DASHBOARD_ITEMS.map((i) => i.href),
 ]
 
 function hasAccessToItem(
@@ -498,38 +544,148 @@ function ClinicBrandHeader({
   clinic: SidebarClinicProp
   isSettingsMode?: boolean
 }) {
+  const { isMobile, setOpenMobile } = useSidebar()
+  const [switchingClinicUserId, setSwitchingClinicUserId] = React.useState<
+    string | null
+  >(null)
+  const availableClinics = clinic.availableClinics || []
+  const canSwitch = availableClinics.length > 1
+  const isSwitching = Boolean(switchingClinicUserId)
+
+  const handleSwitchClinic = async (target: SidebarClinicOption) => {
+    if (isSwitching || target.clinicUserId === clinic.activeClinicUserId) return
+    setSwitchingClinicUserId(target.clinicUserId)
+    try {
+      const res = await switchActiveClinicAction(target.clinicUserId)
+      if (res.success) {
+        if (isMobile) setOpenMobile(false)
+        toastManager.add({
+          type: "success",
+          title: "کلینیک فعال تغییر کرد",
+          description: `در حال ورود به ${target.clinicName}...`,
+        })
+        window.location.assign("/clinic-dashboard")
+      } else {
+        toastManager.add({
+          type: "error",
+          title: "خطا در تغییر کلینیک",
+          description: res.error || "مجوز دسترسی به این کلینیک را ندارید.",
+        })
+        setSwitchingClinicUserId(null)
+      }
+    } catch {
+      toastManager.add({
+        type: "error",
+        title: "خطای ارتباط با سرور",
+        description: "لطفاً دوباره تلاش کنید.",
+      })
+      setSwitchingClinicUserId(null)
+    }
+  }
+
+  const headerContent = (
+    <div className="flex w-full items-center gap-2.5 rounded-xl border border-sidebar-border bg-sidebar-accent/40 p-2 transition-colors hover:bg-sidebar-accent/70">
+      <div className="flex aspect-square size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
+        {isSwitching ? (
+          <Loader2 className="size-4 animate-spin" />
+        ) : isSettingsMode ? (
+          <Settings2 className="size-4" />
+        ) : (
+          <Building2 className="size-4" />
+        )}
+      </div>
+      <div className="grid min-w-0 flex-1 text-start leading-tight">
+        <span className="truncate text-sm font-bold text-sidebar-foreground">
+          {isSettingsMode ? "تنظیمات کلینیک" : clinic.name}
+        </span>
+        <div className="mt-0.5 flex items-center gap-1.5">
+          <span className="truncate text-[11px] text-muted-foreground">
+            {isSwitching
+              ? "در حال تعویض شعبه..."
+              : isSettingsMode
+                ? clinic.name
+                : clinic.planName || "پنل کلینیک"}
+          </span>
+          {!isSettingsMode &&
+          typeof clinic.daysRemaining === "number" &&
+          clinic.daysRemaining > 0 ? (
+            <Badge
+              variant="secondary"
+              className="h-4 px-1.5 text-[10px] font-normal tabular-nums"
+            >
+              {clinic.daysRemaining.toLocaleString("fa-IR")} روز
+            </Badge>
+          ) : null}
+        </div>
+      </div>
+      {canSwitch ? (
+        isSwitching ? (
+          <Loader2 className="ms-auto size-4 shrink-0 animate-spin text-primary" />
+        ) : (
+          <ChevronsUpDown className="ms-auto size-4 shrink-0 text-muted-foreground" />
+        )
+      ) : null}
+    </div>
+  )
+
+  if (!canSwitch) {
+    return (
+      <SidebarMenu>
+        <SidebarMenuItem className="p-1">{headerContent}</SidebarMenuItem>
+      </SidebarMenu>
+    )
+  }
+
   return (
     <SidebarMenu>
       <SidebarMenuItem className="p-1">
-        <div className="flex items-center gap-2.5 rounded-xl border border-sidebar-border bg-sidebar-accent/40 p-2 transition-colors">
-          <div className="flex aspect-square size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
-            {isSettingsMode ? (
-              <Settings2 className="size-4" />
-            ) : (
-              <User className="size-4" />
-            )}
-          </div>
-          <div className="grid min-w-0 flex-1 text-start leading-tight">
-            <span className="truncate text-sm font-bold text-sidebar-foreground">
-              {isSettingsMode ? "تنظیمات کلینیک" : clinic.name}
-            </span>
-            <div className="mt-0.5 flex items-center gap-1.5">
-              <span className="truncate text-[11px] text-muted-foreground">
-                {isSettingsMode ? clinic.name : clinic.planName || "پنل کلینیک"}
-              </span>
-              {!isSettingsMode &&
-              typeof clinic.daysRemaining === "number" &&
-              clinic.daysRemaining > 0 ? (
-                <Badge
-                  variant="secondary"
-                  className="h-4 px-1.5 text-[10px] font-normal tabular-nums"
-                >
-                  {clinic.daysRemaining.toLocaleString("fa-IR")} روز
-                </Badge>
-              ) : null}
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            className="w-full text-start outline-none"
+            disabled={isSwitching}
+          >
+            {headerContent}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            className="min-w-60 rounded-xl"
+            side={isMobile ? "bottom" : "left"}
+            align="start"
+            sideOffset={6}
+          >
+            <div className="px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground">
+              انتخاب شعبه / کلینیک فعال
             </div>
-          </div>
-        </div>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              {availableClinics.map((item) => {
+                const isCurrent = item.clinicUserId === clinic.activeClinicUserId
+                const isItemSwitching = switchingClinicUserId === item.clinicUserId
+                return (
+                  <DropdownMenuItem
+                    key={item.clinicUserId}
+                    disabled={isSwitching}
+                    onClick={() => handleSwitchClinic(item)}
+                    className="flex items-center justify-between gap-2 py-2"
+                  >
+                    <div className="grid min-w-0 flex-1 text-start leading-tight">
+                      <span className="truncate text-xs font-semibold">
+                        {item.clinicName}
+                      </span>
+                      <span className="truncate text-[10px] text-muted-foreground">
+                        {item.isOwner ? "مدیر کلینیک" : item.jobTitle}
+                      </span>
+                    </div>
+                    {isItemSwitching ? (
+                      <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
+                    ) : isCurrent ? (
+                      <Check className="size-4 shrink-0 text-primary" />
+                    ) : null}
+                  </DropdownMenuItem>
+                )
+              })}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </SidebarMenuItem>
     </SidebarMenu>
   )
@@ -573,7 +729,12 @@ function NavSingleList({
       ) : null}
       <SidebarMenu className="gap-1">
         {visibleItems.map((item) => {
-          const isActive = isNavHrefActive(item.href, pathname, fullPath)
+          const isActive = isNavHrefActive(
+            item.href,
+            pathname,
+            fullPath,
+            ALL_KNOWN_NAV_HREFS
+          )
           const badgeCount =
             item.badgeKey === "pendingBookingRequests"
               ? pendingBookingRequestsCount
@@ -633,7 +794,9 @@ function NavCollapsibleGroupRow({
 
   const hasActiveChild = React.useMemo(
     () =>
-      allGroupHrefs.some((href) => isNavHrefActive(href, pathname, fullPath)),
+      allGroupHrefs.some((href) =>
+        isNavHrefActive(href, pathname, fullPath, ALL_KNOWN_NAV_HREFS)
+      ),
     [allGroupHrefs, pathname, fullPath]
   )
 
@@ -688,7 +851,8 @@ function NavCollapsibleGroupRow({
                         const isLeafActive = isNavHrefActive(
                           leaf.href,
                           pathname,
-                          fullPath
+                          fullPath,
+                          ALL_KNOWN_NAV_HREFS
                         )
                         return (
                           <SidebarMenuSubButton
@@ -697,7 +861,9 @@ function NavCollapsibleGroupRow({
                             data-active={isLeafActive ? "" : undefined}
                             className={cn(
                               "h-8 rounded-md px-2.5 text-xs transition-colors duration-150",
-                              isLeafActive ? ACTIVE_ITEM_CLASS : INACTIVE_ITEM_CLASS
+                              isLeafActive
+                                ? ACTIVE_ITEM_CLASS
+                                : INACTIVE_ITEM_CLASS
                             )}
                             render={
                               <Link
@@ -720,7 +886,8 @@ function NavCollapsibleGroupRow({
               const isSubActive = isNavHrefActive(
                 sub.href || "#",
                 pathname,
-                fullPath
+                fullPath,
+                ALL_KNOWN_NAV_HREFS
               )
 
               return (
@@ -853,13 +1020,17 @@ function NavFooterUser({ user }: { user: SidebarUserProp }) {
             }
           >
             <Avatar className="size-8 rounded-lg">
-              {user.avatar ? <AvatarImage src={user.avatar} alt={user.name} /> : null}
+              {user.avatar ? (
+                <AvatarImage src={user.avatar} alt={user.name} />
+              ) : null}
               <AvatarFallback className="rounded-lg bg-primary/15 font-semibold text-primary dark:text-foreground">
                 {user.name.slice(0, 2)}
               </AvatarFallback>
             </Avatar>
             <div className="grid min-w-0 flex-1 text-start text-sm leading-tight">
-              <span className="truncate font-semibold text-sidebar-foreground">{user.name}</span>
+              <span className="truncate font-semibold text-sidebar-foreground">
+                {user.name}
+              </span>
               <span className="truncate text-[11px] text-muted-foreground">
                 {user.jobTitle}
               </span>
@@ -875,7 +1046,10 @@ function NavFooterUser({ user }: { user: SidebarUserProp }) {
             <DropdownMenuGroup>
               <DropdownMenuItem
                 render={
-                  <Link href="/clinic-dashboard/settings/panel" onClick={closeMobileIfNeeded} />
+                  <Link
+                    href="/clinic-dashboard/settings/panel"
+                    onClick={closeMobileIfNeeded}
+                  />
                 }
               >
                 <Settings2 className="size-4" />
@@ -883,7 +1057,10 @@ function NavFooterUser({ user }: { user: SidebarUserProp }) {
               </DropdownMenuItem>
               <DropdownMenuItem
                 render={
-                  <Link href="/clinic-dashboard/settings/panel" onClick={closeMobileIfNeeded} />
+                  <Link
+                    href="/clinic-dashboard/settings/panel"
+                    onClick={closeMobileIfNeeded}
+                  />
                 }
               >
                 <CreditCard className="size-4" />
