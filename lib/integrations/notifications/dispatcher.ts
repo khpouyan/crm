@@ -1,6 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/core/prisma";
 import { sendWebPushToUser } from "@/lib/integrations/web-push";
+import {
+  parseWebPushSettings,
+  type WebPushEventKey,
+} from "@/lib/domain/client-portal/web-push-config";
 
 export type NotificationChannel =
   | "IN_APP"
@@ -23,6 +27,7 @@ export interface DispatchNotificationInput {
   clinicId?: string | null;
   clientId?: string | null;
   type?: ClientNotificationType;
+  eventKey?: WebPushEventKey;
   title: string;
   body: string;
   url?: string;
@@ -32,10 +37,30 @@ export interface DispatchNotificationInput {
   skipInAppCreate?: boolean;
 }
 
+async function isWebPushEnabledForEvent(
+  clinicId?: string | null,
+  eventKey?: WebPushEventKey
+): Promise<boolean> {
+  if (!clinicId) return true;
+
+  try {
+    const clinic = await prisma.clinic.findUnique({
+      where: { id: clinicId },
+      select: { clientPortalConfig: true },
+    });
+    const settings = parseWebPushSettings(clinic?.clientPortalConfig);
+    if (!settings.enabled) return false;
+    if (eventKey && !settings[eventKey]) return false;
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * ارسال اعلان چندکاناله به یک مراجع
  * - IN_APP همیشه در دیتابیس ذخیره می‌شود (۱۰۰٪ پایدار در اینترنت ملی)
- * - WEB_PUSH به‌صورت غیرمسدودکننده و با تایم‌اوت ۵ ثانیه ارسال می‌شود
+ * - WEB_PUSH بر اساس تنظیمات وب پوش کلینیک و با تایم‌اوت محدود ارسال می‌شود
  * - کانال‌های پیام‌رسان (بله، تلگرام، واتساپ، اینستاگرام) آماده اتصال آداپتور هستند
  */
 export async function dispatchClientNotification(
@@ -66,17 +91,20 @@ export async function dispatchClientNotification(
   }
 
   if (channels.has("WEB_PUSH")) {
-    await sendWebPushToUser(input.userId, {
-      title: input.title,
-      body: input.body,
-      url: input.url ?? "/dashboard/inbox",
-    }).catch((err) => {
-      console.error("dispatchClientNotification WEB_PUSH error:", err);
-    });
+    const allowed = await isWebPushEnabledForEvent(
+      input.clinicId,
+      input.eventKey
+    );
+    if (allowed) {
+      await sendWebPushToUser(input.userId, {
+        title: input.title,
+        body: input.body,
+        url: input.url ?? "/dashboard/inbox",
+      }).catch((err) => {
+        console.error("dispatchClientNotification WEB_PUSH error:", err);
+      });
+    }
   }
-
-  // کانال‌های آینده (SMS / BALE / TELEGRAM / WHATSAPP / INSTAGRAM)
-  // در گام بعدی به آداپتور اختصاصی هر پلتفرم متصل می‌شوند.
 }
 
 export interface BulkNotificationRecipient {
@@ -91,6 +119,7 @@ export async function dispatchBulkClientNotifications(params: {
   clinicId: string;
   recipients: BulkNotificationRecipient[];
   type?: ClientNotificationType;
+  eventKey?: WebPushEventKey;
   title: string;
   body: string;
   url?: string;
@@ -132,7 +161,12 @@ export async function dispatchBulkClientNotifications(params: {
   }
 
   if (channels.has("WEB_PUSH")) {
-    // ارسال پوش در دسته‌های کوچک برای جلوگیری از فشار هم‌زمان
+    const allowed = await isWebPushEnabledForEvent(
+      params.clinicId,
+      params.eventKey
+    );
+    if (!allowed) return;
+
     const CHUNK_SIZE = 20;
     for (let i = 0; i < deduped.length; i += CHUNK_SIZE) {
       const chunk = deduped.slice(i, i + CHUNK_SIZE);

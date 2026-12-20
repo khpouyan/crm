@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
+  BellRing,
   CalendarClock,
   Check,
   FileImage,
@@ -34,6 +35,11 @@ import {
   DEFAULT_PROFILE_FIELDS,
   type ProfileFieldKey,
 } from "@/lib/domain/client-portal/profile-completeness";
+import {
+  WEB_PUSH_EVENT_OPTIONS,
+  type WebPushEventKey,
+  type WebPushSettings,
+} from "@/lib/domain/client-portal/web-push-config";
 import {
   saveClientPortalConfigAction,
   type ClientPortalConfigInput,
@@ -76,6 +82,9 @@ export function ClientPortalSettingsClient({
       ? initialConfig.profileRewardRequiredFields
       : DEFAULT_PROFILE_FIELDS
   );
+  const [webPushSettings, setWebPushSettings] = React.useState<WebPushSettings>(
+    initialConfig.webPushSettings
+  );
 
   const parsedRewardAmount = React.useMemo(() => {
     const num = Number(
@@ -88,6 +97,13 @@ export function ClientPortalSettingsClient({
     setRequiredFields((prev) =>
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
     );
+  }
+
+  function toggleWebPushEvent(key: WebPushEventKey, checked: boolean) {
+    setWebPushSettings((prev) => ({
+      ...prev,
+      [key]: checked,
+    }));
   }
 
   function handleSave(e: React.FormEvent) {
@@ -120,6 +136,7 @@ export function ClientPortalSettingsClient({
         profileRewardEnabled,
         profileRewardAmount: parsedRewardAmount,
         profileRewardRequiredFields: requiredFields,
+        webPushSettings,
       });
 
       if (!res.success) {
@@ -135,7 +152,7 @@ export function ClientPortalSettingsClient({
         type: "success",
         title: "تنظیمات ذخیره شد",
         description:
-          "تغییرات پرتال مراجعین بلافاصله روی پروفایل کلینیک اعمال شد.",
+          "تغییرات پرتال مراجعین و تنظیمات وب پوش بلافاصله اعمال شد.",
       });
       router.refresh();
     });
@@ -148,7 +165,7 @@ export function ClientPortalSettingsClient({
           تنظیمات پرتال مراجعین
         </h1>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-          مدیریت امکانات قابل‌مشاهده برای مراجعین «{clinicName}» در اپلیکیشن و پرتال اختصاصی (`/dashboard`)
+          مدیریت امکانات قابل‌مشاهده و اعلان‌های وب پوش برای مراجعین «{clinicName}» در پرتال اختصاصی
         </p>
       </div>
 
@@ -264,7 +281,69 @@ export function ClientPortalSettingsClient({
           </FieldGroup>
         </div>
 
-        {/* کارت ۲: پاداش تکمیل پروفایل */}
+        {/* کارت ۲: تنظیمات وب پوش (Web Push) */}
+        <div className="space-y-4 rounded-2xl border border-border/80 bg-card p-5 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                <BellRing className="size-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  تنظیمات وب پوش (Web Push)
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  مشخص کنید برای کدام رویدادها اعلان پوش نوتیفیکیشن به مرورگر یا موبایل مراجع ارسال شود
+                </p>
+              </div>
+            </div>
+
+            <Switch
+              id="web-push-master"
+              checked={webPushSettings.enabled}
+              onCheckedChange={(v) =>
+                setWebPushSettings((prev) => ({
+                  ...prev,
+                  enabled: Boolean(v),
+                }))
+              }
+            />
+          </div>
+
+          <div
+            className={cn(
+              "grid grid-cols-1 gap-3 sm:grid-cols-2 transition-opacity",
+              !webPushSettings.enabled && "pointer-events-none opacity-55"
+            )}
+          >
+            {WEB_PUSH_EVENT_OPTIONS.map((ev) => (
+              <div
+                key={ev.key}
+                className="flex items-start justify-between gap-3 rounded-xl border border-border/70 bg-muted/20 p-3.5"
+              >
+                <div className="space-y-1">
+                  <label
+                    htmlFor={`wp-${ev.key}`}
+                    className="cursor-pointer text-xs font-bold text-foreground"
+                  >
+                    {ev.label}
+                  </label>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    {ev.description}
+                  </p>
+                </div>
+                <Switch
+                  id={`wp-${ev.key}`}
+                  disabled={!webPushSettings.enabled}
+                  checked={Boolean(webPushSettings[ev.key])}
+                  onCheckedChange={(v) => toggleWebPushEvent(ev.key, Boolean(v))}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* کارت ۳: پاداش تکمیل پروفایل */}
         <div className="space-y-5 rounded-2xl border border-border/80 bg-card p-5 shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3.5">
             <div className="flex items-center gap-2.5">

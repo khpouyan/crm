@@ -119,11 +119,12 @@ export async function sandboxTopupClinicWalletAction(params: {
       return updated;
     });
 
-    void dispatchClientNotification({
+    await dispatchClientNotification({
       userId: user.id,
       clinicId: client.clinicId,
       clientId: client.id,
       type: "WALLET",
+      eventKey: "walletTransactions",
       title: notifTitle,
       body: notifBody,
       url: `/dashboard/clinics/${params.clinicId}?tab=wallet`,
@@ -324,11 +325,12 @@ export async function bookClientAppointmentAction(params: {
       });
     });
 
-    void dispatchClientNotification({
+    await dispatchClientNotification({
       userId: user.id,
       clinicId: params.clinicId,
       clientId: client.id,
       type: "APPOINTMENT",
+      eventKey: "appointmentBooked",
       title: notifTitle,
       body: notifBody,
       url: `/dashboard/clinics/${params.clinicId}?tab=appointments`,
@@ -477,11 +479,12 @@ export async function requestAppointmentRescheduleAction(params: {
       });
     });
 
-    void dispatchClientNotification({
+    await dispatchClientNotification({
       userId: user.id,
       clinicId: appointment.clinicId,
       clientId: appointment.clientId,
       type: "APPOINTMENT",
+      eventKey: "appointmentReschedule",
       title: notifTitle,
       body: notifBody,
       url: `/dashboard/clinics/${params.clinicId}?tab=appointments`,

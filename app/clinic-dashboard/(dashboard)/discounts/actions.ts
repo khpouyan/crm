@@ -166,7 +166,6 @@ export async function saveDiscountCodeAction(payload: DiscountCodePayload) {
         },
       })
 
-      // اطلاع‌رسانی درون‌برنامه‌ای و Web Push برای کد تخفیف فعال
       if (data.isActive) {
         const valueLabel =
           data.type === "PERCENT"
@@ -183,13 +182,14 @@ export async function saveDiscountCodeAction(payload: DiscountCodePayload) {
         })
 
         if (targetClients.length > 0) {
-          void dispatchBulkClientNotifications({
+          await dispatchBulkClientNotifications({
             clinicId: ctx.clinicId,
             recipients: targetClients.map((c) => ({
               userId: c.userId,
               clientId: c.id,
             })),
             type: "REWARD",
+            eventKey: "discountAndOffers",
             title: isExclusive
               ? `کد تخفیف اختصاصی از ${ctx.clinic.name}`
               : `آفر جدید در ${ctx.clinic.name}`,
@@ -329,13 +329,14 @@ export async function saveCashbackRuleAction(payload: CashbackRulePayload) {
         })
 
         if (targetClients.length > 0) {
-          void dispatchBulkClientNotifications({
+          await dispatchBulkClientNotifications({
             clinicId: ctx.clinicId,
             recipients: targetClients.map((c) => ({
               userId: c.userId,
               clientId: c.id,
             })),
             type: "REWARD",
+            eventKey: "discountAndOffers",
             title: `جشنواره کش‌بک جدید در ${ctx.clinic.name}`,
             body: `${data.title} — ${valueLabel} شارژ هدیه کیف پول روی خدمات مشمول`,
             url: `/dashboard/clinics/${ctx.clinicId}?tab=offers`,

@@ -8,6 +8,8 @@ import { getCurrentClinicContext } from "@/lib/auth/session";
 import { canAccessServiceCategory, hasPermission } from "@/lib/permissions";
 import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import { normalizeIranPhone } from "@/lib/localization/iranian-mobile";
+import { toPersianDigits } from "@/lib/localization/persian-date";
+import { formatJalali } from "@/lib/localization/jalali";
 import {
   evaluateAppointmentSlot,
   findAvailableSlotsForDate,
@@ -15,6 +17,7 @@ import {
   type AvailableSlotSuggestion,
   type ValidationIssue,
 } from "@/lib/domain/scheduling/availability";
+import { dispatchClientNotification } from "@/lib/integrations/notifications/dispatcher";
 
 const CALENDAR_PATH = "/clinic-dashboard/calendar";
 
@@ -505,8 +508,28 @@ export async function upsertAppointmentAction(
       return created.id;
     });
 
+    await dispatchClientNotification({
+      userId: client.userId,
+      clinicId: ctx.clinicId,
+      clientId: client.id,
+      type: "APPOINTMENT",
+      eventKey: isEdit ? "appointmentUpdated" : "appointmentBooked",
+      title: isEdit
+        ? `ویرایش نوبت در ${ctx.clinic.name}`
+        : `ثبت نوبت جدید در ${ctx.clinic.name}`,
+      body: isEdit
+        ? `نوبت «${service.title}» شما به تاریخ ${toPersianDigits(
+            resolvedDate.jalaliDisplay
+          )} ساعت ${toPersianDigits(evaluation.computed.startTime)} به‌روزرسانی شد.`
+        : `نوبت «${service.title}» شما برای تاریخ ${toPersianDigits(
+            resolvedDate.jalaliDisplay
+          )} ساعت ${toPersianDigits(evaluation.computed.startTime)} ثبت شد.`,
+      url: `/dashboard/clinics/${ctx.clinicId}?tab=appointments`,
+    });
+
     revalidatePath(CALENDAR_PATH);
     revalidatePath("/clinic-dashboard");
+    revalidatePath(`/dashboard/clinics/${ctx.clinicId}`);
 
     return {
       success: true,
@@ -635,9 +658,13 @@ export async function updateAppointmentStatusAction(params: {
         id: true,
         serviceId: true,
         clientId: true,
+        date: true,
+        startTime: true,
         depositAmount: true,
         depositPolicy: true,
         depositStatus: true,
+        service: { select: { title: true } },
+        client: { select: { userId: true } },
       },
     });
 
@@ -711,9 +738,37 @@ export async function updateAppointmentStatusAction(params: {
       });
     });
 
+    if (
+      params.status === AppointmentStatus.CONFIRMED ||
+      params.status === AppointmentStatus.CANCELED
+    ) {
+      const jalaliDate = formatJalali(existing.date);
+      const isCanceled = params.status === AppointmentStatus.CANCELED;
+
+      await dispatchClientNotification({
+        userId: existing.client.userId,
+        clinicId: ctx.clinicId,
+        clientId: existing.clientId,
+        type: "APPOINTMENT",
+        eventKey: isCanceled ? "appointmentCanceled" : "appointmentUpdated",
+        title: isCanceled
+          ? `لغو نوبت در ${ctx.clinic.name}`
+          : `تایید نوبت در ${ctx.clinic.name}`,
+        body: isCanceled
+          ? `نوبت «${existing.service.title}» شما در تاریخ ${jalaliDate} ساعت ${toPersianDigits(
+              existing.startTime
+            )} لغو شد.`
+          : `نوبت «${existing.service.title}» شما برای تاریخ ${jalaliDate} ساعت ${toPersianDigits(
+              existing.startTime
+            )} توسط کلینیک تایید شد.`,
+        url: `/dashboard/clinics/${ctx.clinicId}?tab=appointments`,
+      });
+    }
+
     revalidatePath(CALENDAR_PATH);
     revalidatePath("/clinic-dashboard");
     revalidatePath("/clinic-dashboard/clients");
+    revalidatePath(`/dashboard/clinics/${ctx.clinicId}`);
     return { success: true };
   } catch (err: unknown) {
     return {

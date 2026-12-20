@@ -2,7 +2,7 @@ import { sendNotification, setVapidDetails } from "web-push";
 import { prisma } from "@/lib/core/prisma";
 
 let vapidConfigured = false;
-const WEB_PUSH_TIMEOUT_MS = 5000;
+const WEB_PUSH_TIMEOUT_MS = 4000;
 
 function ensureVapidConfigured(): boolean {
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();

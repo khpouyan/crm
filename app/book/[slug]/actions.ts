@@ -10,6 +10,7 @@ import {
   normalizeIranPhone,
 } from "@/lib/localization/iranian-mobile";
 import { isValidNationalId } from "@/lib/localization/national-id";
+import { toPersianDigits } from "@/lib/localization/persian-date";
 import {
   evaluateAppointmentSlot,
   findAvailableSlotsForDate,
@@ -24,6 +25,7 @@ import {
   type ChainServiceRequest,
 } from "@/lib/domain/scheduling/chain-solver";
 import { sendOTPWithKavenegar } from "@/lib/integrations/kavenegar/kavenegar";
+import { dispatchClientNotification } from "@/lib/integrations/notifications/dispatcher";
 import type { StaffDepositRuleItem } from "@/app/clinic-dashboard/(dashboard)/settings/appointments/online-booking/actions";
 
 export interface PublicSlotOption {
@@ -809,7 +811,7 @@ export async function submitOnlineBookingAction(
       };
     }
 
-    await prisma.$transaction(async (tx) => {
+    const bookedClient = await prisma.$transaction(async (tx) => {
       let user = await tx.user.findUnique({ where: { phone: cleanPhone } });
 
       if (!user) {
@@ -919,9 +921,35 @@ export async function submitOnlineBookingAction(
           },
         });
       }
+
+      return { userId: user.id, clientId: client.id };
     });
 
+    const firstEv = evaluatedItems[0];
+    if (firstEv) {
+      await dispatchClientNotification({
+        userId: bookedClient.userId,
+        clinicId,
+        clientId: bookedClient.clientId,
+        type: "APPOINTMENT",
+        eventKey: "appointmentBooked",
+        title: `ثبت نوبت آنلاین در ${setting.clinic.name}`,
+        body:
+          evaluatedItems.length > 1
+            ? `${toPersianDigits(
+                String(evaluatedItems.length)
+              )} نوبت شما برای تاریخ ${toPersianDigits(
+                firstEv.jalaliDate
+              )} ساعت ${toPersianDigits(firstEv.computed.startTime)} ثبت شد.`
+            : `نوبت «${firstEv.serviceTitle}» شما برای تاریخ ${toPersianDigits(
+                firstEv.jalaliDate
+              )} ساعت ${toPersianDigits(firstEv.computed.startTime)} ثبت شد.`,
+        url: `/dashboard/clinics/${clinicId}?tab=appointments`,
+      });
+    }
+
     revalidatePath("/clinic-dashboard/calendar");
+    revalidatePath(`/dashboard/clinics/${clinicId}`);
 
     return {
       success: true,

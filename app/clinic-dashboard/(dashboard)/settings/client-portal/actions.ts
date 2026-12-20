@@ -10,6 +10,10 @@ import {
   DEFAULT_PROFILE_FIELDS,
   type ProfileFieldKey,
 } from "@/lib/domain/client-portal/profile-completeness";
+import {
+  DEFAULT_WEB_PUSH_SETTINGS,
+  type WebPushSettings,
+} from "@/lib/domain/client-portal/web-push-config";
 
 const SETTINGS_PATH = "/clinic-dashboard/settings/client-portal";
 
@@ -25,6 +29,7 @@ export interface ClientPortalConfigInput {
   profileRewardEnabled: boolean;
   profileRewardAmount: number;
   profileRewardRequiredFields: ProfileFieldKey[];
+  webPushSettings: WebPushSettings;
 }
 
 export async function saveClientPortalConfigAction(
@@ -93,6 +98,17 @@ export async function saveClientPortalConfigAction(
         ? (clinic.clientPortalConfig as Record<string, unknown>)
         : {};
 
+    const wp = input.webPushSettings ?? DEFAULT_WEB_PUSH_SETTINGS;
+    const cleanWebPushSettings: WebPushSettings = {
+      enabled: Boolean(wp.enabled),
+      appointmentBooked: Boolean(wp.appointmentBooked),
+      appointmentUpdated: Boolean(wp.appointmentUpdated),
+      appointmentCanceled: Boolean(wp.appointmentCanceled),
+      appointmentReschedule: Boolean(wp.appointmentReschedule),
+      discountAndOffers: Boolean(wp.discountAndOffers),
+      walletTransactions: Boolean(wp.walletTransactions),
+    };
+
     const nextConfig = {
       ...existingConfig,
       allowAttachmentsView: Boolean(input.allowAttachmentsView),
@@ -105,6 +121,7 @@ export async function saveClientPortalConfigAction(
         cleanRequiredFields.length > 0
           ? cleanRequiredFields
           : DEFAULT_PROFILE_FIELDS,
+      webPushSettings: cleanWebPushSettings,
     };
 
     await prisma.clinic.update({

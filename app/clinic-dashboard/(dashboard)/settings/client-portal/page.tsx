@@ -7,6 +7,7 @@ import {
   DEFAULT_PROFILE_FIELDS,
   type ProfileFieldKey,
 } from "@/lib/domain/client-portal/profile-completeness";
+import { parseWebPushSettings } from "@/lib/domain/client-portal/web-push-config";
 import { ClientPortalSettingsClient } from "@/components/clinic-dashboard/settings/client-portal-settings-client";
 
 export const metadata = {
@@ -77,6 +78,7 @@ export default async function ClientPortalSettingsPage() {
             : 0,
         profileRewardRequiredFields:
           parsedFields.length > 0 ? parsedFields : DEFAULT_PROFILE_FIELDS,
+        webPushSettings: parseWebPushSettings(clinic.clientPortalConfig),
       }}
     />
   );
