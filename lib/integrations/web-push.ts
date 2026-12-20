@@ -2,6 +2,7 @@ import { sendNotification, setVapidDetails } from "web-push";
 import { prisma } from "@/lib/core/prisma";
 
 let vapidConfigured = false;
+const WEB_PUSH_TIMEOUT_MS = 5000;
 
 function ensureVapidConfigured(): boolean {
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
@@ -29,6 +30,7 @@ export interface WebPushPayload {
 
 /**
  * ارسال پوش نوتیفیکیشن به تمام دستگاه‌های ثبت‌شده یک کاربر
+ * با تایم‌اوت محدود برای جلوگیری از کندی در زمان اختلال اینترنت بین‌الملل
  */
 export async function sendWebPushToUser(
   userId: string,
@@ -55,7 +57,7 @@ export async function sendWebPushToUser(
   let sent = 0;
   let failed = 0;
 
-  await Promise.all(
+  await Promise.allSettled(
     subscriptions.map(async (sub) => {
       try {
         await sendNotification(
@@ -70,7 +72,10 @@ export async function sendWebPushToUser(
             title: payload.title,
             body: payload.body,
             url: payload.url ?? "/dashboard/inbox",
-          })
+          }),
+          {
+            timeout: WEB_PUSH_TIMEOUT_MS,
+          }
         );
         sent += 1;
       } catch (err: unknown) {

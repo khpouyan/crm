@@ -14,6 +14,7 @@ import {
   resolveCalendarDate,
   type AvailableSlotSuggestion,
 } from "@/lib/domain/scheduling/availability";
+import { dispatchClientNotification } from "@/lib/integrations/notifications/dispatcher";
 
 const MIN_TOPUP_TOMAN = 10_000;
 const MAX_TOPUP_TOMAN = 100_000_000;
@@ -79,6 +80,11 @@ export async function sandboxTopupClinicWalletAction(params: {
       };
     }
 
+    const notifTitle = "کیف پول شما شارژ شد";
+    const notifBody = `مبلغ ${toPersianDigits(
+      amount.toLocaleString("en-US")
+    )} تومان به کیف پول شما در «${client.clinic.name}» اضافه شد.`;
+
     const updatedClient = await prisma.$transaction(async (tx) => {
       const updated = await tx.client.update({
         where: { id: client.id },
@@ -105,14 +111,24 @@ export async function sandboxTopupClinicWalletAction(params: {
           clientId: client.id,
           userId: user.id,
           type: "WALLET",
-          title: "کیف پول شما شارژ شد",
-          body: `مبلغ ${toPersianDigits(
-            amount.toLocaleString("en-US")
-          )} تومان به کیف پول شما در «${client.clinic.name}» اضافه شد.`,
+          title: notifTitle,
+          body: notifBody,
         },
       });
 
       return updated;
+    });
+
+    void dispatchClientNotification({
+      userId: user.id,
+      clinicId: client.clinicId,
+      clientId: client.id,
+      type: "WALLET",
+      title: notifTitle,
+      body: notifBody,
+      url: `/dashboard/clinics/${params.clinicId}?tab=wallet`,
+      channels: ["WEB_PUSH"],
+      skipInAppCreate: true,
     });
 
     revalidatePath("/dashboard");
@@ -261,6 +277,13 @@ export async function bookClientAppointmentAction(params: {
       };
     }
 
+    const notifTitle = "درخواست نوبت شما ثبت شد";
+    const notifBody = `نوبت شما برای تاریخ ${toPersianDigits(
+      resolvedDate.jalaliDisplay
+    )} ساعت ${toPersianDigits(
+      evalRes.computed.startTime
+    )} در «${client.clinic.name}» ثبت شد و در انتظار تایید کلینیک است.`;
+
     await prisma.$transaction(async (tx) => {
       await tx.appointment.create({
         data: {
@@ -295,14 +318,22 @@ export async function bookClientAppointmentAction(params: {
           clientId: client.id,
           userId: user.id,
           type: "APPOINTMENT",
-          title: "درخواست نوبت شما ثبت شد",
-          body: `نوبت شما برای تاریخ ${toPersianDigits(
-            resolvedDate.jalaliDisplay
-          )} ساعت ${toPersianDigits(
-            evalRes.computed!.startTime
-          )} در «${client.clinic.name}» ثبت شد و در انتظار تایید کلینیک است.`,
+          title: notifTitle,
+          body: notifBody,
         },
       });
+    });
+
+    void dispatchClientNotification({
+      userId: user.id,
+      clinicId: params.clinicId,
+      clientId: client.id,
+      type: "APPOINTMENT",
+      title: notifTitle,
+      body: notifBody,
+      url: `/dashboard/clinics/${params.clinicId}?tab=appointments`,
+      channels: ["WEB_PUSH"],
+      skipInAppCreate: true,
     });
 
     revalidatePath("/dashboard");
@@ -413,6 +444,13 @@ export async function requestAppointmentRescheduleAction(params: {
       };
     }
 
+    const notifTitle = "درخواست جابه‌جایی نوبت ثبت شد";
+    const notifBody = `درخواست تغییر نوبت شما به تاریخ ${toPersianDigits(
+      resolvedDate.jalaliDisplay
+    )} ساعت ${toPersianDigits(params.requestedStartTime)} برای «${
+      appointment.clinic.name
+    }» ارسال شد.`;
+
     await prisma.$transaction(async (tx) => {
       await tx.appointmentRescheduleRequest.create({
         data: {
@@ -433,14 +471,22 @@ export async function requestAppointmentRescheduleAction(params: {
           clientId: appointment.clientId,
           userId: user.id,
           type: "APPOINTMENT",
-          title: "درخواست جابه‌جایی نوبت ثبت شد",
-          body: `درخواست تغییر نوبت شما به تاریخ ${toPersianDigits(
-            resolvedDate.jalaliDisplay
-          )} ساعت ${toPersianDigits(params.requestedStartTime)} برای «${
-            appointment.clinic.name
-          }» ارسال شد.`,
+          title: notifTitle,
+          body: notifBody,
         },
       });
+    });
+
+    void dispatchClientNotification({
+      userId: user.id,
+      clinicId: appointment.clinicId,
+      clientId: appointment.clientId,
+      type: "APPOINTMENT",
+      title: notifTitle,
+      body: notifBody,
+      url: `/dashboard/clinics/${params.clinicId}?tab=appointments`,
+      channels: ["WEB_PUSH"],
+      skipInAppCreate: true,
     });
 
     revalidatePath("/dashboard");

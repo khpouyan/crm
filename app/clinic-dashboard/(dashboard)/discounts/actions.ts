@@ -7,6 +7,8 @@ import { prisma } from "@/lib/core/prisma"
 import { getCurrentClinicContext } from "@/lib/auth/session"
 import { hasPermission } from "@/lib/permissions"
 import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
+import { toPersianDigits } from "@/lib/localization/persian-date"
+import { dispatchBulkClientNotifications } from "@/lib/integrations/notifications/dispatcher"
 
 export interface DiscountCodePayload {
   id?: string
@@ -164,13 +166,43 @@ export async function saveDiscountCodeAction(payload: DiscountCodePayload) {
         },
       })
 
-      // TODO: ارسال پیامک اطلاع‌رسانی کد تخفیف به مراجعین منتخب پس از تکمیل تنظیمات پیامک
-      if (data.sendSmsOnCreate) {
-        // Placeholder: فعلاً بدون ارسال پیامک و بدون کسر اعتبار
+      // اطلاع‌رسانی درون‌برنامه‌ای و Web Push برای کد تخفیف فعال
+      if (data.isActive) {
+        const valueLabel =
+          data.type === "PERCENT"
+            ? `${toPersianDigits(String(data.value))}٪`
+            : `${toPersianDigits(data.value.toLocaleString("en-US"))} تومان`
+
+        const isExclusive = payload.clientIds.length > 0
+        const targetClients = await prisma.client.findMany({
+          where: isExclusive
+            ? { clinicId: ctx.clinicId, id: { in: payload.clientIds } }
+            : { clinicId: ctx.clinicId },
+          select: { id: true, userId: true },
+          take: isExclusive ? undefined : 500,
+        })
+
+        if (targetClients.length > 0) {
+          void dispatchBulkClientNotifications({
+            clinicId: ctx.clinicId,
+            recipients: targetClients.map((c) => ({
+              userId: c.userId,
+              clientId: c.id,
+            })),
+            type: "REWARD",
+            title: isExclusive
+              ? `کد تخفیف اختصاصی از ${ctx.clinic.name}`
+              : `آفر جدید در ${ctx.clinic.name}`,
+            body: `${data.title} (${valueLabel} تخفیف) — کد: ${data.code}`,
+            url: `/dashboard/clinics/${ctx.clinicId}?tab=offers`,
+            metadata: { discountCode: data.code, isExclusive },
+          })
+        }
       }
     }
 
     revalidatePath("/clinic-dashboard/discounts")
+    revalidatePath(`/dashboard/clinics/${ctx.clinicId}`)
     return { success: true }
   } catch (err) {
     if (
@@ -194,6 +226,7 @@ export async function toggleDiscountCodeStatusAction(id: string, isActive: boole
       data: { isActive },
     })
     revalidatePath("/clinic-dashboard/discounts")
+    revalidatePath(`/dashboard/clinics/${ctx.clinicId}`)
     return { success: true }
   } catch (err) {
     return {
@@ -210,6 +243,7 @@ export async function deleteDiscountCodeAction(id: string) {
       where: { id, clinicId: ctx.clinicId },
     })
     revalidatePath("/clinic-dashboard/discounts")
+    revalidatePath(`/dashboard/clinics/${ctx.clinicId}`)
     return { success: true }
   } catch (err) {
     return {
@@ -281,9 +315,37 @@ export async function saveCashbackRuleAction(payload: CashbackRulePayload) {
           subServices: { connect: payload.subServiceIds.map((id) => ({ id })) },
         },
       })
+
+      if (data.isActive) {
+        const valueLabel =
+          data.type === "PERCENT"
+            ? `${toPersianDigits(String(data.value))}٪`
+            : `${toPersianDigits(data.value.toLocaleString("en-US"))} تومان`
+
+        const targetClients = await prisma.client.findMany({
+          where: { clinicId: ctx.clinicId },
+          select: { id: true, userId: true },
+          take: 500,
+        })
+
+        if (targetClients.length > 0) {
+          void dispatchBulkClientNotifications({
+            clinicId: ctx.clinicId,
+            recipients: targetClients.map((c) => ({
+              userId: c.userId,
+              clientId: c.id,
+            })),
+            type: "REWARD",
+            title: `جشنواره کش‌بک جدید در ${ctx.clinic.name}`,
+            body: `${data.title} — ${valueLabel} شارژ هدیه کیف پول روی خدمات مشمول`,
+            url: `/dashboard/clinics/${ctx.clinicId}?tab=offers`,
+          })
+        }
+      }
     }
 
     revalidatePath("/clinic-dashboard/discounts")
+    revalidatePath(`/dashboard/clinics/${ctx.clinicId}`)
     return { success: true }
   } catch (err) {
     return {
@@ -301,6 +363,7 @@ export async function toggleCashbackRuleStatusAction(id: string, isActive: boole
       data: { isActive },
     })
     revalidatePath("/clinic-dashboard/discounts")
+    revalidatePath(`/dashboard/clinics/${ctx.clinicId}`)
     return { success: true }
   } catch (err) {
     return {
@@ -317,6 +380,7 @@ export async function deleteCashbackRuleAction(id: string) {
       where: { id, clinicId: ctx.clinicId },
     })
     revalidatePath("/clinic-dashboard/discounts")
+    revalidatePath(`/dashboard/clinics/${ctx.clinicId}`)
     return { success: true }
   } catch (err) {
     return {
