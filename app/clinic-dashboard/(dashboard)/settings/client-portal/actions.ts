@@ -11,7 +11,9 @@ import {
   type ProfileFieldKey,
 } from "@/lib/domain/client-portal/profile-completeness";
 import {
+  DEFAULT_REMINDER_SETTINGS,
   DEFAULT_WEB_PUSH_SETTINGS,
+  type AppointmentReminderSettings,
   type WebPushSettings,
 } from "@/lib/domain/client-portal/web-push-config";
 
@@ -30,6 +32,7 @@ export interface ClientPortalConfigInput {
   profileRewardAmount: number;
   profileRewardRequiredFields: ProfileFieldKey[];
   webPushSettings: WebPushSettings;
+  reminderSettings: AppointmentReminderSettings;
 }
 
 export async function saveClientPortalConfigAction(
@@ -105,8 +108,22 @@ export async function saveClientPortalConfigAction(
       appointmentUpdated: Boolean(wp.appointmentUpdated),
       appointmentCanceled: Boolean(wp.appointmentCanceled),
       appointmentReschedule: Boolean(wp.appointmentReschedule),
+      appointmentReminder: Boolean(wp.appointmentReminder),
       discountAndOffers: Boolean(wp.discountAndOffers),
       walletTransactions: Boolean(wp.walletTransactions),
+    };
+
+    const rm = input.reminderSettings ?? DEFAULT_REMINDER_SETTINGS;
+    const parsedHours = Number(rm.hoursBefore);
+    const cleanReminderSettings: AppointmentReminderSettings = {
+      enabled: Boolean(rm.enabled),
+      hoursBefore:
+        Number.isFinite(parsedHours) && parsedHours >= 1 && parsedHours <= 168
+          ? Math.floor(parsedHours)
+          : 24,
+      allowClientConfirm: Boolean(rm.allowClientConfirm),
+      allowClientCancelRequest: Boolean(rm.allowClientCancelRequest),
+      sendViaWebPush: Boolean(rm.sendViaWebPush),
     };
 
     const nextConfig = {
@@ -122,6 +139,7 @@ export async function saveClientPortalConfigAction(
           ? cleanRequiredFields
           : DEFAULT_PROFILE_FIELDS,
       webPushSettings: cleanWebPushSettings,
+      reminderSettings: cleanReminderSettings,
     };
 
     await prisma.clinic.update({

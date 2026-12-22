@@ -8,12 +8,14 @@ import {
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClientUser } from "@/lib/auth/client-session";
 import { toPersianDigits } from "@/lib/localization/persian-date";
+import { formatJalali } from "@/lib/localization/jalali";
 import {
   evaluateAppointmentSlot,
   findAvailableSlotsForDate,
   resolveCalendarDate,
   type AvailableSlotSuggestion,
 } from "@/lib/domain/scheduling/availability";
+import { parseAppointmentReminderSettings } from "@/lib/domain/client-portal/web-push-config";
 import { dispatchClientNotification } from "@/lib/integrations/notifications/dispatcher";
 
 const MIN_TOPUP_TOMAN = 10_000;
@@ -283,7 +285,7 @@ export async function bookClientAppointmentAction(params: {
       resolvedDate.jalaliDisplay
     )} ساعت ${toPersianDigits(
       evalRes.computed.startTime
-    )} در «${client.clinic.name}» ثبت شد و در انتظار تایید کلینیک است.`;
+    )} ثبت شد و در انتظار تایید کلینیک است.`;
 
     await prisma.$transaction(async (tx) => {
       await tx.appointment.create({
@@ -295,6 +297,7 @@ export async function bookClientAppointmentAction(params: {
           therapistId: cleanTherapistId,
           spaceId: evalRes.resolvedSpaceId,
           bookingSource: AppointmentBookingSource.AUTO,
+          channel: "CLIENT_PORTAL",
           status: AppointmentStatus.PENDING,
           date: resolvedDate.utcMidnight,
           arrivalTime: evalRes.computed!.arrivalTime,
@@ -449,9 +452,7 @@ export async function requestAppointmentRescheduleAction(params: {
     const notifTitle = "درخواست جابه‌جایی نوبت ثبت شد";
     const notifBody = `درخواست تغییر نوبت شما به تاریخ ${toPersianDigits(
       resolvedDate.jalaliDisplay
-    )} ساعت ${toPersianDigits(params.requestedStartTime)} برای «${
-      appointment.clinic.name
-    }» ارسال شد.`;
+    )} ساعت ${toPersianDigits(params.requestedStartTime)} ارسال شد.`;
 
     await prisma.$transaction(async (tx) => {
       await tx.appointmentRescheduleRequest.create({
@@ -501,6 +502,178 @@ export async function requestAppointmentRescheduleAction(params: {
     return {
       success: false,
       error: "خطا در ثبت درخواست جابه‌جایی. لطفاً دوباره تلاش کنید.",
+    };
+  }
+}
+
+export async function confirmClientAppointmentAction(params: {
+  clinicId: string;
+  appointmentId: string;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const user = await getCurrentClientUser();
+    if (!user) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
+
+    const appointment = await prisma.appointment.findFirst({
+      where: {
+        id: params.appointmentId,
+        clinicId: params.clinicId,
+        client: { userId: user.id },
+      },
+      select: {
+        id: true,
+        clientId: true,
+        status: true,
+        date: true,
+        startTime: true,
+        service: { select: { title: true } },
+        clinic: { select: { name: true, clientPortalConfig: true } },
+      },
+    });
+
+    if (!appointment) {
+      return { success: false, error: "نوبت موردنظر یافت نشد." };
+    }
+
+    const reminderCfg = parseAppointmentReminderSettings(
+      appointment.clinic.clientPortalConfig
+    );
+    if (!reminderCfg.allowClientConfirm) {
+      return {
+        success: false,
+        error: "امکان تایید حضور برای این کلینیک فعال نیست.",
+      };
+    }
+
+    if (
+      appointment.status !== AppointmentStatus.PENDING &&
+      appointment.status !== AppointmentStatus.CONFIRMED
+    ) {
+      return {
+        success: false,
+        error: "امکان تایید حضور برای این وضعیت نوبت وجود ندارد.",
+      };
+    }
+
+    await prisma.appointment.update({
+      where: { id: appointment.id },
+      data: {
+        clientConfirmedAt: new Date(),
+        clientCancelRequestedAt: null,
+        clientCancelReason: null,
+      },
+    });
+
+    await dispatchClientNotification({
+      userId: user.id,
+      clinicId: params.clinicId,
+      clientId: appointment.clientId,
+      type: "APPOINTMENT",
+      eventKey: "appointmentUpdated",
+      title: "حضور شما تایید شد",
+      body: `حضور شما برای نوبت «${appointment.service.title}» در تاریخ ${formatJalali(
+        appointment.date
+      )} ساعت ${toPersianDigits(appointment.startTime)} ثبت شد.`,
+      url: `/dashboard/clinics/${params.clinicId}?tab=appointments`,
+    });
+
+    revalidatePath("/dashboard");
+    revalidatePath(`/dashboard/clinics/${params.clinicId}`);
+    revalidatePath("/clinic-dashboard/calendar");
+    return { success: true };
+  } catch (err) {
+    console.error("confirmClientAppointmentAction error:", err);
+    return {
+      success: false,
+      error: "خطا در ثبت تایید حضور. لطفاً دوباره تلاش کنید.",
+    };
+  }
+}
+
+export async function requestCancelClientAppointmentAction(params: {
+  clinicId: string;
+  appointmentId: string;
+  reason?: string;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const user = await getCurrentClientUser();
+    if (!user) {
+      return { success: false, error: "نشست کاربری معتبر نیست." };
+    }
+
+    const appointment = await prisma.appointment.findFirst({
+      where: {
+        id: params.appointmentId,
+        clinicId: params.clinicId,
+        client: { userId: user.id },
+      },
+      select: {
+        id: true,
+        clientId: true,
+        status: true,
+        date: true,
+        startTime: true,
+        service: { select: { title: true } },
+        clinic: { select: { name: true, clientPortalConfig: true } },
+      },
+    });
+
+    if (!appointment) {
+      return { success: false, error: "نوبت موردنظر یافت نشد." };
+    }
+
+    const reminderCfg = parseAppointmentReminderSettings(
+      appointment.clinic.clientPortalConfig
+    );
+    if (!reminderCfg.allowClientCancelRequest) {
+      return {
+        success: false,
+        error: "ثبت درخواست لغو نوبت توسط این کلینیک غیرفعال شده است.",
+      };
+    }
+
+    if (
+      appointment.status !== AppointmentStatus.PENDING &&
+      appointment.status !== AppointmentStatus.CONFIRMED
+    ) {
+      return {
+        success: false,
+        error: "امکان درخواست لغو برای این وضعیت نوبت وجود ندارد.",
+      };
+    }
+
+    await prisma.appointment.update({
+      where: { id: appointment.id },
+      data: {
+        clientCancelRequestedAt: new Date(),
+        clientCancelReason: params.reason?.trim() || null,
+      },
+    });
+
+    await dispatchClientNotification({
+      userId: user.id,
+      clinicId: params.clinicId,
+      clientId: appointment.clientId,
+      type: "APPOINTMENT",
+      eventKey: "appointmentCanceled",
+      title: "درخواست لغو نوبت ثبت شد",
+      body: `درخواست لغو نوبت «${appointment.service.title}» در تاریخ ${formatJalali(
+        appointment.date
+      )} ساعت ${toPersianDigits(appointment.startTime)} برای پذیرش ارسال شد.`,
+      url: `/dashboard/clinics/${params.clinicId}?tab=appointments`,
+    });
+
+    revalidatePath("/dashboard");
+    revalidatePath(`/dashboard/clinics/${params.clinicId}`);
+    revalidatePath("/clinic-dashboard/calendar");
+    return { success: true };
+  } catch (err) {
+    console.error("requestCancelClientAppointmentAction error:", err);
+    return {
+      success: false,
+      error: "خطا در ثبت درخواست لغو. لطفاً دوباره تلاش کنید.",
     };
   }
 }

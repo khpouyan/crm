@@ -3,6 +3,7 @@ export type WebPushEventKey =
   | "appointmentUpdated"
   | "appointmentCanceled"
   | "appointmentReschedule"
+  | "appointmentReminder"
   | "discountAndOffers"
   | "walletTransactions";
 
@@ -12,8 +13,17 @@ export interface WebPushSettings {
   appointmentUpdated: boolean;
   appointmentCanceled: boolean;
   appointmentReschedule: boolean;
+  appointmentReminder: boolean;
   discountAndOffers: boolean;
   walletTransactions: boolean;
+}
+
+export interface AppointmentReminderSettings {
+  enabled: boolean;
+  hoursBefore: number;
+  allowClientConfirm: boolean;
+  allowClientCancelRequest: boolean;
+  sendViaWebPush: boolean;
 }
 
 export const DEFAULT_WEB_PUSH_SETTINGS: WebPushSettings = {
@@ -22,9 +32,27 @@ export const DEFAULT_WEB_PUSH_SETTINGS: WebPushSettings = {
   appointmentUpdated: true,
   appointmentCanceled: true,
   appointmentReschedule: true,
+  appointmentReminder: true,
   discountAndOffers: true,
   walletTransactions: true,
 };
+
+export const DEFAULT_REMINDER_SETTINGS: AppointmentReminderSettings = {
+  enabled: true,
+  hoursBefore: 24,
+  allowClientConfirm: true,
+  allowClientCancelRequest: true,
+  sendViaWebPush: true,
+};
+
+export const REMINDER_HOURS_OPTIONS = [
+  { value: "2", label: "۲ ساعت قبل از نوبت" },
+  { value: "4", label: "۴ ساعت قبل از نوبت" },
+  { value: "6", label: "۶ ساعت قبل از نوبت" },
+  { value: "12", label: "۱۲ ساعت قبل از نوبت" },
+  { value: "24", label: "۲۴ ساعت (۱ روز) قبل از نوبت" },
+  { value: "48", label: "۴۸ ساعت (۲ روز) قبل از نوبت" },
+];
 
 export const WEB_PUSH_EVENT_OPTIONS: Array<{
   key: WebPushEventKey;
@@ -53,6 +81,12 @@ export const WEB_PUSH_EVENT_OPTIONS: Array<{
     label: "درخواست جابه‌جایی نوبت",
     description:
       "ارسال پوش هنگام ثبت یا بررسی درخواست تغییر زمان نوبت مراجع",
+  },
+  {
+    key: "appointmentReminder",
+    label: "یادآور قبل از نوبت",
+    description:
+      "ارسال پوش یادآوری پیش از زمان نوبت برای تایید حضور یا درخواست لغو",
   },
   {
     key: "discountAndOffers",
@@ -101,6 +135,10 @@ export function parseWebPushSettings(
       raw.appointmentReschedule === undefined
         ? DEFAULT_WEB_PUSH_SETTINGS.appointmentReschedule
         : Boolean(raw.appointmentReschedule),
+    appointmentReminder:
+      raw.appointmentReminder === undefined
+        ? DEFAULT_WEB_PUSH_SETTINGS.appointmentReminder
+        : Boolean(raw.appointmentReminder),
     discountAndOffers:
       raw.discountAndOffers === undefined
         ? DEFAULT_WEB_PUSH_SETTINGS.discountAndOffers
@@ -109,5 +147,38 @@ export function parseWebPushSettings(
       raw.walletTransactions === undefined
         ? DEFAULT_WEB_PUSH_SETTINGS.walletTransactions
         : Boolean(raw.walletTransactions),
+  };
+}
+
+export function parseAppointmentReminderSettings(
+  clientPortalConfig: unknown
+): AppointmentReminderSettings {
+  const root = asRecord(clientPortalConfig);
+  const raw = asRecord(root.reminderSettings);
+
+  const parsedHours = Number(raw.hoursBefore);
+  const hoursBefore =
+    Number.isFinite(parsedHours) && parsedHours >= 1 && parsedHours <= 168
+      ? Math.floor(parsedHours)
+      : DEFAULT_REMINDER_SETTINGS.hoursBefore;
+
+  return {
+    enabled:
+      raw.enabled === undefined
+        ? DEFAULT_REMINDER_SETTINGS.enabled
+        : Boolean(raw.enabled),
+    hoursBefore,
+    allowClientConfirm:
+      raw.allowClientConfirm === undefined
+        ? DEFAULT_REMINDER_SETTINGS.allowClientConfirm
+        : Boolean(raw.allowClientConfirm),
+    allowClientCancelRequest:
+      raw.allowClientCancelRequest === undefined
+        ? DEFAULT_REMINDER_SETTINGS.allowClientCancelRequest
+        : Boolean(raw.allowClientCancelRequest),
+    sendViaWebPush:
+      raw.sendViaWebPush === undefined
+        ? DEFAULT_REMINDER_SETTINGS.sendViaWebPush
+        : Boolean(raw.sendViaWebPush),
   };
 }

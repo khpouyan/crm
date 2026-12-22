@@ -10,9 +10,11 @@ self.addEventListener("push", (event) => {
   if (!event.data) return;
 
   let payload = {
-    title: "اعلان جدید کلینیتو",
+    title: "کلینیتو",
     body: "پیام جدیدی در پرتال مراجعین دارید.",
     url: "/dashboard/inbox",
+    icon: "/favicon.ico",
+    tag: "clinito-push",
   };
 
   try {
@@ -25,8 +27,11 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: "/favicon.ico",
+      icon: payload.icon || "/favicon.ico",
       badge: "/favicon.ico",
+      tag: payload.tag || "clinito-push",
+      renotify: true,
+      vibrate: [200, 100, 200],
       dir: "rtl",
       lang: "fa-IR",
       data: { url: payload.url || "/dashboard/inbox" },
@@ -44,7 +49,9 @@ self.addEventListener("notificationclick", (event) => {
       .then((clientList) => {
         for (const client of clientList) {
           if (client.url.includes("/dashboard") && "focus" in client) {
-            client.navigate(targetUrl);
+            if ("navigate" in client) {
+              client.navigate(targetUrl);
+            }
             return client.focus();
           }
         }

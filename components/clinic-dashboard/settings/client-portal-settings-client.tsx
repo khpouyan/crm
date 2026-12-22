@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlarmClock,
   BellRing,
   CalendarClock,
   Check,
@@ -20,6 +21,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { toastManager } from "@/components/ui/toast";
 import {
   Field,
@@ -36,7 +44,9 @@ import {
   type ProfileFieldKey,
 } from "@/lib/domain/client-portal/profile-completeness";
 import {
+  REMINDER_HOURS_OPTIONS,
   WEB_PUSH_EVENT_OPTIONS,
+  type AppointmentReminderSettings,
   type WebPushEventKey,
   type WebPushSettings,
 } from "@/lib/domain/client-portal/web-push-config";
@@ -85,6 +95,8 @@ export function ClientPortalSettingsClient({
   const [webPushSettings, setWebPushSettings] = React.useState<WebPushSettings>(
     initialConfig.webPushSettings
   );
+  const [reminderSettings, setReminderSettings] =
+    React.useState<AppointmentReminderSettings>(initialConfig.reminderSettings);
 
   const parsedRewardAmount = React.useMemo(() => {
     const num = Number(
@@ -137,6 +149,7 @@ export function ClientPortalSettingsClient({
         profileRewardAmount: parsedRewardAmount,
         profileRewardRequiredFields: requiredFields,
         webPushSettings,
+        reminderSettings,
       });
 
       if (!res.success) {
@@ -152,7 +165,7 @@ export function ClientPortalSettingsClient({
         type: "success",
         title: "تنظیمات ذخیره شد",
         description:
-          "تغییرات پرتال مراجعین و تنظیمات وب پوش بلافاصله اعمال شد.",
+          "تغییرات پرتال مراجعین، یادآور نوبت و تنظیمات وب پوش اعمال شد.",
       });
       router.refresh();
     });
@@ -165,7 +178,7 @@ export function ClientPortalSettingsClient({
           تنظیمات پرتال مراجعین
         </h1>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-          مدیریت امکانات قابل‌مشاهده و اعلان‌های وب پوش برای مراجعین «{clinicName}» در پرتال اختصاصی
+          مدیریت امکانات قابل‌مشاهده، یادآور قبل از نوبت و اعلان‌های وب پوش برای مراجعین «{clinicName}»
         </p>
       </div>
 
@@ -281,7 +294,126 @@ export function ClientPortalSettingsClient({
           </FieldGroup>
         </div>
 
-        {/* کارت ۲: تنظیمات وب پوش (Web Push) */}
+        {/* کارت ۲: یادآور قبل از نوبت و تایید/لغو حضور */}
+        <div className="space-y-4 rounded-2xl border border-border/80 bg-card p-5 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                <AlarmClock className="size-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  یادآور نوبت و تایید/لغو حضور مراجع
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  زمان ارسال یادآور خودکار پیش از نوبت و امکان تایید حضور یا درخواست لغو توسط مراجع در پرتال
+                </p>
+              </div>
+            </div>
+
+            <Switch
+              id="reminder-master"
+              checked={reminderSettings.enabled}
+              onCheckedChange={(v) =>
+                setReminderSettings((prev) => ({
+                  ...prev,
+                  enabled: Boolean(v),
+                }))
+              }
+            />
+          </div>
+
+          <div
+            className={cn(
+              "space-y-4 transition-opacity",
+              !reminderSettings.enabled && "pointer-events-none opacity-55"
+            )}
+          >
+            <FieldGroup className="space-y-3">
+              <Field>
+                <FieldLabel htmlFor="reminder-hours">
+                  زمان ارسال یادآور قبل از نوبت
+                </FieldLabel>
+                <Select
+                  value={String(reminderSettings.hoursBefore)}
+                  items={REMINDER_HOURS_OPTIONS}
+                  onValueChange={(v) =>
+                    setReminderSettings((prev) => ({
+                      ...prev,
+                      hoursBefore: Number(v || 24),
+                    }))
+                  }
+                  disabled={!reminderSettings.enabled}
+                >
+                  <SelectTrigger id="reminder-hours" className="max-w-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {REMINDER_HOURS_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="flex items-start justify-between gap-3 rounded-xl border border-border/70 bg-muted/20 p-3.5">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="rm-confirm"
+                      className="cursor-pointer text-xs font-bold text-foreground"
+                    >
+                      دکمه «تایید حضور» در پرتال
+                    </label>
+                    <p className="text-[11px] text-muted-foreground">
+                      مراجع می‌تواند حضور قطعی خود در نوبت آینده را ثبت کند
+                    </p>
+                  </div>
+                  <Switch
+                    id="rm-confirm"
+                    disabled={!reminderSettings.enabled}
+                    checked={reminderSettings.allowClientConfirm}
+                    onCheckedChange={(v) =>
+                      setReminderSettings((prev) => ({
+                        ...prev,
+                        allowClientConfirm: Boolean(v),
+                      }))
+                    }
+                  />
+                </div>
+
+                <div className="flex items-start justify-between gap-3 rounded-xl border border-border/70 bg-muted/20 p-3.5">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="rm-cancel"
+                      className="cursor-pointer text-xs font-bold text-foreground"
+                    >
+                      دکمه «درخواست لغو نوبت» در پرتال
+                    </label>
+                    <p className="text-[11px] text-muted-foreground">
+                      مراجع می‌تواند درخواست لغو نوبت خود را برای پذیرش ارسال کند
+                    </p>
+                  </div>
+                  <Switch
+                    id="rm-cancel"
+                    disabled={!reminderSettings.enabled}
+                    checked={reminderSettings.allowClientCancelRequest}
+                    onCheckedChange={(v) =>
+                      setReminderSettings((prev) => ({
+                        ...prev,
+                        allowClientCancelRequest: Boolean(v),
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+            </FieldGroup>
+          </div>
+        </div>
+
+        {/* کارت ۳: تنظیمات وب پوش (Web Push) */}
         <div className="space-y-4 rounded-2xl border border-border/80 bg-card p-5 shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3.5">
             <div className="flex items-center gap-2.5">
@@ -293,7 +425,7 @@ export function ClientPortalSettingsClient({
                   تنظیمات وب پوش (Web Push)
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  مشخص کنید برای کدام رویدادها اعلان پوش نوتیفیکیشن به مرورگر یا موبایل مراجع ارسال شود
+                  مشخص کنید برای کدام رویدادها اعلان پوش نوتیفیکیشن با نام کلینیک شما ارسال شود
                 </p>
               </div>
             </div>
@@ -343,7 +475,7 @@ export function ClientPortalSettingsClient({
           </div>
         </div>
 
-        {/* کارت ۳: پاداش تکمیل پروفایل */}
+        {/* کارت ۴: پاداش تکمیل پروفایل */}
         <div className="space-y-5 rounded-2xl border border-border/80 bg-card p-5 shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3.5">
             <div className="flex items-center gap-2.5">

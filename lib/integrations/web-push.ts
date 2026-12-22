@@ -3,6 +3,7 @@ import { prisma } from "@/lib/core/prisma";
 
 let vapidConfigured = false;
 const WEB_PUSH_TIMEOUT_MS = 4000;
+const WEB_PUSH_TTL_SECONDS = 60 * 60 * 12; // 12 hours
 
 function ensureVapidConfigured(): boolean {
   const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
@@ -26,11 +27,13 @@ export interface WebPushPayload {
   title: string;
   body: string;
   url?: string;
+  icon?: string;
+  tag?: string;
 }
 
 /**
- * ارسال پوش نوتیفیکیشن به تمام دستگاه‌های ثبت‌شده یک کاربر
- * با تایم‌اوت محدود برای جلوگیری از کندی در زمان اختلال اینترنت بین‌الملل
+ * ارسال پوش نوتیفیکیشن با اولویت بالا (urgency: high) جهت بیدار کردن دستگاه در حالت بسته بودن اپ
+ * و تایم‌اوت محدود برای جلوگیری از کندی در زمان اختلال اینترنت بین‌الملل
  */
 export async function sendWebPushToUser(
   userId: string,
@@ -72,9 +75,13 @@ export async function sendWebPushToUser(
             title: payload.title,
             body: payload.body,
             url: payload.url ?? "/dashboard/inbox",
+            icon: payload.icon ?? "/favicon.ico",
+            tag: payload.tag ?? `clinito-${Date.now()}`,
           }),
           {
             timeout: WEB_PUSH_TIMEOUT_MS,
+            TTL: WEB_PUSH_TTL_SECONDS,
+            urgency: "high",
           }
         );
         sent += 1;
@@ -85,7 +92,6 @@ export async function sendWebPushToUser(
             ? Number((err as { statusCode?: number }).statusCode)
             : 0;
 
-        // پاک‌سازی خودکار اشتراک‌های منقضی یا لغوشده توسط مرورگر
         if (statusCode === 404 || statusCode === 410) {
           await prisma.clientPushSubscription
             .delete({ where: { id: sub.id } })

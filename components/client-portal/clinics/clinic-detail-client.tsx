@@ -56,6 +56,8 @@ interface ClinicDetailClientProps {
   walletBalance: number;
   allowAttachmentsView: boolean;
   allowRescheduleRequest: boolean;
+  allowClientConfirm: boolean;
+  allowClientCancelRequest: boolean;
   showOffersAndDiscounts: boolean;
   showCallCenterTab: boolean;
   initialTab: string;
@@ -75,6 +77,8 @@ export function ClinicDetailClient({
   walletBalance,
   allowAttachmentsView,
   allowRescheduleRequest,
+  allowClientConfirm,
+  allowClientCancelRequest,
   showOffersAndDiscounts,
   showCallCenterTab,
   initialTab,
@@ -220,6 +224,8 @@ export function ClinicDetailClient({
             bookableServices={bookableServices}
             bookableTherapists={bookableTherapists}
             allowRescheduleRequest={allowRescheduleRequest}
+            allowClientConfirm={allowClientConfirm}
+            allowClientCancelRequest={allowClientCancelRequest}
           />
         </TabsContent>
 

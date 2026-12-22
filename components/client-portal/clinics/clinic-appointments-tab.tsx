@@ -1,18 +1,38 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   CalendarClock,
   CalendarPlus,
+  CheckCircle2,
   Clock,
   RefreshCw,
   Stethoscope,
+  XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Textarea } from "@/components/ui/textarea";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  ResponsiveDialog,
+  ResponsiveDialogContent,
+  ResponsiveDialogDescription,
+  ResponsiveDialogDesktopOnly,
+  ResponsiveDialogFooter,
+  ResponsiveDialogHeader,
+  ResponsiveDialogPanel,
+  ResponsiveDialogTitle,
+} from "@/components/ui/responsive-dialog";
+import { toastManager } from "@/components/ui/toast";
 import { formatJalali } from "@/lib/localization/jalali";
 import { toPersianDigits } from "@/lib/localization/persian-date";
+import {
+  confirmClientAppointmentAction,
+  requestCancelClientAppointmentAction,
+} from "@/app/dashboard/(portal)/clinics/[clinicId]/actions";
 import {
   BookAppointmentDialog,
   type BookableServiceOption,
@@ -35,6 +55,9 @@ export interface ClinicAppointmentItem {
   startTime: string;
   endTime: string;
   status: string;
+  clientConfirmedAtIso: string | null;
+  clientCancelRequestedAtIso: string | null;
+  clientCancelReason: string | null;
   latestReschedule: {
     requestedDateIso: string;
     requestedStartTime: string;
@@ -43,7 +66,10 @@ export interface ClinicAppointmentItem {
   } | null;
 }
 
-const STATUS_MAP: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
+const STATUS_MAP: Record<
+  string,
+  { label: string; variant: "default" | "secondary" | "destructive" | "outline" }
+> = {
   PENDING: { label: "در انتظار تایید", variant: "secondary" },
   CONFIRMED: { label: "تایید شده", variant: "default" },
   IN_PROGRESS: { label: "در حال انجام", variant: "default" },
@@ -65,6 +91,8 @@ export function ClinicAppointmentsTab({
   bookableServices,
   bookableTherapists,
   allowRescheduleRequest = true,
+  allowClientConfirm = true,
+  allowClientCancelRequest = true,
 }: {
   clinicId: string;
   clinicName: string;
@@ -72,10 +100,68 @@ export function ClinicAppointmentsTab({
   bookableServices: BookableServiceOption[];
   bookableTherapists: BookableTherapistOption[];
   allowRescheduleRequest?: boolean;
+  allowClientConfirm?: boolean;
+  allowClientCancelRequest?: boolean;
 }) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
   const [bookOpen, setBookOpen] = useState(false);
   const [rescheduleTarget, setRescheduleTarget] =
     useState<RescheduleTargetAppointment | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<ClinicAppointmentItem | null>(
+    null
+  );
+  const [cancelReason, setCancelReason] = useState("");
+
+  function handleConfirmAttendance(appointmentId: string) {
+    startTransition(async () => {
+      const res = await confirmClientAppointmentAction({
+        clinicId,
+        appointmentId,
+      });
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "خطا در تایید حضور",
+          description: res.error,
+        });
+        return;
+      }
+      toastManager.add({
+        type: "success",
+        title: "حضور شما تایید شد",
+        description: "تایید حضور شما برای کلینیک ثبت شد.",
+      });
+      router.refresh();
+    });
+  }
+
+  function handleSubmitCancelRequest() {
+    if (!cancelTarget) return;
+    startTransition(async () => {
+      const res = await requestCancelClientAppointmentAction({
+        clinicId,
+        appointmentId: cancelTarget.id,
+        reason: cancelReason,
+      });
+      if (!res.success) {
+        toastManager.add({
+          type: "error",
+          title: "ثبت درخواست لغو ناموفق بود",
+          description: res.error,
+        });
+        return;
+      }
+      toastManager.add({
+        type: "success",
+        title: "درخواست لغو ثبت شد",
+        description: "درخواست لغو نوبت شما برای پذیرش کلینیک ارسال شد.",
+      });
+      setCancelTarget(null);
+      setCancelReason("");
+      router.refresh();
+    });
+  }
 
   return (
     <div className="space-y-4">
@@ -83,9 +169,7 @@ export function ClinicAppointmentsTab({
         <div>
           <p className="text-sm font-semibold">نوبت‌های شما در {clinicName}</p>
           <p className="text-xs text-muted-foreground">
-            {allowRescheduleRequest
-              ? "نوبت جدید رزرو کنید یا برای نوبت‌های آینده درخواست جابه‌جایی ثبت کنید."
-              : "نوبت‌های ثبت‌شده خود را مشاهده کنید یا نوبت جدید رزرو نمایید."}
+            نوبت‌های خود را مدیریت کنید، حضور خود را تایید کنید یا نوبت جدید رزرو نمایید.
           </p>
         </div>
 
@@ -117,10 +201,21 @@ export function ClinicAppointmentsTab({
               label: appt.status,
               variant: "secondary" as const,
             };
+            const isUpcomingStatus =
+              appt.status === "PENDING" || appt.status === "CONFIRMED";
             const canReschedule =
               allowRescheduleRequest &&
-              (appt.status === "PENDING" || appt.status === "CONFIRMED") &&
+              isUpcomingStatus &&
               appt.latestReschedule?.status !== "PENDING";
+            const canConfirm =
+              allowClientConfirm &&
+              isUpcomingStatus &&
+              !appt.clientConfirmedAtIso &&
+              !appt.clientCancelRequestedAtIso;
+            const canCancel =
+              allowClientCancelRequest &&
+              isUpcomingStatus &&
+              !appt.clientCancelRequestedAtIso;
 
             return (
               <Card key={appt.id} className="border-border/80 shadow-none">
@@ -135,6 +230,21 @@ export function ClinicAppointmentsTab({
                             : ""}
                         </p>
                         <Badge variant={st.variant}>{st.label}</Badge>
+                        {appt.clientConfirmedAtIso && isUpcomingStatus && (
+                          <Badge
+                            variant="secondary"
+                            className="gap-1 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                          >
+                            <CheckCircle2 className="size-3" />
+                            حضور تایید شده
+                          </Badge>
+                        )}
+                        {appt.clientCancelRequestedAtIso && isUpcomingStatus && (
+                          <Badge variant="destructive" className="gap-1">
+                            <XCircle className="size-3" />
+                            درخواست لغو ثبت شد
+                          </Badge>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -153,26 +263,59 @@ export function ClinicAppointmentsTab({
                       </div>
                     </div>
 
-                    {canReschedule && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="w-full shrink-0 gap-1.5 sm:w-auto"
-                        onClick={() =>
-                          setRescheduleTarget({
-                            id: appt.id,
-                            serviceId: appt.serviceId,
-                            subServiceId: appt.subServiceId,
-                            therapistId: appt.therapistId,
-                            serviceTitle: appt.serviceTitle,
-                          })
-                        }
-                      >
-                        <RefreshCw className="size-3.5" />
-                        درخواست جابه‌جایی
-                      </Button>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canConfirm && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isPending}
+                          className="gap-1.5"
+                          onClick={() => handleConfirmAttendance(appt.id)}
+                        >
+                          <CheckCircle2 className="size-3.5" />
+                          تایید حضور
+                        </Button>
+                      )}
+
+                      {canReschedule && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={isPending}
+                          className="gap-1.5"
+                          onClick={() =>
+                            setRescheduleTarget({
+                              id: appt.id,
+                              serviceId: appt.serviceId,
+                              subServiceId: appt.subServiceId,
+                              therapistId: appt.therapistId,
+                              serviceTitle: appt.serviceTitle,
+                            })
+                          }
+                        >
+                          <RefreshCw className="size-3.5" />
+                          جابه‌جایی
+                        </Button>
+                      )}
+
+                      {canCancel && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={isPending}
+                          className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => {
+                            setCancelTarget(appt);
+                            setCancelReason("");
+                          }}
+                        >
+                          <XCircle className="size-3.5" />
+                          درخواست لغو
+                        </Button>
+                      )}
+                    </div>
                   </div>
 
                   {appt.latestReschedule && (
@@ -222,6 +365,65 @@ export function ClinicAppointmentsTab({
         clinicId={clinicId}
         appointment={rescheduleTarget}
       />
+
+      <ResponsiveDialog
+        open={Boolean(cancelTarget)}
+        onOpenChange={(open) => {
+          if (!open && !isPending) setCancelTarget(null);
+        }}
+        drawerPosition="bottom"
+      >
+        <ResponsiveDialogContent>
+          <ResponsiveDialogHeader>
+            <ResponsiveDialogTitle>درخواست لغو نوبت</ResponsiveDialogTitle>
+            <ResponsiveDialogDescription>
+              آیا از ارسال درخواست لغو برای نوبت «{cancelTarget?.serviceTitle}» مطمئن هستید؟
+            </ResponsiveDialogDescription>
+          </ResponsiveDialogHeader>
+
+          <ResponsiveDialogPanel className="no-scrollbar max-h-[70vh] overflow-y-auto">
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="cancel-appt-reason">
+                  علت لغو (اختیاری)
+                </FieldLabel>
+                <Textarea
+                  id="cancel-appt-reason"
+                  rows={3}
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="توضیح کوتاه برای پذیرش کلینیک..."
+                  disabled={isPending}
+                />
+              </Field>
+            </FieldGroup>
+          </ResponsiveDialogPanel>
+
+          <ResponsiveDialogFooter>
+            <ResponsiveDialogDesktopOnly>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCancelTarget(null)}
+                disabled={isPending}
+              >
+                انصراف
+              </Button>
+            </ResponsiveDialogDesktopOnly>
+
+            <Button
+              type="button"
+              variant="destructive"
+              className="w-full gap-1.5 sm:w-auto"
+              onClick={handleSubmitCancelRequest}
+              disabled={isPending}
+            >
+              <XCircle className="size-4" />
+              {isPending ? "در حال ارسال..." : "ثبت درخواست لغو"}
+            </Button>
+          </ResponsiveDialogFooter>
+        </ResponsiveDialogContent>
+      </ResponsiveDialog>
     </div>
   );
 }

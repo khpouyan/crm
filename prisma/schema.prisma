@@ -879,6 +879,11 @@ model Appointment {
   depositPolicy String?
   depositStatus String?
 
+  clientConfirmedAt       DateTime?
+  clientCancelRequestedAt DateTime?
+  clientCancelReason      String?   @db.Text
+  reminderSentAt          DateTime?
+
   isManualOverride   Boolean @default(false)
   overrideReason     String? @db.Text
   notes              String? @db.Text
@@ -902,6 +907,7 @@ model Appointment {
   @@index([clinicId, clientId, date])
   @@index([clinicId, status])
   @@index([clinicId, channel])
+  @@index([status, reminderSentAt, date])
 }
 
 // ==========================================

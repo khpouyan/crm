@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/core/prisma";
-import { sendWebPushToUser } from "@/lib/integrations/web-push";
+import { sendPushViaProvider } from "@/lib/integrations/push/provider";
 import {
   parseWebPushSettings,
   type WebPushEventKey,
@@ -33,36 +33,70 @@ export interface DispatchNotificationInput {
   url?: string;
   metadata?: Record<string, unknown>;
   channels?: NotificationChannel[];
-  /** اگر true باشد، ClientNotification قبلاً داخل تراکنش ذخیره شده و فقط کانال‌های بیرونی ارسال می‌شوند */
   skipInAppCreate?: boolean;
 }
 
-async function isWebPushEnabledForEvent(
+async function resolveClinicPushContext(
   clinicId?: string | null,
   eventKey?: WebPushEventKey
-): Promise<boolean> {
-  if (!clinicId) return true;
+): Promise<{
+  allowed: boolean;
+  clinicName: string | null;
+  clinicLogo: string | null;
+}> {
+  if (!clinicId) {
+    return { allowed: true, clinicName: null, clinicLogo: null };
+  }
 
   try {
     const clinic = await prisma.clinic.findUnique({
       where: { id: clinicId },
-      select: { clientPortalConfig: true },
+      select: {
+        name: true,
+        logoUrl: true,
+        clientPortalConfig: true,
+      },
     });
-    const settings = parseWebPushSettings(clinic?.clientPortalConfig);
-    if (!settings.enabled) return false;
-    if (eventKey && !settings[eventKey]) return false;
-    return true;
+
+    if (!clinic) {
+      return { allowed: false, clinicName: null, clinicLogo: null };
+    }
+
+    const settings = parseWebPushSettings(clinic.clientPortalConfig);
+    const allowed = settings.enabled && (!eventKey || Boolean(settings[eventKey]));
+
+    return {
+      allowed,
+      clinicName: clinic.name,
+      clinicLogo: clinic.logoUrl,
+    };
   } catch {
-    return true;
+    return { allowed: true, clinicName: null, clinicLogo: null };
   }
 }
 
-/**
- * ارسال اعلان چندکاناله به یک مراجع
- * - IN_APP همیشه در دیتابیس ذخیره می‌شود (۱۰۰٪ پایدار در اینترنت ملی)
- * - WEB_PUSH بر اساس تنظیمات وب پوش کلینیک و با تایم‌اوت محدود ارسال می‌شود
- * - کانال‌های پیام‌رسان (بله، تلگرام، واتساپ، اینستاگرام) آماده اتصال آداپتور هستند
- */
+function buildClinicBrandedPushPayload(params: {
+  clinicName: string | null;
+  clinicLogo: string | null;
+  title: string;
+  body: string;
+  url?: string;
+  eventKey?: string;
+}) {
+  const pushTitle = params.clinicName || params.title;
+  const pushBody = params.clinicName
+    ? `${params.title}\n${params.body}`
+    : params.body;
+
+  return {
+    title: pushTitle,
+    body: pushBody,
+    url: params.url ?? "/dashboard/inbox",
+    icon: params.clinicLogo || "/favicon.ico",
+    tag: params.eventKey ? `clinito-${params.eventKey}` : undefined,
+  };
+}
+
 export async function dispatchClientNotification(
   input: DispatchNotificationInput
 ): Promise<void> {
@@ -91,16 +125,21 @@ export async function dispatchClientNotification(
   }
 
   if (channels.has("WEB_PUSH")) {
-    const allowed = await isWebPushEnabledForEvent(
+    const pushCtx = await resolveClinicPushContext(
       input.clinicId,
       input.eventKey
     );
-    if (allowed) {
-      await sendWebPushToUser(input.userId, {
+    if (pushCtx.allowed) {
+      const payload = buildClinicBrandedPushPayload({
+        clinicName: pushCtx.clinicName,
+        clinicLogo: pushCtx.clinicLogo,
         title: input.title,
         body: input.body,
-        url: input.url ?? "/dashboard/inbox",
-      }).catch((err) => {
+        url: input.url,
+        eventKey: input.eventKey,
+      });
+
+      await sendPushViaProvider(input.userId, payload).catch((err) => {
         console.error("dispatchClientNotification WEB_PUSH error:", err);
       });
     }
@@ -112,9 +151,6 @@ export interface BulkNotificationRecipient {
   clientId?: string | null;
 }
 
-/**
- * ارسال گروهی اعلان (مثلاً برای کدهای تخفیف و آفرهای کلینیک)
- */
 export async function dispatchBulkClientNotifications(params: {
   clinicId: string;
   recipients: BulkNotificationRecipient[];
@@ -161,23 +197,26 @@ export async function dispatchBulkClientNotifications(params: {
   }
 
   if (channels.has("WEB_PUSH")) {
-    const allowed = await isWebPushEnabledForEvent(
+    const pushCtx = await resolveClinicPushContext(
       params.clinicId,
       params.eventKey
     );
-    if (!allowed) return;
+    if (!pushCtx.allowed) return;
+
+    const payload = buildClinicBrandedPushPayload({
+      clinicName: pushCtx.clinicName,
+      clinicLogo: pushCtx.clinicLogo,
+      title: params.title,
+      body: params.body,
+      url: params.url,
+      eventKey: params.eventKey,
+    });
 
     const CHUNK_SIZE = 20;
     for (let i = 0; i < deduped.length; i += CHUNK_SIZE) {
       const chunk = deduped.slice(i, i + CHUNK_SIZE);
       await Promise.allSettled(
-        chunk.map((r) =>
-          sendWebPushToUser(r.userId, {
-            title: params.title,
-            body: params.body,
-            url: params.url ?? "/dashboard/inbox",
-          })
-        )
+        chunk.map((r) => sendPushViaProvider(r.userId, payload))
       );
     }
   }

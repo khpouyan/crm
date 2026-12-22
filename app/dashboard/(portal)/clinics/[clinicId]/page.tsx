@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClientUser } from "@/lib/auth/client-session";
+import { parseAppointmentReminderSettings } from "@/lib/domain/client-portal/web-push-config";
 import { ClinicDetailClient } from "@/components/client-portal/clinics/clinic-detail-client";
 
 export const dynamic = "force-dynamic";
@@ -99,6 +100,9 @@ export default async function ClientClinicDetailPage({
             startTime: true,
             endTime: true,
             status: true,
+            clientConfirmedAt: true,
+            clientCancelRequestedAt: true,
+            clientCancelReason: true,
             service: { select: { title: true } },
             subService: { select: { title: true } },
             therapist: {
@@ -172,6 +176,10 @@ export default async function ClientClinicDetailPage({
     !Array.isArray(client.clinic.clientPortalConfig)
       ? (client.clinic.clientPortalConfig as Record<string, unknown>)
       : {};
+
+  const reminderCfg = parseAppointmentReminderSettings(
+    client.clinic.clientPortalConfig
+  );
 
   const allowAttachmentsView = Boolean(portalCfg.allowAttachmentsView);
   const allowRescheduleRequest =
@@ -314,6 +322,8 @@ export default async function ClientClinicDetailPage({
       walletBalance={client.walletBalance}
       allowAttachmentsView={allowAttachmentsView}
       allowRescheduleRequest={allowRescheduleRequest}
+      allowClientConfirm={reminderCfg.allowClientConfirm}
+      allowClientCancelRequest={reminderCfg.allowClientCancelRequest}
       showOffersAndDiscounts={showOffersAndDiscounts}
       showCallCenterTab={showCallCenterTab}
       initialTab={tab ?? "services"}
@@ -364,6 +374,13 @@ export default async function ClientClinicDetailPage({
           startTime: a.startTime,
           endTime: a.endTime,
           status: a.status,
+          clientConfirmedAtIso: a.clientConfirmedAt
+            ? a.clientConfirmedAt.toISOString()
+            : null,
+          clientCancelRequestedAtIso: a.clientCancelRequestedAt
+            ? a.clientCancelRequestedAt.toISOString()
+            : null,
+          clientCancelReason: a.clientCancelReason,
           latestReschedule: latestReq
             ? {
                 requestedDateIso: latestReq.requestedDate.toISOString(),
