@@ -41,6 +41,7 @@ export default async function AdminWebPushTemplatesPage() {
           | "Approved"
           | "PendingReview"
           | "Rejected",
+        rejectionReason: t.rejectionReason,
         isActive: t.isActive,
       }))}
     />

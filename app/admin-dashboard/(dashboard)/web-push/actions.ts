@@ -162,6 +162,7 @@ export async function upsertAdminWebPushTemplateAction(input: {
   title: string;
   body: string;
   approvalStatus: "Approved" | "PendingReview" | "Rejected";
+  rejectionReason?: string | null;
   isActive: boolean;
 }) {
   try {
@@ -178,6 +179,11 @@ export async function upsertAdminWebPushTemplateAction(input: {
       };
     }
 
+    const isRejected = input.approvalStatus === "Rejected";
+    const reason = isRejected
+      ? String(input.rejectionReason || "").trim() || "مورد تایید نبود."
+      : null;
+
     if (input.id) {
       await prisma.webPushTemplate.update({
         where: { id: input.id },
@@ -186,7 +192,8 @@ export async function upsertAdminWebPushTemplateAction(input: {
           title: cleanTitle,
           body: cleanBody,
           approvalStatus: input.approvalStatus,
-          isActive: Boolean(input.isActive),
+          rejectionReason: reason,
+          isActive: isRejected ? false : Boolean(input.isActive),
         },
       });
     } else {
@@ -198,13 +205,15 @@ export async function upsertAdminWebPushTemplateAction(input: {
           title: cleanTitle,
           body: cleanBody,
           approvalStatus: input.approvalStatus,
-          isActive: Boolean(input.isActive),
+          rejectionReason: reason,
+          isActive: isRejected ? false : Boolean(input.isActive),
         },
       });
     }
 
     revalidatePath("/admin-dashboard/web-push/templates");
     revalidatePath("/admin-dashboard/web-push/categories");
+    revalidatePath("/clinic-dashboard/web-push/system-messages");
     return { success: true };
   } catch (err: unknown) {
     return {
@@ -216,15 +225,28 @@ export async function upsertAdminWebPushTemplateAction(input: {
 
 export async function updateWebPushTemplateApprovalAction(
   id: string,
-  approvalStatus: "Approved" | "Rejected"
+  approvalStatus: "Approved" | "Rejected",
+  rejectionReason?: string | null
 ) {
   try {
     await requireSuperAdmin();
+
+    const isRejected = approvalStatus === "Rejected";
+    const reason = isRejected
+      ? String(rejectionReason || "").trim() || "مورد تایید نبود."
+      : null;
+
     await prisma.webPushTemplate.update({
       where: { id },
-      data: { approvalStatus },
+      data: {
+        approvalStatus,
+        rejectionReason: reason,
+        ...(isRejected ? { isActive: false } : {}),
+      },
     });
+
     revalidatePath("/admin-dashboard/web-push/templates");
+    revalidatePath("/clinic-dashboard/web-push/system-messages");
     return { success: true };
   } catch (err: unknown) {
     return {
@@ -239,6 +261,7 @@ export async function deleteAdminWebPushTemplateAction(id: string) {
     await requireSuperAdmin();
     await prisma.webPushTemplate.delete({ where: { id } });
     revalidatePath("/admin-dashboard/web-push/templates");
+    revalidatePath("/clinic-dashboard/web-push/system-messages");
     return { success: true };
   } catch (err: unknown) {
     return {

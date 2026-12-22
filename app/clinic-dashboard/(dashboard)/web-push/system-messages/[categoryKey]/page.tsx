@@ -45,6 +45,7 @@ export default async function ClinicWebPushCategoryDetailPage({
         isPlatformDefault: !t.clinicId,
         isActive: t.isActive,
         approvalStatus: t.approvalStatus,
+        rejectionReason: t.rejectionReason,
       }))}
     />
   );

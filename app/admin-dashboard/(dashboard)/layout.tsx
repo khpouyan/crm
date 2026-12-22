@@ -5,6 +5,7 @@ import { AdminSidebar } from "@/components/admin-dashboard/common/admin-sidebar"
 import { ModeToggle } from "@/components/mode-toggle";
 import { getCurrentSuperAdmin } from "@/lib/auth/admin-session";
 import { DashboardScrollStyle } from "@/components/clinic-dashboard/common/dashboard-scrollbar-style";
+import { prisma } from "@/lib/core/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -18,10 +19,14 @@ export default async function AdminLayout({
     redirect("/admin-dashboard/login");
   }
 
+  const pendingWebPushTemplatesCount = await prisma.webPushTemplate.count({
+    where: { approvalStatus: "PendingReview" },
+  });
+
   return (
     <SidebarProvider>
       <DashboardScrollStyle />
-      <AdminSidebar />
+      <AdminSidebar pendingWebPushTemplatesCount={pendingWebPushTemplatesCount} />
       <SidebarInset className="flex h-dvh min-w-0 flex-col overflow-hidden">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
           <SidebarTrigger />

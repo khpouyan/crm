@@ -23,6 +23,7 @@ import {
   AvatarFallback,
   AvatarImage,
 } from "@/components/ui/avatar"
+import { Badge } from "@/components/ui/badge"
 import {
   Collapsible,
   CollapsibleContent,
@@ -86,7 +87,11 @@ export const adminSidebarData = {
       defaultOpen: false,
       items: [
         { title: "دسته‌بندی و دکمه‌ها", href: "/admin-dashboard/web-push/categories" },
-        { title: "مدیریت و تایید الگوها", href: "/admin-dashboard/web-push/templates" },
+        {
+          title: "مدیریت و تایید الگوها",
+          href: "/admin-dashboard/web-push/templates",
+          badgeKey: "pendingWebPushTemplates" as const,
+        },
       ],
     },
     {
@@ -202,11 +207,13 @@ function AdminCollapsibleGroupRow({
   pathname,
   isMobile,
   setOpenMobile,
+  pendingWebPushTemplatesCount = 0,
 }: {
   item: (typeof adminSidebarData.navMain)[number]
   pathname: string
   isMobile: boolean
   setOpenMobile: (open: boolean) => void
+  pendingWebPushTemplatesCount?: number
 }) {
   const allGroupHrefs = React.useMemo(
     () => item.items.map((sub) => sub.href.split("?")[0]),
@@ -222,7 +229,7 @@ function AdminCollapsibleGroupRow({
   )
 
   const [isOpen, setIsOpen] = React.useState<boolean>(
-    () => hasActiveChild || Boolean(item.defaultOpen)
+    () => hasActiveChild || Boolean(item.defaultOpen) || pendingWebPushTemplatesCount > 0
   )
 
   React.useEffect(() => {
@@ -256,6 +263,14 @@ function AdminCollapsibleGroupRow({
         >
           {item.icon ? <item.icon className="size-4 shrink-0" /> : null}
           <span className="truncate font-medium">{item.title}</span>
+          {item.title === "پنل وب‌پوش" && pendingWebPushTemplatesCount > 0 && (
+            <Badge
+              variant="destructive"
+              className="ms-1 h-5 min-w-5 justify-center rounded-full px-1.5 text-[10px] font-bold tabular-nums"
+            >
+              {pendingWebPushTemplatesCount.toLocaleString("fa-IR")}
+            </Badge>
+          )}
           <ChevronRight className="ms-auto size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[open]/collapsible:rotate-90 rtl:-scale-x-100 rtl:group-data-[open]/collapsible:-rotate-90" />
         </CollapsibleTrigger>
         <CollapsibleContent>
@@ -272,6 +287,12 @@ function AdminCollapsibleGroupRow({
                 pathname === cleanHref ||
                 (!hasMoreSpecificSibling && pathname.startsWith(`${cleanHref}/`))
 
+              const badgeCount =
+                "badgeKey" in subItem &&
+                subItem.badgeKey === "pendingWebPushTemplates"
+                  ? pendingWebPushTemplatesCount
+                  : 0
+
               return (
                 <SidebarMenuSubItem key={subItem.title}>
                   <SidebarMenuSubButton
@@ -285,7 +306,15 @@ function AdminCollapsibleGroupRow({
                         href={subItem.href}
                         onClick={() => isMobile && setOpenMobile(false)}
                       >
-                        {subItem.title}
+                        <span className="truncate">{subItem.title}</span>
+                        {badgeCount > 0 && (
+                          <Badge
+                            variant="destructive"
+                            className="ms-auto h-4 min-w-4 justify-center rounded-full px-1 text-[10px] font-bold tabular-nums"
+                          >
+                            {badgeCount.toLocaleString("fa-IR")}
+                          </Badge>
+                        )}
                       </Link>
                     }
                   />
@@ -299,7 +328,13 @@ function AdminCollapsibleGroupRow({
   )
 }
 
-function NavMain({ items = adminSidebarData.navMain }: { items?: typeof adminSidebarData.navMain }) {
+function NavMain({
+  items = adminSidebarData.navMain,
+  pendingWebPushTemplatesCount = 0,
+}: {
+  items?: typeof adminSidebarData.navMain
+  pendingWebPushTemplatesCount?: number
+}) {
   const pathname = usePathname()
   const { isMobile, setOpenMobile } = useSidebar()
 
@@ -316,6 +351,7 @@ function NavMain({ items = adminSidebarData.navMain }: { items?: typeof adminSid
             pathname={pathname}
             isMobile={isMobile}
             setOpenMobile={setOpenMobile}
+            pendingWebPushTemplatesCount={pendingWebPushTemplatesCount}
           />
         ))}
       </SidebarMenu>
@@ -380,9 +416,14 @@ function NavUser({ user = adminSidebarData.user }: { user?: typeof adminSidebarD
 
 export interface AdminSidebarProps extends React.ComponentProps<typeof Sidebar> {
   sidebarData?: typeof adminSidebarData
+  pendingWebPushTemplatesCount?: number
 }
 
-export function AdminSidebar({ sidebarData = adminSidebarData, ...props }: AdminSidebarProps) {
+export function AdminSidebar({
+  sidebarData = adminSidebarData,
+  pendingWebPushTemplatesCount = 0,
+  ...props
+}: AdminSidebarProps) {
   return (
     <Sidebar side="right" dir="rtl" collapsible="icon" {...props}>
       <SidebarHeader className="border-b border-sidebar-border pb-2">
@@ -390,7 +431,10 @@ export function AdminSidebar({ sidebarData = adminSidebarData, ...props }: Admin
       </SidebarHeader>
       <SidebarContent className="no-scrollbar space-y-1 py-2">
         <NavDashboard dashboard={sidebarData.dashboard} />
-        <NavMain items={sidebarData.navMain} />
+        <NavMain
+          items={sidebarData.navMain}
+          pendingWebPushTemplatesCount={pendingWebPushTemplatesCount}
+        />
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border pt-2">
         <NavUser user={sidebarData.user} />

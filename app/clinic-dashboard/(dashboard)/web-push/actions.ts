@@ -155,7 +155,6 @@ export async function createClinicCustomWebPushMessageAction(input: {
   categoryKey: string;
   title: string;
   body: string;
-  activateNow: boolean;
 }) {
   try {
     const ctx = await getCurrentClinicContext();
@@ -179,18 +178,59 @@ export async function createClinicCustomWebPushMessageAction(input: {
         title: cleanTitle,
         body: cleanBody,
         approvalStatus: "PendingReview",
-        isActive: Boolean(input.activateNow),
+        rejectionReason: null,
+        isActive: false,
       },
     });
 
     revalidatePath("/clinic-dashboard/web-push/system-messages");
     revalidatePath(`/clinic-dashboard/web-push/system-messages/${cleanCategory}`);
+    revalidatePath("/admin-dashboard/web-push/templates");
     return { success: true };
   } catch (err: unknown) {
     return {
       success: false,
       error:
         err instanceof Error ? err.message : "خطا در ثبت پیام وب‌پوش سفارشی.",
+    };
+  }
+}
+
+export async function updateClinicCustomWebPushMessageAction(input: {
+  templateId: string;
+  categoryKey: string;
+  title: string;
+  body: string;
+}) {
+  try {
+    const ctx = await getCurrentClinicContext();
+    if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+    const cleanTitle = input.title.trim();
+    const cleanBody = input.body.trim();
+    if (!cleanTitle || !cleanBody) {
+      return { success: false, error: "عنوان و متن پیام الزامی است." };
+    }
+
+    await prisma.webPushTemplate.updateMany({
+      where: { id: input.templateId, clinicId: ctx.clinicId },
+      data: {
+        title: cleanTitle,
+        body: cleanBody,
+        approvalStatus: "PendingReview",
+        rejectionReason: null,
+        isActive: false,
+      },
+    });
+
+    revalidatePath(`/clinic-dashboard/web-push/system-messages/${input.categoryKey}`);
+    revalidatePath("/clinic-dashboard/web-push/system-messages");
+    revalidatePath("/admin-dashboard/web-push/templates");
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "خطا در ویرایش پیام سفارشی.",
     };
   }
 }
@@ -203,6 +243,28 @@ export async function setActiveClinicWebPushMessageAction(input: {
   try {
     const ctx = await getCurrentClinicContext();
     if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+    if (!input.isPlatformDefault) {
+      const target = await prisma.webPushTemplate.findFirst({
+        where: { id: input.templateId, clinicId: ctx.clinicId },
+        select: { id: true, approvalStatus: true },
+      });
+      if (!target) {
+        return { success: false, error: "قالب موردنظر یافت نشد." };
+      }
+      if (target.approvalStatus === "Rejected") {
+        return {
+          success: false,
+          error: "قالب ردشده قابل فعال‌سازی نیست. ابتدا آن را ویرایش کنید.",
+        };
+      }
+      if (target.approvalStatus !== "Approved") {
+        return {
+          success: false,
+          error: "قالب تا زمان تایید ادمین قابل فعال‌سازی نیست.",
+        };
+      }
+    }
 
     await prisma.webPushTemplate.updateMany({
       where: {
@@ -217,6 +279,7 @@ export async function setActiveClinicWebPushMessageAction(input: {
         where: {
           id: input.templateId,
           clinicId: ctx.clinicId,
+          approvalStatus: "Approved",
         },
         data: { isActive: true },
       });
@@ -248,6 +311,7 @@ export async function deleteClinicCustomWebPushMessageAction(
 
     revalidatePath(`/clinic-dashboard/web-push/system-messages/${categoryKey}`);
     revalidatePath("/clinic-dashboard/web-push/system-messages");
+    revalidatePath("/admin-dashboard/web-push/templates");
     return { success: true };
   } catch (err: unknown) {
     return {

@@ -60,6 +60,7 @@ export interface AdminWebPushTemplateRow {
   title: string;
   body: string;
   approvalStatus: "Approved" | "PendingReview" | "Rejected";
+  rejectionReason?: string | null;
   isActive: boolean;
 }
 
@@ -77,6 +78,10 @@ export function AdminWebPushTemplatesClient({
   const [editing, setEditing] = React.useState<AdminWebPushTemplateRow | null>(
     null
   );
+
+  const [rejectTarget, setRejectTarget] =
+    React.useState<AdminWebPushTemplateRow | null>(null);
+  const [rejectionReason, setRejectionReason] = React.useState("");
 
   const [categoryKey, setCategoryKey] = React.useState(
     categories[0]?.key || "APPOINTMENT_BOOKED"
@@ -116,7 +121,8 @@ export function AdminWebPushTemplatesClient({
       setTitle(item.title);
       setBody(item.body);
       setApprovalStatus(item.approvalStatus);
-      setIsActive(item.isActive);
+      setRejectionReason(item.rejectionReason || "");
+      setIsActive(item.approvalStatus === "Rejected" ? false : item.isActive);
     } else {
       setEditing(null);
       setCategoryKey(
@@ -127,6 +133,7 @@ export function AdminWebPushTemplatesClient({
       setTitle("");
       setBody("");
       setApprovalStatus("Approved");
+      setRejectionReason("");
       setIsActive(true);
     }
     setDialogOpen(true);
@@ -145,7 +152,8 @@ export function AdminWebPushTemplatesClient({
         title,
         body,
         approvalStatus,
-        isActive,
+        rejectionReason,
+        isActive: approvalStatus === "Rejected" ? false : isActive,
       });
       if (!res.success) {
         toastManager.add({
@@ -161,14 +169,37 @@ export function AdminWebPushTemplatesClient({
     });
   }
 
-  function handleApproval(id: string, nextStatus: "Approved" | "Rejected") {
+  function handleApprove(id: string) {
     startTransition(async () => {
-      const res = await updateWebPushTemplateApprovalAction(id, nextStatus);
+      const res = await updateWebPushTemplateApprovalAction(id, "Approved");
       if (res.success) {
         toastManager.add({
           type: "success",
-          title: nextStatus === "Approved" ? "الگو تایید شد" : "الگو رد شد",
+          title: "الگو تایید شد",
+          description: "اکنون کلینیک می‌تواند این قالب را فعال کند.",
         });
+        router.refresh();
+      }
+    });
+  }
+
+  function handleConfirmReject(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rejectTarget) return;
+    startTransition(async () => {
+      const res = await updateWebPushTemplateApprovalAction(
+        rejectTarget.id,
+        "Rejected",
+        rejectionReason
+      );
+      if (res.success) {
+        toastManager.add({
+          type: "success",
+          title: "الگو رد شد",
+          description: "علت رد شدن برای کلینیک نمایش داده می‌شود.",
+        });
+        setRejectTarget(null);
+        setRejectionReason("");
         router.refresh();
       }
     });
@@ -283,6 +314,12 @@ export function AdminWebPushTemplatesClient({
                   <p className="rounded-xl bg-muted/40 p-3 text-xs leading-relaxed text-foreground">
                     {tpl.body}
                   </p>
+
+                  {tpl.approvalStatus === "Rejected" && tpl.rejectionReason && (
+                    <p className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                      علت رد: {tpl.rejectionReason}
+                    </p>
+                  )}
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center justify-end gap-1.5 border-t border-border/70 pt-3">
@@ -293,7 +330,7 @@ export function AdminWebPushTemplatesClient({
                       variant="outline"
                       className="h-8 gap-1 text-xs text-emerald-600"
                       disabled={isPending}
-                      onClick={() => handleApproval(tpl.id, "Approved")}
+                      onClick={() => handleApprove(tpl.id)}
                     >
                       <CheckCircle2 className="size-3.5" />
                       تایید
@@ -306,7 +343,10 @@ export function AdminWebPushTemplatesClient({
                       variant="ghost"
                       className="h-8 gap-1 text-xs text-destructive"
                       disabled={isPending}
-                      onClick={() => handleApproval(tpl.id, "Rejected")}
+                      onClick={() => {
+                        setRejectTarget(tpl);
+                        setRejectionReason(tpl.rejectionReason || "");
+                      }}
                     >
                       <XCircle className="size-3.5" />
                       رد
@@ -440,10 +480,12 @@ export function AdminWebPushTemplatesClient({
                   </div>
                 )}
 
-                <div className="flex items-center justify-between rounded-xl border p-3">
-                  <span className="text-xs font-semibold">الگو فعال باشد</span>
-                  <Switch checked={isActive} onCheckedChange={setIsActive} />
-                </div>
+                {approvalStatus !== "Rejected" && (
+                  <div className="flex items-center justify-between rounded-xl border p-3">
+                    <span className="text-xs font-semibold">الگو فعال باشد</span>
+                    <Switch checked={isActive} onCheckedChange={setIsActive} />
+                  </div>
+                )}
               </FieldGroup>
             </ResponsiveDialogPanel>
 
@@ -461,6 +503,64 @@ export function AdminWebPushTemplatesClient({
               <Button type="submit" disabled={isPending} className="w-full sm:w-auto">
                 {isPending && <Loader2 className="ml-1.5 size-4 animate-spin" />}
                 ذخیره الگو
+              </Button>
+            </ResponsiveDialogFooter>
+          </form>
+        </ResponsiveDialogContent>
+      </ResponsiveDialog>
+
+      <ResponsiveDialog
+        open={Boolean(rejectTarget)}
+        onOpenChange={(open) => {
+          if (!open && !isPending) setRejectTarget(null);
+        }}
+        drawerPosition="bottom"
+      >
+        <ResponsiveDialogTrigger
+          aria-hidden="true"
+          className="sr-only"
+          tabIndex={-1}
+        />
+        <ResponsiveDialogContent className="sm:max-w-md">
+          <ResponsiveDialogHeader>
+            <ResponsiveDialogTitle>رد کردن قالب وب‌پوش</ResponsiveDialogTitle>
+            <ResponsiveDialogDescription>
+              علت رد شدن قالب «{rejectTarget?.title}» را برای اطلاع کلینیک بنویسید.
+            </ResponsiveDialogDescription>
+          </ResponsiveDialogHeader>
+
+          <form onSubmit={handleConfirmReject} className="contents">
+            <ResponsiveDialogPanel>
+              <Field>
+                <FieldLabel>علت رد شدن *</FieldLabel>
+                <Textarea
+                  required
+                  rows={3}
+                  value={rejectionReason}
+                  onChange={(e) => setRejectionReason(e.target.value)}
+                  placeholder="مثلاً: استفاده از متغیر نامعتبر یا متن نامناسب..."
+                />
+              </Field>
+            </ResponsiveDialogPanel>
+            <ResponsiveDialogFooter>
+              <ResponsiveDialogDesktopOnly>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setRejectTarget(null)}
+                  disabled={isPending}
+                >
+                  انصراف
+                </Button>
+              </ResponsiveDialogDesktopOnly>
+              <Button
+                type="submit"
+                variant="destructive"
+                disabled={isPending}
+                className="gap-1.5"
+              >
+                <XCircle className="size-4" />
+                {isPending ? "در حال ثبت..." : "ثبت رد و اعلام علت"}
               </Button>
             </ResponsiveDialogFooter>
           </form>
