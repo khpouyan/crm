@@ -33,10 +33,18 @@ export interface ClinicCareWebPushRow {
   title: string;
   serviceId: string | null;
   serviceTitle: string | null;
+  subServiceId: string | null;
+  subServiceTitle: string | null;
   triggerType: string;
   offsetHours: number;
   messageBody: string;
   isActive: boolean;
+}
+
+export interface ServiceWithSubServices {
+  id: string;
+  title: string;
+  subServices: Array<{ id: string; title: string }>;
 }
 
 export function ClinicCareWebPushClient({
@@ -44,12 +52,13 @@ export function ClinicCareWebPushClient({
   services,
 }: {
   items: ClinicCareWebPushRow[];
-  services: Array<{ id: string; title: string }>;
+  services: ServiceWithSubServices[];
 }) {
   const router = useRouter();
   const [modalOpen, setModalOpen] = React.useState(false);
   const [title, setTitle] = React.useState("");
   const [serviceId, setServiceId] = React.useState("ALL");
+  const [subServiceId, setSubServiceId] = React.useState("ALL");
   const [beforeEnabled, setBeforeEnabled] = React.useState(true);
   const [beforeOffsetHours, setBeforeOffsetHours] = React.useState("3");
   const [beforeMessageBody, setBeforeMessageBody] = React.useState("");
@@ -58,6 +67,11 @@ export function ClinicCareWebPushClient({
   const [afterMessageBody, setAfterMessageBody] = React.useState("");
   const [isSaving, setIsSaving] = React.useState(false);
 
+  const selectedService = React.useMemo(
+    () => services.find((s) => s.id === serviceId) ?? null,
+    [services, serviceId]
+  );
+
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setIsSaving(true);
@@ -65,6 +79,7 @@ export function ClinicCareWebPushClient({
       const res = await createCareWebPushTemplateAction({
         title,
         serviceId,
+        subServiceId,
         beforeEnabled,
         beforeOffsetHours: Number(beforeOffsetHours) || 3,
         beforeMessageBody,
@@ -79,6 +94,7 @@ export function ClinicCareWebPushClient({
       toast.success("پیام مراقبتی وب‌پوش ثبت شد.");
       setModalOpen(false);
       setTitle("");
+      setSubServiceId("ALL");
       setBeforeMessageBody("");
       setAfterMessageBody("");
       router.refresh();
@@ -94,7 +110,7 @@ export function ClinicCareWebPushClient({
           پیام‌های مراقبتی وب‌پوش
         </h1>
         <p className="mt-1 text-xs text-muted-foreground">
-          ارسال خودکار پوش مراقبتی پیش و پس از ویزیت برای خدمات کلینیک
+          ارسال خودکار پوش مراقبتی پیش و پس از ویزیت برای کل سرویس یا یک زیرسرویس خاص
         </p>
       </div>
 
@@ -115,7 +131,12 @@ export function ClinicCareWebPushClient({
                 <div>
                   <CardTitle className="text-sm font-bold">{row.title}</CardTitle>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    {row.serviceTitle || "همه بخش‌ها"} •{" "}
+                    {row.serviceTitle
+                      ? row.subServiceTitle
+                        ? `${row.serviceTitle} ← ${row.subServiceTitle}`
+                        : `${row.serviceTitle} (همه زیرخدمات)`
+                      : "همه بخش‌ها"}{" "}
+                    •{" "}
                     {row.triggerType === "BEFORE_VISIT"
                       ? `${row.offsetHours.toLocaleString("fa-IR")} ساعت قبل از ویزیت`
                       : `${row.offsetHours.toLocaleString("fa-IR")} ساعت بعد از ویزیت`}
@@ -178,33 +199,58 @@ export function ClinicCareWebPushClient({
           <ResponsiveDialogHeader>
             <ResponsiveDialogTitle>افزودن پیام مراقبتی وب‌پوش</ResponsiveDialogTitle>
             <ResponsiveDialogDescription>
-              ساعت ارسال قبل یا بعد از ویزیت و متن مراقبتی را مشخص کنید.
+              سرویس یا زیرسرویس هدف، ساعت ارسال و متن مراقبتی را مشخص کنید.
             </ResponsiveDialogDescription>
           </ResponsiveDialogHeader>
           <form onSubmit={handleCreate} className="contents">
             <ResponsiveDialogPanel className="no-scrollbar max-h-[70vh] overflow-y-auto">
               <FieldGroup className="space-y-4">
+                <Field>
+                  <FieldLabel>عنوان *</FieldLabel>
+                  <Input
+                    required
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="مثلاً: مراقبت بعد از بوتاکس"
+                  />
+                </Field>
+
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <Field>
-                    <FieldLabel>عنوان *</FieldLabel>
-                    <Input
-                      required
-                      value={title}
-                      onChange={(e) => setTitle(e.target.value)}
-                      placeholder="مثلاً: مراقبت بعد از بوتاکس"
-                    />
-                  </Field>
                   <Field>
                     <FieldLabel>بخش / خدمت</FieldLabel>
                     <select
                       value={serviceId}
-                      onChange={(e) => setServiceId(e.target.value)}
+                      onChange={(e) => {
+                        setServiceId(e.target.value);
+                        setSubServiceId("ALL");
+                      }}
                       className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
                     >
                       <option value="ALL">همه بخش‌ها</option>
                       {services.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.title}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+
+                  <Field>
+                    <FieldLabel>زیرسرویس</FieldLabel>
+                    <select
+                      value={subServiceId}
+                      disabled={!selectedService}
+                      onChange={(e) => setSubServiceId(e.target.value)}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs disabled:opacity-50"
+                    >
+                      <option value="ALL">
+                        {selectedService
+                          ? "همه زیرخدمات این سرویس"
+                          : "ابتدا سرویس را انتخاب کنید"}
+                      </option>
+                      {selectedService?.subServices.map((ss) => (
+                        <option key={ss.id} value={ss.id}>
+                          {ss.title}
                         </option>
                       ))}
                     </select>

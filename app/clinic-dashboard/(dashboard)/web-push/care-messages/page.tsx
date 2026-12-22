@@ -12,12 +12,22 @@ export default async function ClinicCareWebPushPage() {
   const [rows, services] = await Promise.all([
     prisma.careWebPushTemplate.findMany({
       where: { clinicId: ctx.clinicId },
-      include: { service: { select: { title: true } } },
+      include: {
+        service: { select: { title: true } },
+        subService: { select: { title: true } },
+      },
       orderBy: { createdAt: "desc" },
     }),
     prisma.service.findMany({
       where: { clinicId: ctx.clinicId },
-      select: { id: true, title: true },
+      select: {
+        id: true,
+        title: true,
+        subServices: {
+          select: { id: true, title: true },
+          orderBy: { title: "asc" },
+        },
+      },
       orderBy: { title: "asc" },
     }),
   ]);
@@ -30,6 +40,8 @@ export default async function ClinicCareWebPushPage() {
         title: r.title,
         serviceId: r.serviceId,
         serviceTitle: r.service?.title ?? null,
+        subServiceId: r.subServiceId,
+        subServiceTitle: r.subService?.title ?? null,
         triggerType: r.triggerType,
         offsetHours: r.offsetHours,
         messageBody: r.messageBody,

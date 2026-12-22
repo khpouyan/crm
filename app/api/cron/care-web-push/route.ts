@@ -27,6 +27,7 @@ export async function GET(req: NextRequest) {
       include: {
         clinic: { select: { id: true, name: true } },
         service: { select: { title: true } },
+        subService: { select: { title: true } },
       },
       take: 200,
     });
@@ -47,6 +48,7 @@ export async function GET(req: NextRequest) {
         where: {
           clinicId: tpl.clinicId,
           ...(tpl.serviceId ? { serviceId: tpl.serviceId } : {}),
+          ...(tpl.subServiceId ? { subServiceId: tpl.subServiceId } : {}),
           status:
             tpl.triggerType === "BEFORE_VISIT"
               ? { in: [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED] }
@@ -56,15 +58,30 @@ export async function GET(req: NextRequest) {
         include: {
           client: { select: { id: true, userId: true, fullName: true } },
           service: { select: { title: true } },
+          subService: { select: { title: true } },
         },
         take: 100,
       });
 
       for (const appt of appts) {
+        // اگر برای این زیرسرویس قالب اختصاصی فعال وجود دارد و قالب فعلی سطح سرویس است، رد شود
+        if (!tpl.subServiceId && appt.subServiceId) {
+          const hasSpecificOverride = templates.some(
+            (other) =>
+              other.id !== tpl.id &&
+              other.clinicId === tpl.clinicId &&
+              other.triggerType === tpl.triggerType &&
+              other.subServiceId === appt.subServiceId
+          );
+          if (hasSpecificOverride) continue;
+        }
+
         const body = renderWebPushTemplate(tpl.messageBody, {
           clinicName: tpl.clinic.name,
           clientName: appt.client.fullName || "مراجع",
-          serviceTitle: appt.service.title,
+          serviceTitle: appt.subService?.title
+            ? `${appt.service.title} (${appt.subService.title})`
+            : appt.service.title,
         });
 
         await dispatchClientNotification({

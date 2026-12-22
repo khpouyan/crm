@@ -6,6 +6,88 @@ import { getCurrentClinicContext } from "@/lib/auth/session";
 import { parseWebPushSettings } from "@/lib/domain/client-portal/web-push-config";
 import { dispatchBulkClientNotifications } from "@/lib/integrations/notifications/dispatcher";
 
+export type BulkTargetMode = "ALL" | "SERVICE" | "SELECTED_CLIENTS";
+
+export interface BulkTargetFilters {
+  mode: BulkTargetMode;
+  serviceId?: string | null;
+  subServiceId?: string | null;
+  clientIds?: string[];
+}
+
+function parseBulkTargetFilters(raw: unknown): BulkTargetFilters {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { mode: "ALL" };
+  }
+  const obj = raw as Record<string, unknown>;
+  const mode: BulkTargetMode =
+    obj.mode === "SERVICE" || obj.mode === "SELECTED_CLIENTS"
+      ? obj.mode
+      : "ALL";
+  return {
+    mode,
+    serviceId: typeof obj.serviceId === "string" ? obj.serviceId : null,
+    subServiceId:
+      typeof obj.subServiceId === "string" ? obj.subServiceId : null,
+    clientIds: Array.isArray(obj.clientIds)
+      ? obj.clientIds.filter((id): id is string => typeof id === "string")
+      : [],
+  };
+}
+
+async function resolveBulkRecipients(
+  clinicId: string,
+  filters: BulkTargetFilters
+): Promise<Array<{ id: string; userId: string }>> {
+  if (filters.mode === "SELECTED_CLIENTS") {
+    const ids = filters.clientIds ?? [];
+    if (ids.length === 0) return [];
+    return prisma.client.findMany({
+      where: { clinicId, id: { in: ids } },
+      select: { id: true, userId: true },
+      take: 500,
+    });
+  }
+
+  if (filters.mode === "SERVICE" && filters.serviceId) {
+    return prisma.client.findMany({
+      where: {
+        clinicId,
+        OR: [
+          {
+            appointments: {
+              some: {
+                clinicId,
+                serviceId: filters.serviceId,
+                ...(filters.subServiceId
+                  ? { subServiceId: filters.subServiceId }
+                  : {}),
+              },
+            },
+          },
+          {
+            providedServices: {
+              some: {
+                ...(filters.subServiceId
+                  ? { subServiceId: filters.subServiceId }
+                  : { subService: { serviceId: filters.serviceId } }),
+              },
+            },
+          },
+        ],
+      },
+      select: { id: true, userId: true },
+      take: 500,
+    });
+  }
+
+  return prisma.client.findMany({
+    where: { clinicId },
+    select: { id: true, userId: true },
+    take: 500,
+  });
+}
+
 export async function toggleClinicWebPushCategoryAction(
   categoryKey: string,
   enabled: boolean
@@ -178,6 +260,7 @@ export async function deleteClinicCustomWebPushMessageAction(
 export async function createCareWebPushTemplateAction(input: {
   title: string;
   serviceId?: string | null;
+  subServiceId?: string | null;
   beforeEnabled: boolean;
   beforeOffsetHours: number;
   beforeMessageBody: string;
@@ -196,12 +279,17 @@ export async function createCareWebPushTemplateAction(input: {
 
     const serviceId =
       input.serviceId && input.serviceId !== "ALL" ? input.serviceId : null;
+    const subServiceId =
+      serviceId && input.subServiceId && input.subServiceId !== "ALL"
+        ? input.subServiceId
+        : null;
 
     if (input.beforeEnabled && input.beforeMessageBody.trim()) {
       await prisma.careWebPushTemplate.create({
         data: {
           clinicId: ctx.clinicId,
           serviceId,
+          subServiceId,
           title,
           triggerType: "BEFORE_VISIT",
           offsetHours: Math.max(1, Number(input.beforeOffsetHours) || 3),
@@ -216,6 +304,7 @@ export async function createCareWebPushTemplateAction(input: {
         data: {
           clinicId: ctx.clinicId,
           serviceId,
+          subServiceId,
           title,
           triggerType: "AFTER_VISIT",
           offsetHours: Math.max(1, Number(input.afterOffsetHours) || 4),
@@ -283,7 +372,7 @@ export async function createBulkWebPushCampaignAction(input: {
   messageBody: string;
   targetUrl?: string | null;
   scheduledFor?: string | null;
-  sendImmediately?: boolean;
+  targetFilters: BulkTargetFilters;
 }) {
   try {
     const ctx = await getCurrentClinicContext();
@@ -292,56 +381,130 @@ export async function createBulkWebPushCampaignAction(input: {
     const title = input.title.trim();
     const messageBody = input.messageBody.trim();
     if (!title || !messageBody) {
-      return { success: false, error: "عنوان و متن پیام انبوه الزامی است." };
+      return { success: false, error: "عنوان و متن قالب کمپین الزامی است." };
     }
 
     const scheduledDate = input.scheduledFor ? new Date(input.scheduledFor) : null;
-    const shouldSendNow = Boolean(input.sendImmediately) || !scheduledDate;
+    const validSchedule =
+      scheduledDate && !Number.isNaN(scheduledDate.getTime())
+        ? scheduledDate
+        : null;
 
-    const campaign = await prisma.bulkWebPushCampaign.create({
+    const cleanFilters: BulkTargetFilters = {
+      mode: input.targetFilters?.mode ?? "ALL",
+      serviceId:
+        input.targetFilters?.mode === "SERVICE"
+          ? input.targetFilters.serviceId || null
+          : null,
+      subServiceId:
+        input.targetFilters?.mode === "SERVICE" &&
+        input.targetFilters.subServiceId &&
+        input.targetFilters.subServiceId !== "ALL"
+          ? input.targetFilters.subServiceId
+          : null,
+      clientIds:
+        input.targetFilters?.mode === "SELECTED_CLIENTS"
+          ? Array.from(new Set(input.targetFilters.clientIds ?? []))
+          : [],
+    };
+
+    await prisma.bulkWebPushCampaign.create({
       data: {
         clinicId: ctx.clinicId,
         title,
         messageBody,
         targetUrl: input.targetUrl?.trim() || "/dashboard/inbox",
-        scheduledFor: scheduledDate,
-        status: shouldSendNow ? "SENT" : "SCHEDULED",
+        scheduledFor: validSchedule,
+        targetFilters: JSON.parse(JSON.stringify(cleanFilters)),
+        status: validSchedule ? "SCHEDULED" : "DRAFT",
       },
     });
 
-    if (shouldSendNow) {
-      const clients = await prisma.client.findMany({
-        where: { clinicId: ctx.clinicId },
-        select: { id: true, userId: true },
-        take: 500,
-      });
-
-      if (clients.length > 0) {
-        await dispatchBulkClientNotifications({
-          clinicId: ctx.clinicId,
-          recipients: clients.map((c) => ({ userId: c.userId, clientId: c.id })),
-          type: "GENERAL",
-          eventKey: "discountAndOffers",
-          title,
-          body: messageBody,
-          url: input.targetUrl?.trim() || "/dashboard/inbox",
-        });
-
-        await prisma.bulkWebPushCampaign.update({
-          where: { id: campaign.id },
-          data: { sentCount: clients.length },
-        });
-      }
-    }
-
     revalidatePath("/clinic-dashboard/web-push/bulk-messages");
-    revalidatePath("/clinic-dashboard/web-push/reports");
     return { success: true };
   } catch (err: unknown) {
     return {
       success: false,
       error:
-        err instanceof Error ? err.message : "خطا در ثبت کمپین وب‌پوش.",
+        err instanceof Error ? err.message : "خطا در ساخت قالب کمپین وب‌پوش.",
+    };
+  }
+}
+
+export async function sendBulkWebPushCampaignAction(
+  campaignId: string
+): Promise<{ success: boolean; sentCount?: number; error?: string }> {
+  try {
+    const ctx = await getCurrentClinicContext();
+    if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+    const campaign = await prisma.bulkWebPushCampaign.findFirst({
+      where: { id: campaignId, clinicId: ctx.clinicId },
+    });
+
+    if (!campaign) {
+      return { success: false, error: "کمپین موردنظر یافت نشد." };
+    }
+
+    if (campaign.status === "SENT") {
+      return { success: false, error: "این کمپین قبلاً ارسال شده است." };
+    }
+
+    const filters = parseBulkTargetFilters(campaign.targetFilters);
+    const recipients = await resolveBulkRecipients(ctx.clinicId, filters);
+
+    if (recipients.length === 0) {
+      return {
+        success: false,
+        error: "مخاطبی با شرایط انتخاب‌شده برای ارسال یافت نشد.",
+      };
+    }
+
+    await dispatchBulkClientNotifications({
+      clinicId: ctx.clinicId,
+      recipients: recipients.map((r) => ({ userId: r.userId, clientId: r.id })),
+      type: "GENERAL",
+      eventKey: "discountAndOffers",
+      title: campaign.title,
+      body: campaign.messageBody,
+      url: campaign.targetUrl || "/dashboard/inbox",
+    });
+
+    await prisma.bulkWebPushCampaign.update({
+      where: { id: campaign.id },
+      data: {
+        status: "SENT",
+        sentCount: recipients.length,
+      },
+    });
+
+    revalidatePath("/clinic-dashboard/web-push/bulk-messages");
+    revalidatePath("/clinic-dashboard/web-push/reports");
+    return { success: true, sentCount: recipients.length };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "خطا در ارسال کمپین وب‌پوش.",
+    };
+  }
+}
+
+export async function deleteBulkWebPushCampaignAction(campaignId: string) {
+  try {
+    const ctx = await getCurrentClinicContext();
+    if (!ctx) return { success: false, error: "نشست کاربری معتبر نیست." };
+
+    await prisma.bulkWebPushCampaign.deleteMany({
+      where: { id: campaignId, clinicId: ctx.clinicId },
+    });
+
+    revalidatePath("/clinic-dashboard/web-push/bulk-messages");
+    return { success: true };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "خطا در حذف کمپین.",
     };
   }
 }

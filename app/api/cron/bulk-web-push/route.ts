@@ -31,11 +31,64 @@ export async function GET(req: NextRequest) {
     let processed = 0;
 
     for (const c of dueCampaigns) {
-      const clients = await prisma.client.findMany({
-        where: { clinicId: c.clinicId },
-        select: { id: true, userId: true },
-        take: 500,
-      });
+      const rawFilters =
+        c.targetFilters &&
+        typeof c.targetFilters === "object" &&
+        !Array.isArray(c.targetFilters)
+          ? (c.targetFilters as Record<string, unknown>)
+          : {};
+
+      const mode = rawFilters.mode;
+      const serviceId =
+        typeof rawFilters.serviceId === "string" ? rawFilters.serviceId : null;
+      const subServiceId =
+        typeof rawFilters.subServiceId === "string"
+          ? rawFilters.subServiceId
+          : null;
+      const clientIds = Array.isArray(rawFilters.clientIds)
+        ? rawFilters.clientIds.filter((x): x is string => typeof x === "string")
+        : [];
+
+      const clients =
+        mode === "SELECTED_CLIENTS"
+          ? await prisma.client.findMany({
+              where: { clinicId: c.clinicId, id: { in: clientIds } },
+              select: { id: true, userId: true },
+              take: 500,
+            })
+          : mode === "SERVICE" && serviceId
+          ? await prisma.client.findMany({
+              where: {
+                clinicId: c.clinicId,
+                OR: [
+                  {
+                    appointments: {
+                      some: {
+                        clinicId: c.clinicId,
+                        serviceId,
+                        ...(subServiceId ? { subServiceId } : {}),
+                      },
+                    },
+                  },
+                  {
+                    providedServices: {
+                      some: {
+                        ...(subServiceId
+                          ? { subServiceId }
+                          : { subService: { serviceId } }),
+                      },
+                    },
+                  },
+                ],
+              },
+              select: { id: true, userId: true },
+              take: 500,
+            })
+          : await prisma.client.findMany({
+              where: { clinicId: c.clinicId },
+              select: { id: true, userId: true },
+              take: 500,
+            });
 
       if (clients.length > 0) {
         await dispatchBulkClientNotifications({
