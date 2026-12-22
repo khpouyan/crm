@@ -23,24 +23,34 @@ export default async function ClinicLayout({
     redirect("/clinic-dashboard/login");
   }
 
-  const [enabledModules, clinicPlanData, pendingBookingRequestsCount] =
-    await Promise.all([
-      getClinicEnabledModuleKeys(ctx.clinicId),
-      prisma.clinic.findUnique({
-        where: { id: ctx.clinicId },
-        select: {
-          planExpiresAt: true,
-          activePlan: { select: { name: true } },
-        },
-      }),
-      // تعداد درخواست‌های در انتظار بررسی + تماس‌گرفته‌شده‌های نهایی‌نشده
-      prisma.bookingRequest.count({
-        where: {
-          clinicId: ctx.clinicId,
-          status: { in: ["PENDING", "CONTACTED"] },
-        },
-      }),
-    ]);
+  const [
+    enabledModules,
+    clinicPlanData,
+    pendingBookingRequestsCount,
+    cancelRescheduleRequestsCount,
+  ] = await Promise.all([
+    getClinicEnabledModuleKeys(ctx.clinicId),
+    prisma.clinic.findUnique({
+      where: { id: ctx.clinicId },
+      select: {
+        planExpiresAt: true,
+        activePlan: { select: { name: true } },
+      },
+    }),
+    prisma.bookingRequest.count({
+      where: {
+        clinicId: ctx.clinicId,
+        status: { in: ["PENDING", "CONTACTED"] },
+      },
+    }),
+    prisma.appointment.count({
+      where: {
+        clinicId: ctx.clinicId,
+        clientCancelRequestedAt: { not: null },
+        status: { in: ["PENDING", "CONFIRMED"] },
+      },
+    }),
+  ]);
 
   const daysRemaining = clinicPlanData?.planExpiresAt
     ? Math.max(
@@ -69,6 +79,7 @@ export default async function ClinicLayout({
     activeClinicUserId: ctx.clinicUserId,
     availableClinics: ctx.availableClinics,
     pendingBookingRequestsCount,
+    cancelRescheduleRequestsCount,
   };
 
   return (

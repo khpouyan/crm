@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import {
   AppointmentBookingSource,
   AppointmentStatus,
+  Prisma,
 } from "@prisma/client";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClientUser } from "@/lib/auth/client-session";
@@ -230,7 +231,10 @@ export async function bookClientAppointmentAction(params: {
 
     const client = await prisma.client.findUnique({
       where: {
-        userId_clinicId: { userId: user.id, clinicId: params.clinicId },
+        userId_clinicId: {
+          userId: user.id,
+          clinicId: params.clinicId,
+        },
       },
       select: {
         id: true,
@@ -343,6 +347,7 @@ export async function bookClientAppointmentAction(params: {
 
     revalidatePath("/dashboard");
     revalidatePath(`/dashboard/clinics/${params.clinicId}`);
+    revalidatePath("/clinic-dashboard/calendar");
 
     return { success: true };
   } catch (err) {
@@ -354,11 +359,14 @@ export async function bookClientAppointmentAction(params: {
   }
 }
 
-export async function requestAppointmentRescheduleAction(params: {
+export async function replaceAppointmentWithNewBookingAction(params: {
   clinicId: string;
-  appointmentId: string;
-  requestedDateIso: string;
-  requestedStartTime: string;
+  oldAppointmentId: string;
+  serviceId: string;
+  subServiceId?: string | null;
+  therapistId?: string | null;
+  dateIso: string;
+  startTime: string;
   reason?: string;
 }): Promise<{
   success: boolean;
@@ -370,9 +378,9 @@ export async function requestAppointmentRescheduleAction(params: {
       return { success: false, error: "نشست کاربری معتبر نیست." };
     }
 
-    const appointment = await prisma.appointment.findFirst({
+    const oldAppt = await prisma.appointment.findFirst({
       where: {
-        id: params.appointmentId,
+        id: params.oldAppointmentId,
         clinicId: params.clinicId,
         client: { userId: user.id },
       },
@@ -380,24 +388,24 @@ export async function requestAppointmentRescheduleAction(params: {
         id: true,
         clientId: true,
         clinicId: true,
-        serviceId: true,
-        subServiceId: true,
-        therapistId: true,
-        spaceId: true,
+        date: true,
+        startTime: true,
         status: true,
+        service: { select: { title: true } },
+        client: { select: { fullName: true } },
         clinic: { select: { name: true, clientPortalConfig: true } },
       },
     });
 
-    if (!appointment) {
-      return { success: false, error: "نوبت موردنظر یافت نشد." };
+    if (!oldAppt) {
+      return { success: false, error: "نوبت قبلی یافت نشد." };
     }
 
     const portalCfg =
-      appointment.clinic.clientPortalConfig &&
-      typeof appointment.clinic.clientPortalConfig === "object" &&
-      !Array.isArray(appointment.clinic.clientPortalConfig)
-        ? (appointment.clinic.clientPortalConfig as Record<string, unknown>)
+      oldAppt.clinic.clientPortalConfig &&
+      typeof oldAppt.clinic.clientPortalConfig === "object" &&
+      !Array.isArray(oldAppt.clinic.clientPortalConfig)
+        ? (oldAppt.clinic.clientPortalConfig as Record<string, unknown>)
         : {};
 
     const allowRescheduleRequest =
@@ -408,86 +416,129 @@ export async function requestAppointmentRescheduleAction(params: {
     if (!allowRescheduleRequest) {
       return {
         success: false,
-        error: "ثبت درخواست جابه‌جایی نوبت توسط این کلینیک غیرفعال شده است.",
+        error: "جابه‌جایی نوبت توسط این کلینیک غیرفعال شده است.",
       };
     }
 
     if (
-      appointment.status !== AppointmentStatus.PENDING &&
-      appointment.status !== AppointmentStatus.CONFIRMED
+      oldAppt.status !== AppointmentStatus.PENDING &&
+      oldAppt.status !== AppointmentStatus.CONFIRMED
     ) {
       return {
         success: false,
-        error: "امکان درخواست جابه‌جایی برای این وضعیت نوبت وجود ندارد.",
+        error: "امکان جابه‌جایی برای این وضعیت نوبت وجود ندارد.",
       };
     }
 
-    const resolvedDate = resolveCalendarDate(new Date(params.requestedDateIso));
+    const resolvedDate = resolveCalendarDate(new Date(params.dateIso));
     if (!resolvedDate) {
-      return { success: false, error: "تاریخ پیشنهادی معتبر نیست." };
+      return { success: false, error: "تاریخ انتخاب‌شده معتبر نیست." };
     }
 
+    const cleanSubServiceId =
+      params.subServiceId && params.subServiceId !== "NONE"
+        ? params.subServiceId
+        : null;
+    const cleanTherapistId =
+      params.therapistId && params.therapistId !== "NONE"
+        ? params.therapistId
+        : null;
+
     const evalRes = await evaluateAppointmentSlot({
-      clinicId: appointment.clinicId,
-      clientId: appointment.clientId,
-      serviceId: appointment.serviceId,
-      subServiceId: appointment.subServiceId,
-      therapistId: appointment.therapistId,
-      spaceId: appointment.spaceId,
+      clinicId: params.clinicId,
+      clientId: oldAppt.clientId,
+      serviceId: params.serviceId,
+      subServiceId: cleanSubServiceId,
+      therapistId: cleanTherapistId,
       dateInput: resolvedDate.utcMidnight,
-      startTime: params.requestedStartTime,
+      startTime: params.startTime,
       bookingSource: AppointmentBookingSource.AUTO,
-      excludeAppointmentId: appointment.id,
+      excludeAppointmentId: oldAppt.id,
     });
 
-    if (!evalRes.valid) {
+    if (!evalRes.valid || !evalRes.computed || !evalRes.timing) {
       return {
         success: false,
         error:
           evalRes.reasons[0] ||
-          "زمان پیشنهادی در دسترس نیست. لطفاً ساعت دیگری انتخاب کنید.",
+          "زمان انتخاب‌شده در دسترس نیست. لطفاً ساعت دیگری انتخاب کنید.",
       };
     }
 
-    const notifTitle = "درخواست جابه‌جایی نوبت ثبت شد";
-    const notifBody = `درخواست تغییر نوبت شما به تاریخ ${toPersianDigits(
-      resolvedDate.jalaliDisplay
-    )} ساعت ${toPersianDigits(params.requestedStartTime)} ارسال شد.`;
+    const oldJalali = formatJalali(oldAppt.date);
+    const newJalali = toPersianDigits(resolvedDate.jalaliDisplay);
+    const clientName = oldAppt.client.fullName || "مراجع";
 
     await prisma.$transaction(async (tx) => {
-      await tx.appointmentRescheduleRequest.create({
+      const created = await tx.appointment.create({
         data: {
-          clinicId: appointment.clinicId,
-          clientId: appointment.clientId,
-          userId: user.id,
-          appointmentId: appointment.id,
-          requestedDate: resolvedDate.utcMidnight,
-          requestedStartTime: params.requestedStartTime,
-          reason: params.reason?.trim() || null,
-          status: "PENDING",
+          clinicId: params.clinicId,
+          clientId: oldAppt.clientId,
+          serviceId: params.serviceId,
+          subServiceId: cleanSubServiceId,
+          therapistId: cleanTherapistId,
+          spaceId: evalRes.resolvedSpaceId,
+          bookingSource: AppointmentBookingSource.AUTO,
+          channel: "CLIENT_PORTAL",
+          status: AppointmentStatus.PENDING,
+          date: resolvedDate.utcMidnight,
+          arrivalTime: evalRes.computed!.arrivalTime,
+          startTime: evalRes.computed!.startTime,
+          endTime: evalRes.computed!.endTime,
+          blockEndTime: evalRes.computed!.blockEndTime,
+          timingMode: evalRes.timing!.timingMode,
+          prepBeforeMinutes: evalRes.timing!.prepBeforeMinutes,
+          durationMinutes: evalRes.timing!.durationMinutes,
+          stage1Minutes: evalRes.timing!.stage1Minutes,
+          freeGapMinutes: evalRes.timing!.freeGapMinutes,
+          stage2Minutes: evalRes.timing!.stage2Minutes,
+          restAfterMinutes: evalRes.timing!.restAfterMinutes,
+          requiresPrivacy: evalRes.timing!.requiresPrivacy,
+          notes: params.reason?.trim() || null,
         },
+        select: { id: true, service: { select: { title: true } } },
       });
+
+      await tx.appointment.delete({ where: { id: oldAppt.id } });
 
       await tx.clientNotification.create({
         data: {
-          clinicId: appointment.clinicId,
-          clientId: appointment.clientId,
+          clinicId: params.clinicId,
+          clientId: oldAppt.clientId,
           userId: user.id,
-          type: "APPOINTMENT",
-          title: notifTitle,
-          body: notifBody,
+          type: "RESCHEDULE_LOG",
+          title: `جابه‌جایی نوبت توسط ${clientName}`,
+          body: `نوبت «${oldAppt.service.title}» از ${oldJalali} ساعت ${toPersianDigits(
+            oldAppt.startTime
+          )} به ${newJalali} ساعت ${toPersianDigits(
+            evalRes.computed!.startTime
+          )} منتقل شد.`,
+          metadata: {
+            kind: "CLIENT_REPLACED_APPOINTMENT",
+            clientName,
+            oldServiceTitle: oldAppt.service.title,
+            oldDate: oldJalali,
+            oldStartTime: oldAppt.startTime,
+            newAppointmentId: created.id,
+            newServiceTitle: created.service.title,
+            newDate: newJalali,
+            newStartTime: evalRes.computed!.startTime,
+            reason: params.reason?.trim() || null,
+          } as Prisma.InputJsonValue,
         },
       });
     });
 
     await dispatchClientNotification({
       userId: user.id,
-      clinicId: appointment.clinicId,
-      clientId: appointment.clientId,
+      clinicId: params.clinicId,
+      clientId: oldAppt.clientId,
       type: "APPOINTMENT",
       eventKey: "appointmentReschedule",
-      title: notifTitle,
-      body: notifBody,
+      title: "نوبت شما جابه‌جا شد",
+      body: `نوبت قبلی شما حذف و نوبت جدید برای ${newJalali} ساعت ${toPersianDigits(
+        evalRes.computed.startTime
+      )} ثبت شد.`,
       url: `/dashboard/clinics/${params.clinicId}?tab=appointments`,
       channels: ["WEB_PUSH"],
       skipInAppCreate: true,
@@ -495,13 +546,15 @@ export async function requestAppointmentRescheduleAction(params: {
 
     revalidatePath("/dashboard");
     revalidatePath(`/dashboard/clinics/${params.clinicId}`);
-
+    revalidatePath("/clinic-dashboard/calendar");
+    revalidatePath("/clinic-dashboard/cancel-reschedule-requests");
+    revalidatePath("/clinic-dashboard", "layout");
     return { success: true };
   } catch (err) {
-    console.error("requestAppointmentRescheduleAction error:", err);
+    console.error("replaceAppointmentWithNewBookingAction error:", err);
     return {
       success: false,
-      error: "خطا در ثبت درخواست جابه‌جایی. لطفاً دوباره تلاش کنید.",
+      error: "خطا در جابه‌جایی نوبت. لطفاً دوباره تلاش کنید.",
     };
   }
 }
@@ -553,13 +606,14 @@ export async function confirmClientAppointmentAction(params: {
     ) {
       return {
         success: false,
-        error: "امکان تایید حضور برای این وضعیت نوبت وجود ندارد.",
+        error: "امکان قطعی کردن برای این وضعیت نوبت وجود ندارد.",
       };
     }
 
     await prisma.appointment.update({
       where: { id: appointment.id },
       data: {
+        status: AppointmentStatus.CONFIRMED,
         clientConfirmedAt: new Date(),
         clientCancelRequestedAt: null,
         clientCancelReason: null,
@@ -572,16 +626,18 @@ export async function confirmClientAppointmentAction(params: {
       clientId: appointment.clientId,
       type: "APPOINTMENT",
       eventKey: "appointmentUpdated",
-      title: "حضور شما تایید شد",
+      title: "نوبت شما قطعی شد",
       body: `حضور شما برای نوبت «${appointment.service.title}» در تاریخ ${formatJalali(
         appointment.date
-      )} ساعت ${toPersianDigits(appointment.startTime)} ثبت شد.`,
+      )} ساعت ${toPersianDigits(appointment.startTime)} ثبت و قطعی شد.`,
       url: `/dashboard/clinics/${params.clinicId}?tab=appointments`,
     });
 
     revalidatePath("/dashboard");
     revalidatePath(`/dashboard/clinics/${params.clinicId}`);
     revalidatePath("/clinic-dashboard/calendar");
+    revalidatePath("/clinic-dashboard/cancel-reschedule-requests");
+    revalidatePath("/clinic-dashboard", "layout");
     return { success: true };
   } catch (err) {
     console.error("confirmClientAppointmentAction error:", err);
@@ -668,6 +724,8 @@ export async function requestCancelClientAppointmentAction(params: {
     revalidatePath("/dashboard");
     revalidatePath(`/dashboard/clinics/${params.clinicId}`);
     revalidatePath("/clinic-dashboard/calendar");
+    revalidatePath("/clinic-dashboard/cancel-reschedule-requests");
+    revalidatePath("/clinic-dashboard", "layout");
     return { success: true };
   } catch (err) {
     console.error("requestCancelClientAppointmentAction error:", err);

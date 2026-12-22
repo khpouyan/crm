@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   CalendarClock,
@@ -67,12 +67,19 @@ export interface ClinicAppointmentItem {
   } | null;
 }
 
+const QUICK_CANCEL_REASONS = [
+  "تداخل کاری",
+  "مشکل حمل‌ونقل",
+  "تغییر برنامه شخصی",
+  "نیاز به مشورت با پزشک",
+];
+
 const STATUS_MAP: Record<
   string,
   { label: string; variant: "default" | "secondary" | "destructive" | "outline" }
 > = {
   PENDING: { label: "در انتظار تایید", variant: "secondary" },
-  CONFIRMED: { label: "تایید شده", variant: "default" },
+  CONFIRMED: { label: "قطعی شده", variant: "default" },
   IN_PROGRESS: { label: "در حال انجام", variant: "default" },
   COMPLETED: { label: "انجام شده", variant: "outline" },
   CANCELED: { label: "لغو شده", variant: "destructive" },
@@ -91,6 +98,7 @@ export function ClinicAppointmentsTab({
   appointments,
   bookableServices,
   bookableTherapists,
+  initialCancelApptId,
   allowRescheduleRequest = true,
   allowClientConfirm = true,
   allowClientCancelRequest = true,
@@ -100,6 +108,7 @@ export function ClinicAppointmentsTab({
   appointments: ClinicAppointmentItem[];
   bookableServices: BookableServiceOption[];
   bookableTherapists: BookableTherapistOption[];
+  initialCancelApptId?: string | null;
   allowRescheduleRequest?: boolean;
   allowClientConfirm?: boolean;
   allowClientCancelRequest?: boolean;
@@ -114,6 +123,19 @@ export function ClinicAppointmentsTab({
   );
   const [cancelReason, setCancelReason] = useState("");
 
+  useEffect(() => {
+    if (!initialCancelApptId) return;
+    const found = appointments.find((a) => a.id === initialCancelApptId);
+    if (
+      found &&
+      (found.status === "PENDING" || found.status === "CONFIRMED") &&
+      !found.clientCancelRequestedAtIso
+    ) {
+      setCancelTarget(found);
+      setCancelReason("");
+    }
+  }, [initialCancelApptId, appointments]);
+
   function handleConfirmAttendance(appointmentId: string) {
     startTransition(async () => {
       const res = await confirmClientAppointmentAction({
@@ -123,15 +145,15 @@ export function ClinicAppointmentsTab({
       if (!res.success) {
         toastManager.add({
           type: "error",
-          title: "خطا در تایید حضور",
+          title: "خطا در قطعی کردن نوبت",
           description: res.error,
         });
         return;
       }
       toastManager.add({
         type: "success",
-        title: "حضور شما تایید شد",
-        description: "تایید حضور شما برای کلینیک ثبت شد.",
+        title: "نوبت شما قطعی شد",
+        description: "حضور قطعی شما برای کلینیک ثبت شد.",
       });
       router.refresh();
     });
@@ -170,7 +192,7 @@ export function ClinicAppointmentsTab({
         <div>
           <p className="text-sm font-semibold">نوبت‌های شما در {clinicName}</p>
           <p className="text-xs text-muted-foreground">
-            نوبت‌های خود را مدیریت کنید، حضور خود را تایید کنید یا نوبت جدید رزرو نمایید.
+            نوبت‌های خود را مدیریت کنید، حضور خود را قطعی کنید یا نوبت جدید رزرو نمایید.
           </p>
         </div>
 
@@ -211,7 +233,7 @@ export function ClinicAppointmentsTab({
             const canConfirm =
               allowClientConfirm &&
               isUpcomingStatus &&
-              !appt.clientConfirmedAtIso &&
+              (appt.status !== "CONFIRMED" || !appt.clientConfirmedAtIso) &&
               !appt.clientCancelRequestedAtIso;
             const canCancel =
               allowClientCancelRequest &&
@@ -274,7 +296,7 @@ export function ClinicAppointmentsTab({
                           onClick={() => handleConfirmAttendance(appt.id)}
                         >
                           <CheckCircle2 className="size-3.5" />
-                          تایید حضور
+                          حتماً میام
                         </Button>
                       )}
 
@@ -383,12 +405,32 @@ export function ClinicAppointmentsTab({
           <ResponsiveDialogHeader>
             <ResponsiveDialogTitle>درخواست لغو نوبت</ResponsiveDialogTitle>
             <ResponsiveDialogDescription>
-              آیا از ارسال درخواست لغو برای نوبت «{cancelTarget?.serviceTitle}» مطمئن هستید؟
+              درخواست لغو برای نوبت «{cancelTarget?.serviceTitle}» برای پذیرش ارسال می‌شود.
             </ResponsiveDialogDescription>
           </ResponsiveDialogHeader>
 
           <ResponsiveDialogPanel className="no-scrollbar max-h-[70vh] overflow-y-auto">
-            <FieldGroup>
+            <FieldGroup className="space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_CANCEL_REASONS.map((chip) => {
+                  const active = cancelReason === chip;
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => setCancelReason(active ? "" : chip)}
+                      className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                        active
+                          ? "border-primary bg-primary/15 font-semibold text-primary"
+                          : "border-border bg-muted/30 text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {chip}
+                    </button>
+                  );
+                })}
+              </div>
+
               <Field>
                 <FieldLabel htmlFor="cancel-appt-reason">
                   علت لغو (اختیاری)
@@ -398,7 +440,7 @@ export function ClinicAppointmentsTab({
                   rows={3}
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
-                  placeholder="توضیح کوتاه برای پذیرش کلینیک..."
+                  placeholder="توضیح تکمیلی اختیاری برای پذیرش کلینیک..."
                   disabled={isPending}
                 />
               </Field>

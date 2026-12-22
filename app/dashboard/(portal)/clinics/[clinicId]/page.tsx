@@ -11,7 +11,7 @@ export default async function ClientClinicDetailPage({
   searchParams,
 }: {
   params: Promise<{ clinicId: string }>;
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; openCancel?: string }>;
 }) {
   const user = await getCurrentClientUser();
   if (!user) {
@@ -19,7 +19,7 @@ export default async function ClientClinicDetailPage({
   }
 
   const { clinicId } = await params;
-  const { tab } = await searchParams;
+  const { tab, openCancel } = await searchParams;
 
   const [client, bookableServices, bookableTherapists] = await Promise.all([
     prisma.client.findUnique({
@@ -326,7 +326,7 @@ export default async function ClientClinicDetailPage({
       allowClientCancelRequest={reminderCfg.allowClientCancelRequest}
       showOffersAndDiscounts={showOffersAndDiscounts}
       showCallCenterTab={showCallCenterTab}
-      initialTab={tab ?? "services"}
+      initialTab={openCancel ? "appointments" : tab ?? "services"}
       services={client.providedServices.map((s) => ({
         id: s.id,
         serviceTitle: s.subService.service.title,

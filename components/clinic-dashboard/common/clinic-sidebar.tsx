@@ -9,6 +9,7 @@ import {
   Building2,
   CalendarClock,
   CalendarDays,
+  CalendarX2,
   ChartColumn,
   Check,
   ChevronRight,
@@ -92,6 +93,7 @@ export interface SidebarClinicProp {
   activeClinicUserId?: string
   availableClinics?: SidebarClinicOption[]
   pendingBookingRequestsCount?: number
+  cancelRescheduleRequestsCount?: number
 }
 
 interface NavSingleItem {
@@ -100,7 +102,7 @@ interface NavSingleItem {
   href: string
   requiredAnyPermissions?: PermissionKey[]
   requiredModule?: string
-  badgeKey?: "pendingBookingRequests"
+  badgeKey?: "pendingBookingRequests" | "cancelRescheduleRequests"
 }
 
 interface NavLeafItem {
@@ -235,6 +237,17 @@ const SINGLE_TOP_ITEMS: NavSingleItem[] = [
     icon: CalendarClock,
     href: "/clinic-dashboard/booking-requests",
     badgeKey: "pendingBookingRequests",
+    requiredAnyPermissions: [
+      "appointments.view",
+      "appointments.create",
+      "appointments.edit",
+    ],
+  },
+  {
+    name: "درخواست لغو و جابه‌جایی",
+    icon: CalendarX2,
+    href: "/clinic-dashboard/cancel-reschedule-requests",
+    badgeKey: "cancelRescheduleRequests",
     requiredAnyPermissions: [
       "appointments.view",
       "appointments.create",
@@ -720,12 +733,14 @@ function NavSingleList({
   user,
   enabledModules,
   pendingBookingRequestsCount = 0,
+  cancelRescheduleRequestsCount = 0,
 }: {
   items: NavSingleItem[]
   label?: string
   user: SidebarUserProp
   enabledModules?: string[]
   pendingBookingRequestsCount?: number
+  cancelRescheduleRequestsCount?: number
 }) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -761,7 +776,9 @@ function NavSingleList({
           const badgeCount =
             item.badgeKey === "pendingBookingRequests"
               ? pendingBookingRequestsCount
-              : 0
+              : item.badgeKey === "cancelRescheduleRequests"
+                ? cancelRescheduleRequestsCount
+                : 0
 
           return (
             <SidebarMenuItem className="px-2" key={item.name}>
@@ -1165,6 +1182,7 @@ export function ClinicSidebar({
               user={user}
               enabledModules={clinic.enabledModules}
               pendingBookingRequestsCount={clinic.pendingBookingRequestsCount}
+              cancelRescheduleRequestsCount={clinic.cancelRescheduleRequestsCount}
             />
             <NavCollapsibleGroups
               groups={COLLAPSIBLE_GROUPS}

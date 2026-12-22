@@ -15,6 +15,9 @@ self.addEventListener("push", (event) => {
     url: "/dashboard/inbox",
     icon: "/favicon.ico",
     tag: "clinito-push",
+    appointmentId: null,
+    clinicId: null,
+    isReminder: false,
   };
 
   try {
@@ -23,6 +26,14 @@ self.addEventListener("push", (event) => {
   } catch {
     payload.body = event.data.text();
   }
+
+  const actions =
+    payload.isReminder && payload.appointmentId
+      ? [
+          { action: "confirm_attendance", title: "حتماً میام" },
+          { action: "cancel_request", title: "درخواست لغو" },
+        ]
+      : [];
 
   event.waitUntil(
     self.registration.showNotification(payload.title, {
@@ -34,14 +45,42 @@ self.addEventListener("push", (event) => {
       vibrate: [200, 100, 200],
       dir: "rtl",
       lang: "fa-IR",
-      data: { url: payload.url || "/dashboard/inbox" },
+      actions,
+      data: {
+        url: payload.url || "/dashboard/inbox",
+        appointmentId: payload.appointmentId || null,
+        clinicId: payload.clinicId || null,
+      },
     })
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || "/dashboard/inbox";
+  const data = event.notification.data || {};
+  const baseUrl = data.url || "/dashboard/inbox";
+
+  if (event.action === "confirm_attendance" && data.appointmentId) {
+    event.waitUntil(
+      fetch("/api/push/appointment-action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          appointmentId: data.appointmentId,
+          clinicId: data.clinicId,
+          action: "CONFIRM",
+        }),
+      }).catch(() => {})
+    );
+    return;
+  }
+
+  let targetUrl = baseUrl;
+  if (event.action === "cancel_request" && data.appointmentId) {
+    const sep = baseUrl.includes("?") ? "&" : "?";
+    targetUrl = `${baseUrl}${sep}openCancel=${encodeURIComponent(data.appointmentId)}`;
+  }
 
   event.waitUntil(
     self.clients
