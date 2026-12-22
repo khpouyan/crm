@@ -93,6 +93,8 @@ export function AdminWebPushTemplatesClient({
   >("Approved");
   const [isActive, setIsActive] = React.useState(true);
 
+  const bodyTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+
   const activeCategory = React.useMemo(
     () => categories.find((c) => c.key === categoryKey),
     [categories, categoryKey]
@@ -140,7 +142,35 @@ export function AdminWebPushTemplatesClient({
   }
 
   function insertVariable(varKey: string) {
-    setBody((prev) => `${prev}${prev.endsWith(" ") || !prev ? "" : " "}{${varKey}} `);
+    const snippet = `{${varKey}}`;
+    const el = bodyTextareaRef.current;
+
+    const start =
+      el && typeof el.selectionStart === "number" ? el.selectionStart : body.length;
+    const end =
+      el && typeof el.selectionEnd === "number" ? el.selectionEnd : body.length;
+
+    const before = body.slice(0, start);
+    const after = body.slice(end);
+    const needsLeadingSpace =
+      before.length > 0 && !/\s$/.test(before) && !/^\s/.test(snippet);
+    const needsTrailingSpace =
+      after.length > 0 && !/^\s/.test(after) && !/\s$/.test(snippet);
+
+    const inserted = `${needsLeadingSpace ? " " : ""}${snippet}${
+      needsTrailingSpace ? " " : ""
+    }`;
+    const nextBody = `${before}${inserted}${after}`;
+    const nextCursorPos = before.length + inserted.length;
+
+    setBody(nextBody);
+
+    requestAnimationFrame(() => {
+      const target = bodyTextareaRef.current;
+      if (!target) return;
+      target.focus();
+      target.setSelectionRange(nextCursorPos, nextCursorPos);
+    });
   }
 
   function handleSave(e: React.FormEvent) {
@@ -440,7 +470,7 @@ export function AdminWebPushTemplatesClient({
                 {activeCategory && activeCategory.buttons.length > 0 && (
                   <div className="space-y-1.5">
                     <span className="text-xs font-semibold text-muted-foreground">
-                      دکمه‌های متغیر این دسته (برای درج کلیک کنید):
+                      دکمه‌های متغیر این دسته (در محل کرسر درج می‌شوند):
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {activeCategory.buttons.map((b) => (
@@ -450,6 +480,7 @@ export function AdminWebPushTemplatesClient({
                           size="sm"
                           variant="secondary"
                           className="h-7 text-xs"
+                          onMouseDown={(e) => e.preventDefault()}
                           onClick={() => insertVariable(b.key)}
                         >
                           + {b.label}
@@ -462,6 +493,7 @@ export function AdminWebPushTemplatesClient({
                 <Field>
                   <FieldLabel>متن پیام وب‌پوش *</FieldLabel>
                   <Textarea
+                    ref={bodyTextareaRef}
                     rows={3}
                     value={body}
                     onChange={(e) => setBody(e.target.value)}

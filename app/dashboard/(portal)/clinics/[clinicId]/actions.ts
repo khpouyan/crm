@@ -559,6 +559,34 @@ export async function replaceAppointmentWithNewBookingAction(params: {
   }
 }
 
+export async function requestAppointmentRescheduleAction(params: {
+  clinicId: string;
+  appointmentId: string;
+  requestedDateIso: string;
+  requestedStartTime: string;
+  reason?: string;
+}): Promise<{ success: boolean; error?: string }> {
+  const appt = await prisma.appointment.findFirst({
+    where: { id: params.appointmentId, clinicId: params.clinicId },
+    select: { serviceId: true, subServiceId: true, therapistId: true },
+  });
+
+  if (!appt) {
+    return { success: false, error: "نوبت موردنظر یافت نشد." };
+  }
+
+  return replaceAppointmentWithNewBookingAction({
+    clinicId: params.clinicId,
+    oldAppointmentId: params.appointmentId,
+    serviceId: appt.serviceId,
+    subServiceId: appt.subServiceId,
+    therapistId: appt.therapistId,
+    dateIso: params.requestedDateIso,
+    startTime: params.requestedStartTime,
+    reason: params.reason,
+  });
+}
+
 export async function confirmClientAppointmentAction(params: {
   clinicId: string;
   appointmentId: string;
