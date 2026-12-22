@@ -5,6 +5,7 @@ import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import {
   ArrowRight,
+  BellRing,
   Building2,
   CalendarClock,
   CalendarDays,
@@ -171,7 +172,6 @@ function isNavHrefActive(
     return false
   }
 
-  // اگر لینک دقیق‌تری در منو وجود دارد که با pathname هم‌خوان است، لینک والد را فعال نکن
   if (allKnownHrefs && allKnownHrefs.length > 0) {
     const hasMoreSpecificMatch = allKnownHrefs.some(
       (href) =>
@@ -347,6 +347,29 @@ const COLLAPSIBLE_GROUPS: NavGroupItem[] = [
         title: "گزارش فروش و مصرف کالاها",
         href: "/clinic-dashboard/inventory/sales-report",
         requiredAnyPermissions: ["finance.inventory", "finance.accounting"],
+      },
+    ],
+  },
+  {
+    title: "وب‌پوش",
+    icon: BellRing,
+    defaultOpen: false,
+    items: [
+      {
+        title: "پیام‌های سیستمی",
+        href: "/clinic-dashboard/web-push/system-messages",
+      },
+      {
+        title: "پیام‌های مراقبتی",
+        href: "/clinic-dashboard/web-push/care-messages",
+      },
+      {
+        title: "پیام‌های انبوه",
+        href: "/clinic-dashboard/web-push/bulk-messages",
+      },
+      {
+        title: "گزارشات",
+        href: "/clinic-dashboard/web-push/reports",
       },
     ],
   },
