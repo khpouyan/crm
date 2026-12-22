@@ -5,6 +5,7 @@ import {
   parseWebPushSettings,
   type WebPushEventKey,
 } from "@/lib/domain/client-portal/web-push-config";
+import { renderWebPushTemplate } from "@/lib/domain/web-push/templates";
 
 export type NotificationChannel =
   | "IN_APP"
@@ -28,6 +29,8 @@ export interface DispatchNotificationInput {
   clientId?: string | null;
   type?: ClientNotificationType;
   eventKey?: WebPushEventKey;
+  templateCategoryKey?: string;
+  templateVariables?: Record<string, string | number | null | undefined>;
   title: string;
   body: string;
   url?: string;
@@ -75,6 +78,57 @@ async function resolveClinicPushContext(
   }
 }
 
+async function resolveApprovedWebPushTemplateContent(params: {
+  clinicId?: string | null;
+  categoryKey?: string;
+  variables?: Record<string, string | number | null | undefined>;
+  fallbackTitle: string;
+  fallbackBody: string;
+  clinicName?: string | null;
+}): Promise<{ title: string; body: string }> {
+  if (!params.categoryKey) {
+    return { title: params.fallbackTitle, body: params.fallbackBody };
+  }
+
+  try {
+    const candidates = await prisma.webPushTemplate.findMany({
+      where: {
+        categoryKey: params.categoryKey,
+        approvalStatus: "Approved",
+        isActive: true,
+        OR: [
+          ...(params.clinicId ? [{ clinicId: params.clinicId }] : []),
+          { clinicId: null },
+        ],
+      },
+      orderBy: [{ clinicId: "desc" }, { updatedAt: "desc" }],
+      take: 5,
+      select: { clinicId: true, title: true, body: true },
+    });
+
+    const chosen =
+      (params.clinicId
+        ? candidates.find((t) => t.clinicId === params.clinicId)
+        : null) ?? candidates[0];
+
+    if (!chosen) {
+      return { title: params.fallbackTitle, body: params.fallbackBody };
+    }
+
+    const vars: Record<string, string | number | null | undefined> = {
+      ...(params.clinicName ? { clinicName: params.clinicName } : {}),
+      ...(params.variables ?? {}),
+    };
+
+    return {
+      title: renderWebPushTemplate(chosen.title, vars) || params.fallbackTitle,
+      body: renderWebPushTemplate(chosen.body, vars) || params.fallbackBody,
+    };
+  } catch {
+    return { title: params.fallbackTitle, body: params.fallbackBody };
+  }
+}
+
 function buildClinicBrandedPushPayload(params: {
   clinicName: string | null;
   clinicLogo: string | null;
@@ -106,6 +160,20 @@ export async function dispatchClientNotification(
       : ["IN_APP", "WEB_PUSH"]
   );
 
+  const pushCtx =
+    input.clinicId && (channels.has("WEB_PUSH") || input.templateCategoryKey)
+      ? await resolveClinicPushContext(input.clinicId, input.eventKey)
+      : { allowed: true, clinicName: null, clinicLogo: null };
+
+  const resolvedContent = await resolveApprovedWebPushTemplateContent({
+    clinicId: input.clinicId,
+    categoryKey: input.templateCategoryKey,
+    variables: input.templateVariables,
+    fallbackTitle: input.title,
+    fallbackBody: input.body,
+    clinicName: pushCtx.clinicName,
+  });
+
   if (channels.has("IN_APP") && !input.skipInAppCreate) {
     await prisma.clientNotification
       .create({
@@ -114,8 +182,8 @@ export async function dispatchClientNotification(
           clientId: input.clientId ?? null,
           userId: input.userId,
           type: input.type ?? "GENERAL",
-          title: input.title,
-          body: input.body,
+          title: resolvedContent.title,
+          body: resolvedContent.body,
           metadata: (input.metadata ?? {}) as Prisma.InputJsonValue,
         },
       })
@@ -124,25 +192,19 @@ export async function dispatchClientNotification(
       });
   }
 
-  if (channels.has("WEB_PUSH")) {
-    const pushCtx = await resolveClinicPushContext(
-      input.clinicId,
-      input.eventKey
-    );
-    if (pushCtx.allowed) {
-      const payload = buildClinicBrandedPushPayload({
-        clinicName: pushCtx.clinicName,
-        clinicLogo: pushCtx.clinicLogo,
-        title: input.title,
-        body: input.body,
-        url: input.url,
-        eventKey: input.eventKey,
-      });
+  if (channels.has("WEB_PUSH") && pushCtx.allowed) {
+    const payload = buildClinicBrandedPushPayload({
+      clinicName: pushCtx.clinicName,
+      clinicLogo: pushCtx.clinicLogo,
+      title: resolvedContent.title,
+      body: resolvedContent.body,
+      url: input.url,
+      eventKey: input.eventKey,
+    });
 
-      await sendPushViaProvider(input.userId, payload).catch((err) => {
-        console.error("dispatchClientNotification WEB_PUSH error:", err);
-      });
-    }
+    await sendPushViaProvider(input.userId, payload).catch((err) => {
+      console.error("dispatchClientNotification WEB_PUSH error:", err);
+    });
   }
 }
 

@@ -33,6 +33,7 @@ export async function GET(req: NextRequest) {
     });
 
     let sent = 0;
+    let skippedDuplicate = 0;
 
     for (const tpl of templates) {
       const targetTime = new Date(
@@ -64,7 +65,6 @@ export async function GET(req: NextRequest) {
       });
 
       for (const appt of appts) {
-        // اگر برای این زیرسرویس قالب اختصاصی فعال وجود دارد و قالب فعلی سطح سرویس است، رد شود
         if (!tpl.subServiceId && appt.subServiceId) {
           const hasSpecificOverride = templates.some(
             (other) =>
@@ -74,6 +74,21 @@ export async function GET(req: NextRequest) {
               other.subServiceId === appt.subServiceId
           );
           if (hasSpecificOverride) continue;
+        }
+
+        const dedupeKey = `care:${tpl.id}:${appt.id}:${tpl.triggerType}`;
+        const existing = await prisma.clientNotification.findFirst({
+          where: {
+            clinicId: tpl.clinicId,
+            userId: appt.client.userId,
+            metadata: { path: ["careDedupeKey"], equals: dedupeKey },
+          },
+          select: { id: true },
+        });
+
+        if (existing) {
+          skippedDuplicate += 1;
+          continue;
         }
 
         const body = renderWebPushTemplate(tpl.messageBody, {
@@ -93,12 +108,13 @@ export async function GET(req: NextRequest) {
           title: tpl.title,
           body,
           url: `/dashboard/clinics/${tpl.clinicId}?tab=appointments`,
+          metadata: { careDedupeKey: dedupeKey },
         });
         sent += 1;
       }
     }
 
-    return NextResponse.json({ success: true, sent });
+    return NextResponse.json({ success: true, sent, skippedDuplicate });
   } catch (err) {
     console.error("Cron care-web-push error:", err);
     return NextResponse.json({ success: false }, { status: 500 });
