@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {
   ResponsiveDialog,
+  ResponsiveDialogTrigger,
   ResponsiveDialogContent,
   ResponsiveDialogDescription,
   ResponsiveDialogDesktopOnly,
@@ -373,6 +374,11 @@ export function ClinicAppointmentsTab({
         }}
         drawerPosition="bottom"
       >
+        <ResponsiveDialogTrigger
+          aria-hidden="true"
+          className="sr-only"
+          tabIndex={-1}
+        />
         <ResponsiveDialogContent>
           <ResponsiveDialogHeader>
             <ResponsiveDialogTitle>درخواست لغو نوبت</ResponsiveDialogTitle>

@@ -4,6 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
+  BellRing,
   ChartColumn,
   ChevronRight,
   ChevronsUpDown,
@@ -77,6 +78,15 @@ export const adminSidebarData = {
         { title: "افزودن مرکز جدید", href: "/admin-dashboard/clinics?new=1" },
         { title: "کلاینت ها", href: "/admin-dashboard/clinics?tab=clients" },
         { title: "افزودن مدیر جدید", href: "/admin-dashboard/clinics?new=1&tab=owner" },
+      ],
+    },
+    {
+      title: "پنل وب‌پوش",
+      icon: BellRing,
+      defaultOpen: false,
+      items: [
+        { title: "دسته‌بندی و دکمه‌ها", href: "/admin-dashboard/web-push/categories" },
+        { title: "مدیریت و تایید الگوها", href: "/admin-dashboard/web-push/templates" },
       ],
     },
     {
