@@ -927,6 +927,8 @@ export async function saveMultiServiceInvoiceAction(
         });
       }
 
+      let servicesBasePriceSum = 0;
+
       for (const srv of input.services) {
         let therapistNameSnapshot: string | null = null;
         if (srv.therapistId) {
@@ -1018,6 +1020,7 @@ export async function saveMultiServiceInvoiceAction(
         }
 
         const rev = Math.max(0, Math.round(srv.finalPrice));
+        servicesBasePriceSum += rev;
         await tx.providedService.create({
           data: {
             invoiceId: invoice.id,
@@ -1180,6 +1183,7 @@ export async function saveMultiServiceInvoiceAction(
         userId: client.userId,
         clientName: client.fullName || "مراجع",
         serviceTitles,
+        servicesBasePriceSum,
         paidSum: calc.paidSum,
         walletUsedTotal: calc.walletUsedTotal,
         walletBalance: nextWalletBalance,
@@ -1196,12 +1200,30 @@ export async function saveMultiServiceInvoiceAction(
         saved.serviceTitles.join("، ") ||
         input.depositServiceTitle?.trim() ||
         "خدمت کلینیک";
+      const serviceBasePriceText =
+        saved.servicesBasePriceSum.toLocaleString("fa-IR");
       const serviceTotalText = saved.invoice.subTotalAmount.toLocaleString("fa-IR");
       const paidAmountText = saved.paidSum.toLocaleString("fa-IR");
       const remainingAmountText = Math.max(
         0,
         saved.invoice.totalAmount - saved.paidSum
       ).toLocaleString("fa-IR");
+
+      const serviceVars: Record<string, string | number> = {
+        clientName: saved.clientName,
+        clinicName,
+        serviceTitle: serviceTitleText,
+        servicesBasePrice: serviceBasePriceText,
+        serviceAmount: serviceTotalText,
+        servicePrice: serviceTotalText,
+        price: serviceTotalText,
+        totalAmount: serviceTotalText,
+        paidAmount: paidAmountText,
+        paidPrice: paidAmountText,
+        amount: paidAmountText,
+        remainingAmount: remainingAmountText,
+        invoiceNumber: saved.invoice.invoiceNumber ?? "",
+      };
 
       if (!input.invoiceId && saved.serviceTitles.length > 0) {
         await dispatchClientNotification({
@@ -1210,18 +1232,7 @@ export async function saveMultiServiceInvoiceAction(
           clientId: input.clientId,
           type: "GENERAL",
           templateCategoryKey: "SERVICE_REGISTERED",
-          templateVariables: {
-            clientName: saved.clientName,
-            clinicName,
-            serviceTitle: serviceTitleText,
-            serviceAmount: serviceTotalText,
-            price: serviceTotalText,
-            totalAmount: serviceTotalText,
-            paidAmount: paidAmountText,
-            amount: paidAmountText,
-            remainingAmount: remainingAmountText,
-            invoiceNumber: saved.invoice.invoiceNumber ?? "",
-          },
+          templateVariables: serviceVars,
           title: "ثبت خدمت جدید",
           body: `${saved.clientName} عزیز، خدمت ${serviceTitleText} به مبلغ اصلی ${serviceTotalText} تومان ثبت شد (پرداخت‌شده: ${paidAmountText} تومان).`,
           url: `/dashboard/clinics/${ctx.clinicId}?tab=services`,
@@ -1238,11 +1249,13 @@ export async function saveMultiServiceInvoiceAction(
           templateVariables: {
             clientName: saved.clientName,
             clinicName,
-            amount: saved.paidSum.toLocaleString("fa-IR"),
+            amount: paidAmountText,
+            paidAmount: paidAmountText,
+            remainingAmount: remainingAmountText,
             invoiceNumber: saved.invoice.invoiceNumber ?? "",
           },
           title: "ثبت پرداخت",
-          body: `${saved.clientName} عزیز، پرداخت به مبلغ ${saved.paidSum.toLocaleString("fa-IR")} تومان در ${clinicName} با موفقیت ثبت شد.`,
+          body: `${saved.clientName} عزیز، پرداخت به مبلغ ${paidAmountText} تومان در ${clinicName} با موفقیت ثبت شد.`,
           url: `/dashboard/clinics/${ctx.clinicId}?tab=invoices`,
         });
       }
