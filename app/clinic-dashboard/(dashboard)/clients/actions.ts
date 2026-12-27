@@ -1196,8 +1196,11 @@ export async function saveMultiServiceInvoiceAction(
         saved.serviceTitles.join("، ") ||
         input.depositServiceTitle?.trim() ||
         "خدمت کلینیک";
-      const amountText = (
-        saved.paidSum > 0 ? saved.paidSum : saved.invoice.totalAmount
+      const serviceTotalText = saved.invoice.subTotalAmount.toLocaleString("fa-IR");
+      const paidAmountText = saved.paidSum.toLocaleString("fa-IR");
+      const remainingAmountText = Math.max(
+        0,
+        saved.invoice.totalAmount - saved.paidSum
       ).toLocaleString("fa-IR");
 
       if (!input.invoiceId && saved.serviceTitles.length > 0) {
@@ -1211,11 +1214,16 @@ export async function saveMultiServiceInvoiceAction(
             clientName: saved.clientName,
             clinicName,
             serviceTitle: serviceTitleText,
-            amount: amountText,
+            serviceAmount: serviceTotalText,
+            price: serviceTotalText,
+            totalAmount: serviceTotalText,
+            paidAmount: paidAmountText,
+            amount: paidAmountText,
+            remainingAmount: remainingAmountText,
             invoiceNumber: saved.invoice.invoiceNumber ?? "",
           },
           title: "ثبت خدمت جدید",
-          body: `${saved.clientName} عزیز، خدمت ${serviceTitleText} به مبلغ ${amountText} تومان در پرونده شما ثبت شد.`,
+          body: `${saved.clientName} عزیز، خدمت ${serviceTitleText} به مبلغ اصلی ${serviceTotalText} تومان ثبت شد (پرداخت‌شده: ${paidAmountText} تومان).`,
           url: `/dashboard/clinics/${ctx.clinicId}?tab=services`,
         });
       }
