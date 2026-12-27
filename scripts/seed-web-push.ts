@@ -1,0 +1,154 @@
+import { Pool } from "pg";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "@prisma/client";
+import { DEFAULT_WEB_PUSH_CATEGORIES } from "../lib/domain/web-push/templates";
+
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  console.error("DATABASE_URL is missing in environment.");
+  process.exit(1);
+}
+
+const pool = new Pool({ connectionString });
+const adapter = new PrismaPg(pool);
+const prisma = new PrismaClient({ adapter });
+
+const DEFAULT_SYSTEM_TEMPLATES: Array<{
+  categoryKey: string;
+  title: string;
+  body: string;
+}> = [
+  {
+    categoryKey: "APPOINTMENT_BOOKED",
+    title: "ثبت نوبت جدید",
+    body: "{clientName} عزیز، نوبت {serviceTitle} شما در تاریخ {date} ساعت {time} در {clinicName} ثبت شد.",
+  },
+  {
+    categoryKey: "APPOINTMENT_EDITED",
+    title: "ویرایش / تایید نوبت",
+    body: "{clientName} عزیز، زمان نوبت {serviceTitle} شما به {date} ساعت {time} تغییر یافت / تایید شد.",
+  },
+  {
+    categoryKey: "APPOINTMENT_CANCELED",
+    title: "لغو نوبت",
+    body: "{clientName} عزیز، نوبت {serviceTitle} شما در تاریخ {date} ساعت {time} لغو شد.",
+  },
+  {
+    categoryKey: "APPOINTMENT_REMINDER",
+    title: "یادآوری نوبت",
+    body: "{clientName} عزیز، یادآوری نوبت {serviceTitle} شما در {clinicName} برای {date} ساعت {time}.",
+  },
+  {
+    categoryKey: "SERVICE_REGISTERED",
+    title: "ثبت خدمت جدید",
+    body: "{clientName} عزیز، خدمت {serviceTitle} به مبلغ {amount} تومان در پرونده شما ثبت شد.",
+  },
+  {
+    categoryKey: "PAYMENT",
+    title: "ثبت پرداخت",
+    body: "{clientName} عزیز، پرداخت به مبلغ {amount} تومان در {clinicName} با موفقیت ثبت شد.",
+  },
+  {
+    categoryKey: "FILE_REGISTERED",
+    title: "خوش آمدید",
+    body: "{clientName} عزیز، پرونده شما در {clinicName} ایجاد شد.",
+  },
+  {
+    categoryKey: "DISCOUNT_CODE",
+    title: "کد تخفیف اختصاصی",
+    body: "{clientName} عزیز، {discountTitle} ({discountValue}) با کد {discountCode} برای شما فعال شد.",
+  },
+  {
+    categoryKey: "WALLET_INCREASED",
+    title: "افزایش موجودی کیف پول",
+    body: "{clientName} عزیز، کیف پول شما به مبلغ {amount} تومان شارژ شد. موجودی فعلی: {balance} تومان.",
+  },
+  {
+    categoryKey: "WALLET_DECREASED",
+    title: "کسر از کیف پول",
+    body: "{clientName} عزیز، مبلغ {amount} تومان از کیف پول شما کسر شد. موجودی باقی‌مانده: {balance} تومان.",
+  },
+  {
+    categoryKey: "BIRTHDAY",
+    title: "تولدت مبارک 🎉",
+    body: "{clientName} عزیز، تولدتان را صمیمانه تبریک می‌گوییم! آرزوی سلامتی و زیبایی از طرف {clinicName}.",
+  },
+  {
+    categoryKey: "SURVEY",
+    title: "نظرسنجی پس از ویزیت",
+    body: "{clientName} عزیز، از اینکه {serviceTitle} را در {clinicName} انتخاب کردید سپاسگزاریم. لطفاً نظر خود را ثبت کنید.",
+  },
+  {
+    categoryKey: "CARE_MESSAGE",
+    title: "توصیه مراقبتی",
+    body: "{clientName} عزیز، لطفاً توصیه‌های مراقبتی مربوط به {serviceTitle} را رعایت فرمایید.",
+  },
+  {
+    categoryKey: "BULK_MESSAGE",
+    title: "اطلاعیه کلینیک",
+    body: "{clientName} عزیز، اطلاعیه جدیدی از طرف {clinicName} برای شما ارسال شده است.",
+  },
+];
+
+async function main() {
+  console.log("Seeding Web Push categories...");
+  for (const cat of DEFAULT_WEB_PUSH_CATEGORIES) {
+    await prisma.webPushCategory.upsert({
+      where: { key: cat.key },
+      update: {
+        title: cat.title,
+        description: cat.description,
+        sortOrder: cat.sortOrder,
+        buttons: cat.buttons as unknown as object,
+      },
+      create: {
+        key: cat.key,
+        title: cat.title,
+        description: cat.description,
+        sortOrder: cat.sortOrder,
+        buttons: cat.buttons as unknown as object,
+      },
+    });
+  }
+
+  console.log("Seeding default platform Web Push templates...");
+  let createdTemplates = 0;
+  for (const tpl of DEFAULT_SYSTEM_TEMPLATES) {
+    const existing = await prisma.webPushTemplate.findFirst({
+      where: {
+        categoryKey: tpl.categoryKey,
+        clinicId: null,
+        title: tpl.title,
+      },
+      select: { id: true },
+    });
+
+    if (!existing) {
+      await prisma.webPushTemplate.create({
+        data: {
+          categoryKey: tpl.categoryKey,
+          clinicId: null,
+          title: tpl.title,
+          body: tpl.body,
+          approvalStatus: "Approved",
+          isActive: true,
+        },
+      });
+      createdTemplates += 1;
+    }
+  }
+
+  console.log(
+    `Done! Categories ensured: ${DEFAULT_WEB_PUSH_CATEGORIES.length}, new platform templates created: ${createdTemplates}`
+  );
+}
+
+main()
+  .catch((err) => {
+    console.error("Seed error:", err);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+    await pool.end();
+  });
