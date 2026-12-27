@@ -1169,12 +1169,20 @@ export async function saveMultiServiceInvoiceAction(
         })
         .filter(Boolean);
 
+      const nextWalletBalance =
+        effectiveWalletBalance -
+        calc.walletUsedTotal +
+        calc.depositAmount +
+        (shouldCreditCashbackNow ? cashbackCalc.totalCashback : 0);
+
       return {
         invoice,
         userId: client.userId,
         clientName: client.fullName || "مراجع",
         serviceTitles,
         paidSum: calc.paidSum,
+        walletUsedTotal: calc.walletUsedTotal,
+        walletBalance: nextWalletBalance,
       };
     });
 
@@ -1228,6 +1236,28 @@ export async function saveMultiServiceInvoiceAction(
           title: "ثبت پرداخت",
           body: `${saved.clientName} عزیز، پرداخت به مبلغ ${saved.paidSum.toLocaleString("fa-IR")} تومان در ${clinicName} با موفقیت ثبت شد.`,
           url: `/dashboard/clinics/${ctx.clinicId}?tab=invoices`,
+        });
+      }
+
+      if (saved.walletUsedTotal > 0) {
+        await dispatchClientNotification({
+          userId: saved.userId,
+          clinicId: ctx.clinicId,
+          clientId: input.clientId,
+          type: "WALLET",
+          eventKey: "walletTransactions",
+          templateCategoryKey: "WALLET_DECREASED",
+          templateVariables: {
+            clientName: saved.clientName,
+            clinicName,
+            serviceTitle: serviceTitleText,
+            amount: saved.walletUsedTotal.toLocaleString("fa-IR"),
+            balance: saved.walletBalance.toLocaleString("fa-IR"),
+            invoiceNumber: saved.invoice.invoiceNumber ?? "",
+          },
+          title: "کسر از کیف پول",
+          body: `${saved.clientName} عزیز، مبلغ ${saved.walletUsedTotal.toLocaleString("fa-IR")} تومان بابت ${serviceTitleText} از کیف پول شما کسر شد.`,
+          url: `/dashboard/clinics/${ctx.clinicId}?tab=wallet`,
         });
       }
     } catch (notifyErr) {
