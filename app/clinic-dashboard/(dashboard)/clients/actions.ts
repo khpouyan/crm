@@ -565,9 +565,24 @@ export async function saveMultiServiceInvoiceAction(
           clinicId: ctx.clinicId,
           id: { in: Array.from(new Set(input.services.map((s) => s.serviceId))) },
         },
-        select: { id: true, taxEnabled: true },
+        select: { id: true, title: true, taxEnabled: true },
       });
       const taxEnabledMap = new Map(catalogServices.map((s) => [s.id, s.taxEnabled]));
+      const serviceTitleMap = new Map(catalogServices.map((s) => [s.id, s.title]));
+
+      const subServiceIds = Array.from(
+        new Set(input.services.map((s) => s.subServiceId).filter(Boolean))
+      );
+      const catalogSubServices =
+        subServiceIds.length > 0
+          ? await tx.subService.findMany({
+              where: { id: { in: subServiceIds } },
+              select: { id: true, title: true },
+            })
+          : [];
+      const subServiceTitleMap = new Map(
+        catalogSubServices.map((s) => [s.id, s.title])
+      );
 
       let effectiveWalletBalance = client.walletBalance;
       let existingInvoiceNumber: number | null = null;
@@ -1146,8 +1161,78 @@ export async function saveMultiServiceInvoiceAction(
         });
       }
 
-      return invoice;
+      const serviceTitles = input.services
+        .map((s) => {
+          const svcTitle = serviceTitleMap.get(s.serviceId) || "خدمت";
+          const subTitle = subServiceTitleMap.get(s.subServiceId);
+          return subTitle ? `${svcTitle} (${subTitle})` : svcTitle;
+        })
+        .filter(Boolean);
+
+      return {
+        invoice,
+        userId: client.userId,
+        clientName: client.fullName || "مراجع",
+        serviceTitles,
+        paidSum: calc.paidSum,
+      };
     });
+
+    try {
+      const clinicInfo = await prisma.clinic.findUnique({
+        where: { id: ctx.clinicId },
+        select: { name: true },
+      });
+      const clinicName = clinicInfo?.name || "کلینیک";
+      const serviceTitleText =
+        saved.serviceTitles.join("، ") ||
+        input.depositServiceTitle?.trim() ||
+        "خدمت کلینیک";
+      const amountText = (
+        saved.paidSum > 0 ? saved.paidSum : saved.invoice.totalAmount
+      ).toLocaleString("fa-IR");
+
+      if (!input.invoiceId && saved.serviceTitles.length > 0) {
+        await dispatchClientNotification({
+          userId: saved.userId,
+          clinicId: ctx.clinicId,
+          clientId: input.clientId,
+          type: "GENERAL",
+          templateCategoryKey: "SERVICE_REGISTERED",
+          templateVariables: {
+            clientName: saved.clientName,
+            clinicName,
+            serviceTitle: serviceTitleText,
+            amount: amountText,
+            invoiceNumber: saved.invoice.invoiceNumber ?? "",
+          },
+          title: "ثبت خدمت جدید",
+          body: `${saved.clientName} عزیز، خدمت ${serviceTitleText} به مبلغ ${amountText} تومان در پرونده شما ثبت شد.`,
+          url: `/dashboard/clinics/${ctx.clinicId}?tab=services`,
+        });
+      }
+
+      if (saved.paidSum > 0) {
+        await dispatchClientNotification({
+          userId: saved.userId,
+          clinicId: ctx.clinicId,
+          clientId: input.clientId,
+          type: "GENERAL",
+          templateCategoryKey: "PAYMENT",
+          templateVariables: {
+            clientName: saved.clientName,
+            clinicName,
+            amount: saved.paidSum.toLocaleString("fa-IR"),
+            invoiceNumber: saved.invoice.invoiceNumber ?? "",
+          },
+          title: "ثبت پرداخت",
+          body: `${saved.clientName} عزیز، پرداخت به مبلغ ${saved.paidSum.toLocaleString("fa-IR")} تومان در ${clinicName} با موفقیت ثبت شد.`,
+          url: `/dashboard/clinics/${ctx.clinicId}?tab=invoices`,
+        });
+      }
+    } catch (notifyErr) {
+      console.error("saveMultiServiceInvoiceAction notification error:", notifyErr);
+    }
 
     revalidatePath("/clinic-dashboard/clients");
     revalidatePath(`/clinic-dashboard/clients/${input.clientId}`);
@@ -1158,10 +1243,10 @@ export async function saveMultiServiceInvoiceAction(
 
     return {
       success: true,
-      invoiceId: saved.id,
-      invoiceNumber: saved.invoiceNumber,
-      cashbackCredited: saved.cashbackCredited,
-      cashbackAmount: saved.cashbackAmount,
+      invoiceId: saved.invoice.id,
+      invoiceNumber: saved.invoice.invoiceNumber,
+      cashbackCredited: saved.invoice.cashbackCredited,
+      cashbackAmount: saved.invoice.cashbackAmount,
     };
   } catch (err: unknown) {
     return {
