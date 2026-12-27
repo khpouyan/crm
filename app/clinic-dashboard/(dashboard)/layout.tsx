@@ -12,6 +12,7 @@ import { ClinicSidebar } from "@/components/clinic-dashboard/common/clinic-sideb
 import { ModeToggle } from "@/components/mode-toggle";
 import { UserAppearanceSync } from "@/components/clinic-dashboard/common/user-appearance-sync";
 import { DashboardScrollStyle } from "@/components/clinic-dashboard/common/dashboard-scrollbar-style";
+import { VoiceAssistantTrigger } from "@/components/clinic-dashboard/common/voice-assistant-dialog";
 
 export default async function ClinicLayout({
   children,
@@ -91,6 +92,7 @@ export default async function ClinicLayout({
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 md:px-4">
           <SidebarTrigger />
           <div className="ms-auto flex items-center gap-2">
+            <VoiceAssistantTrigger />
             <ModeToggle />
           </div>
         </header>
