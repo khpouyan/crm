@@ -30,7 +30,6 @@ function combineDateAndTimeTehran(date: Date, timeStr?: string | null): Date {
   const month = date.getUTCMonth();
   const day = date.getUTCDate();
 
-  // نیمه‌شب UTC آن روز منهای آفست تهران = نیمه‌شب تهران به UTC
   const utcMs = Date.UTC(year, month, day, hh, mm, 0, 0) - TEHRAN_OFFSET_MS;
   return new Date(utcMs);
 }
@@ -62,7 +61,6 @@ export async function GET(req: NextRequest) {
       const offsetMs = Math.max(0, tpl.offsetHours) * 3600_000;
 
       if (tpl.triggerType === "BEFORE_VISIT") {
-        // نوبت‌هایی که شروع‌شان در بازه [now + offset - 20m, now + offset + 20m] است
         const targetStartMs = nowMs + offsetMs;
         const dateSearchFrom = new Date(targetStartMs - 24 * 3600_000);
         const dateSearchTo = new Date(targetStartMs + 24 * 3600_000);
@@ -86,7 +84,6 @@ export async function GET(req: NextRequest) {
         for (const appt of appts) {
           scanned += 1;
 
-          // اگر برای این زیرسرویس قالب اختصاصی فعال وجود دارد و قالب فعلی سطح سرویس است، رد شود
           if (!tpl.subServiceId && appt.subServiceId) {
             const hasSpecificOverride = templates.some(
               (other) =>
@@ -139,14 +136,14 @@ export async function GET(req: NextRequest) {
           sent += 1;
         }
       } else {
-        // AFTER_VISIT: اولویت با زمان واقعی انجام خدمت (ProvidedService.performedAt)
+        // AFTER_VISIT: فیلتر کلینیک از طریق client.clinicId
         const targetPerformedMs = nowMs - offsetMs;
         const from = new Date(targetPerformedMs - WINDOW_HALF_MS);
         const to = new Date(targetPerformedMs + WINDOW_HALF_MS);
 
         const providedServices = await prisma.providedService.findMany({
           where: {
-            clinicId: tpl.clinicId,
+            client: { clinicId: tpl.clinicId },
             performedAt: { gte: from, lte: to },
             ...(tpl.subServiceId
               ? { subServiceId: tpl.subServiceId }
