@@ -15,6 +15,7 @@ import {
   evaluateDiscountCode,
   calculateInvoiceCashback,
 } from "@/lib/domain/discounts/discount-engine";
+import { dispatchClientNotification } from "@/lib/integrations/notifications/dispatcher";
 
 export interface CreateClientInput {
   fullName: string;
@@ -222,6 +223,33 @@ export async function createClientAction(input: CreateClientInput) {
         },
       });
     });
+
+    try {
+      const clinicInfo = await prisma.clinic.findUnique({
+        where: { id: ctx.clinicId },
+        select: { name: true },
+      });
+      const clinicName = clinicInfo?.name || "کلینیک";
+      const displayName = result.fullName || fullName;
+
+      await dispatchClientNotification({
+        userId: result.userId,
+        clinicId: ctx.clinicId,
+        clientId: result.id,
+        type: "GENERAL",
+        templateCategoryKey: "FILE_REGISTERED",
+        templateVariables: {
+          clientName: displayName,
+          clinicName,
+          fileNumber: result.fileNumber ?? "",
+        },
+        title: "خوش آمدید",
+        body: `${displayName} عزیز، پرونده شما در ${clinicName} ایجاد شد.`,
+        url: `/dashboard/clinics/${ctx.clinicId}`,
+      });
+    } catch (notifyErr) {
+      console.error("createClientAction welcome notification error:", notifyErr);
+    }
 
     revalidatePath("/clinic-dashboard/clients");
     return { success: true, clientId: result.id };
@@ -1285,7 +1313,7 @@ export async function createWalletTransactionAction(input: {
   }
 
   try {
-    await prisma.$transaction(async (tx) => {
+    const walletResult = await prisma.$transaction(async (tx) => {
       const client = await tx.client.findFirst({
         where: { id: input.clientId, clinicId: ctx.clinicId },
       });
@@ -1295,13 +1323,15 @@ export async function createWalletTransactionAction(input: {
         throw new Error("موجودی کیف پول برای استرداد کافی نیست.");
       }
 
+      const nextBalance =
+        input.type === "DEPOSIT"
+          ? client.walletBalance + amount
+          : client.walletBalance - amount;
+
       await tx.client.update({
         where: { id: client.id },
         data: {
-          walletBalance:
-            input.type === "DEPOSIT"
-              ? { increment: amount }
-              : { decrement: amount },
+          walletBalance: nextBalance,
         },
       });
 
@@ -1317,7 +1347,44 @@ export async function createWalletTransactionAction(input: {
           createdById: ctx.clinicUserId,
         },
       });
+
+      return {
+        userId: client.userId,
+        clientName: client.fullName || "مراجع",
+        balance: nextBalance,
+      };
     });
+
+    try {
+      const clinicInfo = await prisma.clinic.findUnique({
+        where: { id: ctx.clinicId },
+        select: { name: true },
+      });
+      const clinicName = clinicInfo?.name || "کلینیک";
+      const isDeposit = input.type === "DEPOSIT";
+
+      await dispatchClientNotification({
+        userId: walletResult.userId,
+        clinicId: ctx.clinicId,
+        clientId: input.clientId,
+        type: "WALLET",
+        eventKey: "walletTransactions",
+        templateCategoryKey: isDeposit ? "WALLET_INCREASED" : "WALLET_DECREASED",
+        templateVariables: {
+          clientName: walletResult.clientName,
+          clinicName,
+          amount: amount.toLocaleString("fa-IR"),
+          balance: walletResult.balance.toLocaleString("fa-IR"),
+        },
+        title: isDeposit ? "افزایش موجودی کیف پول" : "کسر از کیف پول",
+        body: isDeposit
+          ? `${walletResult.clientName} عزیز، کیف پول شما به مبلغ ${amount.toLocaleString("fa-IR")} تومان شارژ شد.`
+          : `${walletResult.clientName} عزیز، مبلغ ${amount.toLocaleString("fa-IR")} تومان از کیف پول شما کسر شد.`,
+        url: `/dashboard/clinics/${ctx.clinicId}?tab=wallet`,
+      });
+    } catch (notifyErr) {
+      console.error("createWalletTransactionAction notification error:", notifyErr);
+    }
 
     revalidatePath(`/clinic-dashboard/clients/${input.clientId}/wallet`);
     revalidatePath(`/clinic-dashboard/clients/${input.clientId}`);
@@ -1352,7 +1419,7 @@ export async function settleInvoiceOrInstallmentAction(input: {
   }
 
   try {
-    await prisma.$transaction(async (tx) => {
+    const paymentResult = await prisma.$transaction(async (tx) => {
       const invoice = await tx.invoice.findFirst({
         where: {
           id: input.invoiceId,
@@ -1456,7 +1523,40 @@ export async function settleInvoiceOrInstallmentAction(input: {
           },
         });
       }
+
+      return {
+        userId: invoice.client.userId,
+        clientName: invoice.client.fullName || "مراجع",
+        invoiceNumber: invoice.invoiceNumber,
+      };
     });
+
+    try {
+      const clinicInfo = await prisma.clinic.findUnique({
+        where: { id: ctx.clinicId },
+        select: { name: true },
+      });
+      const clinicName = clinicInfo?.name || "کلینیک";
+
+      await dispatchClientNotification({
+        userId: paymentResult.userId,
+        clinicId: ctx.clinicId,
+        clientId: input.clientId,
+        type: "GENERAL",
+        templateCategoryKey: "PAYMENT",
+        templateVariables: {
+          clientName: paymentResult.clientName,
+          clinicName,
+          amount: amount.toLocaleString("fa-IR"),
+          invoiceNumber: paymentResult.invoiceNumber ?? "",
+        },
+        title: "ثبت پرداخت",
+        body: `${paymentResult.clientName} عزیز، پرداخت به مبلغ ${amount.toLocaleString("fa-IR")} تومان در ${clinicName} با موفقیت ثبت شد.`,
+        url: `/dashboard/clinics/${ctx.clinicId}?tab=invoices`,
+      });
+    } catch (notifyErr) {
+      console.error("settleInvoiceOrInstallmentAction notification error:", notifyErr);
+    }
 
     revalidatePath(`/clinic-dashboard/clients/${input.clientId}/financial-records`);
     revalidatePath(`/clinic-dashboard/clients/${input.clientId}/wallet`);
