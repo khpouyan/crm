@@ -14,8 +14,9 @@ import {
   Printer,
   Sparkles,
   Receipt,
+  AlertTriangle,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toastManager } from "@/components/ui/toast";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -33,6 +34,18 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  ResponsiveDialog,
+  ResponsiveDialogTrigger,
+  ResponsiveDialogContent,
+  ResponsiveDialogHeader,
+  ResponsiveDialogTitle,
+  ResponsiveDialogDescription,
+  ResponsiveDialogPanel,
+  ResponsiveDialogFooter,
+  ResponsiveDialogDesktopOnly,
+} from "@/components/ui/responsive-dialog";
+import { Field, FieldGroup } from "@/components/ui/field";
 import { TomanIcon } from "@/components/ui/toman-icon";
 import { formatJalali } from "@/lib/localization/jalali";
 import { deleteFullInvoiceAction } from "@/app/clinic-dashboard/(dashboard)/clients/actions";
@@ -91,6 +104,8 @@ export function ClientInvoiceCards({
 
   const [viewMode, setViewMode] = useState<"card" | "timeline">("card");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [deletingInvoice, setDeletingInvoice] =
+    useState<ClientInvoiceCardItem | null>(null);
 
   const categoryOptions = useMemo(
     () => [{ value: "ALL", label: "همه بخش‌ها" }, ...serviceCategories],
@@ -104,26 +119,38 @@ export function ClientInvoiceCards({
     );
   }, [invoices, categoryFilter]);
 
-  function handleDeleteInvoice(inv: ClientInvoiceCardItem) {
-    const servicesListText = inv.services
-      .map((s) => `${s.serviceTitle} (${s.subServiceTitle})`)
-      .join("، ");
-
-    const confirmed = window.confirm(
-      `آیا از حذف کامل فاکتور #${inv.invoiceNumber ?? ""} شامل «${servicesListText}» مطمئن هستید؟\nتمام کالاهای مصرفی به انبار بازگردانده شده و تراکنش‌های کیف پول/بیعانه اصلاح می‌شوند.`
-    );
-    if (!confirmed) return;
+  function handleConfirmDeleteInvoice() {
+    if (!deletingInvoice) return;
+    const targetId = deletingInvoice.id;
 
     startTransition(async () => {
-      const res = await deleteFullInvoiceAction(clientId, inv.id);
+      const res = await deleteFullInvoiceAction(clientId, targetId);
       if (!res.success) {
-        toast.error(res.error || "خطا در حذف فاکتور و سرویس‌ها");
+        toastManager.add({
+          type: "error",
+          title: "خطا در حذف فاکتور",
+          description: res.error || "خطا در حذف فاکتور و سرویس‌ها",
+        });
         return;
       }
-      toast.success("فاکتور و تمام سرویس‌های زیرمجموعه حذف شدند.");
+
+      toastManager.add({
+        type: "success",
+        title: "حذف انجام شد",
+        description:
+          "فاکتور، سرویس‌ها و موجودی انبار/کیف پول با موفقیت اصلاح شدند.",
+      });
+      setDeletingInvoice(null);
       router.refresh();
     });
   }
+
+  const totalConsumablesCount = deletingInvoice
+    ? deletingInvoice.services.reduce(
+        (sum, s) => sum + s.usedConsumables.length,
+        0
+      )
+    : 0;
 
   return (
     <div className="space-y-6 p-4 pb-24 md:p-6">
@@ -207,7 +234,6 @@ export function ClientInvoiceCards({
               new Set(inv.services.map((s) => s.serviceTitle))
             );
 
-            // وضعیت فوتر کارت طبق منطق درخواستی
             const isPaid = inv.status === "PAID";
             const isUnpaidZero =
               inv.status === "UNPAID" && inv.paidAmount === 0;
@@ -243,7 +269,6 @@ export function ClientInvoiceCards({
                 className="flex flex-col justify-between rounded-2xl border bg-card p-4 shadow-2xs transition-all hover:border-primary/40"
               >
                 <div className="space-y-3">
-                  {/* هدر کارت */}
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h3 className="font-bold text-foreground">
@@ -299,7 +324,7 @@ export function ClientInvoiceCards({
                               <DropdownMenuItem
                                 disabled={isPending}
                                 className="text-destructive focus:text-destructive"
-                                onClick={() => handleDeleteInvoice(inv)}
+                                onClick={() => setDeletingInvoice(inv)}
                               >
                                 <Trash2 className="ml-2 size-4" />
                                 حذف کامل
@@ -311,7 +336,6 @@ export function ClientInvoiceCards({
                     </div>
                   </div>
 
-                  {/* جزئیات مشترک یا لیست سرویس‌های کارت */}
                   <div className="space-y-2 border-t pt-2.5 text-xs">
                     {firstSrv && (
                       <>
@@ -340,7 +364,6 @@ export function ClientInvoiceCards({
                       </>
                     )}
 
-                    {/* نمایش ریز خدمات (تک سرویس یا همه سرویس‌های داخل فاکتور) */}
                     <div className="space-y-1 pt-1">
                       <span className="text-muted-foreground">
                         ریز خدمات‌ها:
@@ -378,7 +401,6 @@ export function ClientInvoiceCards({
                   </div>
                 </div>
 
-                {/* فوتر رنگی کارت */}
                 <div
                   className={`mt-4 flex items-center justify-between rounded-xl px-4 py-2.5 text-xs font-bold ${footerConfig.className}`}
                 >
@@ -396,6 +418,102 @@ export function ClientInvoiceCards({
           })}
         </div>
       )}
+
+      {/* مودال اخطار هوشمند حذف کامل فاکتور و سرویس‌ها */}
+      <ResponsiveDialog
+        open={Boolean(deletingInvoice)}
+        onOpenChange={(open) => {
+          if (!open && !isPending) setDeletingInvoice(null);
+        }}
+        drawerPosition="bottom"
+      >
+        <ResponsiveDialogTrigger
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+        />
+        <ResponsiveDialogContent dir="rtl" className="text-right sm:max-w-md">
+          <ResponsiveDialogHeader className="text-right">
+            <ResponsiveDialogTitle className="flex items-center gap-2 text-right text-destructive">
+              <AlertTriangle className="size-5" />
+              حذف کامل فاکتور #{deletingInvoice?.invoiceNumber ?? "—"}
+            </ResponsiveDialogTitle>
+            <ResponsiveDialogDescription className="text-right">
+              این عملیات غیرقابل بازگشت است و تمام سرویس‌های زیرمجموعه فاکتور
+              حذف می‌شوند.
+            </ResponsiveDialogDescription>
+          </ResponsiveDialogHeader>
+
+          {deletingInvoice && (
+            <>
+              <ResponsiveDialogPanel className="no-scrollbar max-h-[70vh] overflow-y-auto px-1">
+                <FieldGroup>
+                  <Field>
+                    <div className="space-y-2.5 rounded-xl border border-destructive/40 bg-destructive/10 p-3.5 text-xs text-destructive">
+                      <p className="font-bold">
+                        هشدار: موارد زیر با حذف این فاکتور اصلاح یا بازگردانده
+                        می‌شوند:
+                      </p>
+                      <ul className="list-inside list-disc space-y-1 font-medium">
+                        <li>
+                          {deletingInvoice.services.length.toLocaleString("fa-IR")}{" "}
+                          خدمت:{" "}
+                          {deletingInvoice.services
+                            .map((s) => `${s.serviceTitle} (${s.subServiceTitle})`)
+                            .join("، ")}
+                        </li>
+                        {totalConsumablesCount > 0 && (
+                          <li>
+                            بازگشت {totalConsumablesCount.toLocaleString("fa-IR")}{" "}
+                            قلم کالای مصرفی به بچ‌های انبار
+                          </li>
+                        )}
+                        {deletingInvoice.paidAmount > 0 && (
+                          <li>
+                            بررسی و اصلاح پرداخت‌های ثبت‌شده (جمع پرداختی:{" "}
+                            {deletingInvoice.paidAmount.toLocaleString("fa-IR")}{" "}
+                            تومان)
+                          </li>
+                        )}
+                        {deletingInvoice.depositAmount > 0 && (
+                          <li>
+                            کسر بیعانه ثبت‌شده (
+                            {deletingInvoice.depositAmount.toLocaleString("fa-IR")}{" "}
+                            تومان) از کیف پول
+                          </li>
+                        )}
+                      </ul>
+                    </div>
+                  </Field>
+                </FieldGroup>
+              </ResponsiveDialogPanel>
+
+              <ResponsiveDialogFooter>
+                <ResponsiveDialogDesktopOnly>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isPending}
+                    onClick={() => setDeletingInvoice(null)}
+                  >
+                    انصراف
+                  </Button>
+                </ResponsiveDialogDesktopOnly>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={isPending}
+                  onClick={handleConfirmDeleteInvoice}
+                >
+                  {isPending
+                    ? "در حال حذف و اصلاح انبار..."
+                    : "تایید و حذف کامل فاکتور"}
+                </Button>
+              </ResponsiveDialogFooter>
+            </>
+          )}
+        </ResponsiveDialogContent>
+      </ResponsiveDialog>
 
       {/* دکمه شناور + پایین سمت چپ برای باز کردن صفحه ویزارد تمام‌صفحه */}
       {canCreateService && (
