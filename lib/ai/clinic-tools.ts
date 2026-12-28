@@ -12,6 +12,7 @@ import {
   isValidIranPhone,
   normalizeIranPhone,
 } from "@/lib/localization/iranian-mobile";
+import { toShamsi } from "@/lib/localization/persian-date";
 
 export interface ClinicToolContext {
   clinicId: string;
@@ -50,8 +51,9 @@ export type DraftAction =
         noPhone: boolean;
         nationalId?: string;
         noNationalId: boolean;
-        birthDate?: string; // ISO YYYY-MM-DD
+        birthDate?: string; // ISO YYYY-MM-DDTHH:mm:ss.sssZ (midday UTC)
         birthDateJalali?: string; // نمایشی برای کاربر
+        birthDateWarning?: string; // هشدار وقتی تاریخ صوتی مبهم یا نامعتبر بوده است
         referralSource?: string;
         referrerType: "CLIENT" | "STAFF" | "NONE";
         referrerId?: string;
@@ -124,7 +126,8 @@ function isValidIranNationalId(raw: string): boolean {
 }
 
 /**
- * تبدیل تاریخ شمسی (مثلا 1375/05/12) به تاریخ میلادی ISO (YYYY-MM-DD)
+ * تبدیل تاریخ شمسی (مثلا 1375/05/12) یا میلادی به ISO ساعت ۱۲ UTC
+ * به همراه اعتبارسنجی بازگشت‌پذیر با toShamsi
  */
 function parseJalaliOrIsoBirthDate(
   raw?: string
@@ -141,9 +144,23 @@ function parseJalaliOrIsoBirthDate(
   const d = Number(match[3]);
   if (m < 1 || m > 12 || d < 1 || d > 31) return null;
 
-  if (y >= 1900 && y <= 2100) {
-    const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-    return { iso, jalali: clean };
+  const endOfToday = new Date();
+  endOfToday.setHours(23, 59, 59, 999);
+
+  if (y >= 1940 && y <= 2100) {
+    const dateObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    if (
+      Number.isNaN(dateObj.getTime()) ||
+      dateObj.getUTCFullYear() !== y ||
+      dateObj.getUTCMonth() !== m - 1 ||
+      dateObj.getUTCDate() !== d ||
+      dateObj.getTime() > endOfToday.getTime()
+    ) {
+      return null;
+    }
+    const sh = toShamsi(dateObj);
+    const jalali = `${sh.year}/${String(sh.month).padStart(2, "0")}/${String(sh.day).padStart(2, "0")}`;
+    return { iso: dateObj.toISOString(), jalali };
   }
 
   if (y < 1300 || y > 1450) return null;
@@ -202,9 +219,19 @@ function parseJalaliOrIsoBirthDate(
   }
   const gd = gDayNo + 1;
 
-  const iso = `${gy}-${String(gm + 1).padStart(2, "0")}-${String(gd).padStart(2, "0")}`;
+  if (gy < 1940) return null;
+  const dateObj = new Date(Date.UTC(gy, gm, gd, 12, 0, 0));
+  if (Number.isNaN(dateObj.getTime()) || dateObj.getTime() > endOfToday.getTime()) {
+    return null;
+  }
+
+  const roundTrip = toShamsi(dateObj);
+  if (roundTrip.year !== y || roundTrip.month !== m || roundTrip.day !== d) {
+    return null;
+  }
+
   const jalali = `${y}/${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}`;
-  return { iso, jalali };
+  return { iso: dateObj.toISOString(), jalali };
 }
 
 export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
@@ -309,7 +336,8 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
           },
           birthDateJalali: {
             type: "string",
-            description: "تاریخ تولد شمسی با فرمت YYYY/MM/DD مثل 1375/05/12",
+            description:
+              "تاریخ تولد شمسی با فرمت YYYY/MM/DD مثل 1375/05/12 (اگر کاربر اشاره کرد حتی اگر ناقص یا مبهم بود همان مقدار را بفرست تا در تقویم کارت اصلاح شود)",
           },
           referrerQuery: {
             type: "string",
@@ -763,20 +791,18 @@ export async function executeClinicTool(
         };
       }
 
-      // ۵. تبدیل تاریخ تولد شمسی
+      // ۵. تبدیل تاریخ تولد شمسی — در صورت نامعتبر بودن، کارت مسدود نمی‌شود و کاربر در تقویم اصلاح می‌کند
       let birthDateIso: string | undefined;
       let birthDateJalali: string | undefined;
+      let birthDateWarning: string | undefined;
       if (rawBirthDate) {
         const parsed = parseJalaliOrIsoBirthDate(rawBirthDate);
-        if (!parsed) {
-          return {
-            data: {
-              error: `فرمت تاریخ تولد «${rawBirthDate}» معتبر نیست. لطفاً به صورت شمسی مثل ۱۳۷۵/۰۵/۱۲ وارد کنید.`,
-            },
-          };
+        if (parsed) {
+          birthDateIso = parsed.iso;
+          birthDateJalali = parsed.jalali;
+        } else {
+          birthDateWarning = `تاریخ تولد دریافت‌شده («${rawBirthDate}») معتبر نبود؛ لطفاً از تقویم زیر اصلاح کنید.`;
         }
-        birthDateIso = parsed.iso;
-        birthDateJalali = parsed.jalali;
       }
 
       // ۶. تشخیص معرف (پرسنل، مراجع موجود یا نحوه آشنایی مثل اینستاگرام)
@@ -840,6 +866,7 @@ export async function executeClinicTool(
           noNationalId,
           birthDate: birthDateIso,
           birthDateJalali,
+          birthDateWarning,
           referralSource,
           referrerType,
           referrerId,
@@ -851,7 +878,10 @@ export async function executeClinicTool(
       return {
         data: {
           status: "DRAFT_READY",
-          message: "پیش‌نویس ثبت پرونده با تمام اعتبارسنجی‌ها آماده تایید است.",
+          message: birthDateWarning
+            ? `پیش‌نویس آماده است. ${birthDateWarning}`
+            : "پیش‌نویس ثبت پرونده با تمام اعتبارسنجی‌ها آماده تایید است.",
+          ...(birthDateWarning ? { birthDateWarning } : {}),
         },
         draftAction,
       };

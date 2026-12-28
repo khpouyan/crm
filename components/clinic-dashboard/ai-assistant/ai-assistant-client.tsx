@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Mic,
   AudioLines,
@@ -10,16 +10,19 @@ import {
   CheckCircle2,
   Sparkles,
   RotateCcw,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
   ParticleAgent,
   PARTICLE_AGENT_STATES,
   type ParticleAgentState,
 } from "@/components/ui/particle-agent";
+import { formatDate } from "@/lib/localization/persian-date";
 import {
   confirmAiCreateClient,
   confirmAiCreateService,
@@ -47,6 +50,34 @@ interface ChatMessage {
   content: string;
 }
 
+function parseDraftBirthDate(iso?: string): Date | null {
+  if (!iso) return null;
+  const dateOnly = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (dateOnly) {
+    return new Date(
+      Number(dateOnly[1]),
+      Number(dateOnly[2]) - 1,
+      Number(dateOnly[3]),
+      12,
+      0,
+      0
+    );
+  }
+  const parsed = new Date(iso);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function toNoonSafeIso(date: Date): string {
+  return new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+    12,
+    0,
+    0
+  ).toISOString();
+}
+
 export function AiAssistantClient({ clinicName }: { clinicName: string }) {
   const [recordingMode, setRecordingMode] = useState<RecordingMode>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -58,6 +89,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
   const [textInput, setTextInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draftAction, setDraftAction] = useState<DraftAction | null>(null);
+  const [pickerEndMonth] = useState<Date>(() => new Date());
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -85,6 +117,25 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
   const currentStateInfo =
     PARTICLE_AGENT_STATES.find((s) => s.id === agentState) ??
     PARTICLE_AGENT_STATES[0];
+
+  const draftBirthDateIso =
+    draftAction?.type === "CREATE_CLIENT"
+      ? draftAction.payload.birthDate
+      : undefined;
+
+  const draftBirthDateValue = useMemo(
+    () => parseDraftBirthDate(draftBirthDateIso),
+    [draftBirthDateIso]
+  );
+
+  const birthDateCalendarProps = useMemo(
+    () => ({
+      captionLayout: "dropdown" as const,
+      startMonth: new Date(1940, 0),
+      endMonth: pickerEndMonth,
+    }),
+    [pickerEndMonth]
+  );
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -631,12 +682,64 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
 
                     <Field>
                       <FieldLabel>تاریخ تولد (شمسی)</FieldLabel>
-                      <Input
-                        dir="ltr"
-                        readOnly
-                        placeholder="ثبت نشده"
-                        value={draftAction.payload.birthDateJalali || ""}
-                      />
+                      <div className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                          <DatePicker
+                            calendarType="shamsi"
+                            value={draftBirthDateValue}
+                            onValueChange={(nextDate) => {
+                              if (draftAction.type !== "CREATE_CLIENT") return;
+                              setDraftAction({
+                                ...draftAction,
+                                payload: {
+                                  ...draftAction.payload,
+                                  birthDate: nextDate
+                                    ? toNoonSafeIso(nextDate)
+                                    : undefined,
+                                  birthDateJalali: nextDate
+                                    ? formatDate(nextDate, "yyyy/MM/dd", {
+                                        calendarType: "shamsi",
+                                        digits: "en",
+                                      })
+                                    : undefined,
+                                  birthDateWarning: undefined,
+                                },
+                              });
+                            }}
+                            placeholder="انتخاب تاریخ تولد (اختیاری)"
+                            className="w-full"
+                            calendarProps={birthDateCalendarProps}
+                          />
+                        </div>
+                        {draftBirthDateValue && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            className="size-9 shrink-0 text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                            onClick={() => {
+                              if (draftAction.type !== "CREATE_CLIENT") return;
+                              setDraftAction({
+                                ...draftAction,
+                                payload: {
+                                  ...draftAction.payload,
+                                  birthDate: undefined,
+                                  birthDateJalali: undefined,
+                                  birthDateWarning: undefined,
+                                },
+                              });
+                            }}
+                            title="پاک کردن تاریخ تولد"
+                          >
+                            <X className="size-4" />
+                          </Button>
+                        )}
+                      </div>
+                      {draftAction.payload.birthDateWarning && (
+                        <p className="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                          {draftAction.payload.birthDateWarning}
+                        </p>
+                      )}
                     </Field>
                   </div>
 
