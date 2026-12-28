@@ -9,7 +9,10 @@ import {
   stockInBatchAction,
   stockOutProductAction,
 } from "@/app/clinic-dashboard/(dashboard)/inventory/actions";
-import type { DraftPaymentItem } from "@/lib/ai/clinic-tools";
+import type {
+  DraftPaymentItem,
+  DraftServiceLineItem,
+} from "@/lib/ai/clinic-tools";
 
 /**
  * اتصال مستقیم به هسته رسمی createClientAction
@@ -46,14 +49,11 @@ export async function confirmAiCreateClient(input: {
 
 /**
  * اتصال مستقیم به هسته رسمی saveMultiServiceInvoiceAction
+ * (ثبت یک یا چند سرویس هم‌زمان + کسر خودکار مصرفی‌های دیفالت و اضافی از انبار FEFO/FIFO + پرداخت ترکیبی/اعتباری/کیف پول)
  */
 export async function confirmAiCreateService(input: {
   clientId: string;
-  serviceId: string;
-  subServiceId: string;
-  subServiceTitle: string;
-  therapistId?: string;
-  finalPrice: number;
+  services: DraftServiceLineItem[];
   discountAmount?: number;
   discountReason?: string;
   extraChargeAmount?: number;
@@ -66,23 +66,32 @@ export async function confirmAiCreateService(input: {
 }) {
   const nowIso = new Date().toISOString();
 
+  const fallbackDepositTitle = input.services
+    .map((s) => `${s.serviceTitle} - ${s.subServiceTitle}`)
+    .join(" + ");
+
   return saveMultiServiceInvoiceAction({
     clientId: input.clientId,
-    services: [
-      {
-        serviceId: input.serviceId,
-        subServiceId: input.subServiceId,
-        performedAt: nowIso,
-        finalPrice: Math.max(0, Math.round(Number(input.finalPrice) || 0)),
-        attributes: [],
-        therapistId: input.therapistId || null,
-        assistantIds: [],
-        referrerType: "NONE",
-        referrerId: null,
-        description: input.description,
-        consumables: [],
-      },
-    ],
+    services: input.services.map((srv, idx) => ({
+      serviceId: srv.serviceId,
+      subServiceId: srv.subServiceId,
+      performedAt: nowIso,
+      finalPrice: Math.max(0, Math.round(Number(srv.finalPrice) || 0)),
+      attributes: srv.attributes || [],
+      therapistId: srv.therapistId || null,
+      assistantIds: [],
+      referrerType: "NONE",
+      referrerId: null,
+      description: idx === 0 ? input.description : undefined,
+      consumables: (srv.consumables || [])
+        .filter((c) => Number(c.quantity) > 0)
+        .map((c) => ({
+          clinicProductId: c.clinicProductId,
+          preferredBatchId: null,
+          quantity: Number(c.quantity) || 0,
+          sellingPrice: Math.max(0, Math.round(Number(c.sellingPrice) || 0)),
+        })),
+    })),
     discountAmount: Math.max(0, Math.round(Number(input.discountAmount) || 0)),
     discountReason: input.discountReason,
     discountCodeId: null,
@@ -95,7 +104,7 @@ export async function confirmAiCreateService(input: {
     depositAmount: Math.max(0, Math.round(Number(input.depositAmount) || 0)),
     depositServiceTitle:
       (input.depositAmount || 0) > 0
-        ? input.depositServiceTitle || input.subServiceTitle
+        ? input.depositServiceTitle || fallbackDepositTitle
         : undefined,
     paidAt: nowIso,
     payments: (input.payments || []).map((p) => ({

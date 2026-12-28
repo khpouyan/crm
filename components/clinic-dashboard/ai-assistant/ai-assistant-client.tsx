@@ -15,10 +15,12 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   AlertTriangle,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { DatePicker } from "@/components/ui/date-picker";
 import { PriceInput } from "@/components/ui/price-input";
@@ -35,7 +37,11 @@ import {
   confirmAiStockIn,
   confirmAiStockOut,
 } from "@/app/clinic-dashboard/(dashboard)/ai-assistant-actions";
-import type { DraftAction, PaymentMethodType } from "@/lib/ai/clinic-tools";
+import type {
+  DraftAction,
+  DraftServiceLineItem,
+  PaymentMethodType,
+} from "@/lib/ai/clinic-tools";
 
 const PAYMENT_METHOD_LABELS: Record<PaymentMethodType, string> = {
   CASH: "نقدی",
@@ -93,6 +99,56 @@ function toNoonSafeIso(date: Date): string {
     0,
     0
   ).toISOString();
+}
+
+function recomputeServiceDraftTotals(
+  payload: Extract<DraftAction, { type: "CREATE_SERVICE" }>["payload"],
+  nextServices: DraftServiceLineItem[]
+): Extract<DraftAction, { type: "CREATE_SERVICE" }>["payload"] {
+  const servicesSum = nextServices.reduce(
+    (sum, s) => sum + Math.max(0, Math.round(Number(s.finalPrice) || 0)),
+    0
+  );
+  const consumablesSellSum = nextServices.reduce(
+    (sum, s) =>
+      sum +
+      s.consumables.reduce(
+        (cSum, c) =>
+          cSum +
+          Math.round(
+            Math.max(0, Number(c.quantity) || 0) *
+              Math.max(0, Number(c.sellingPrice) || 0)
+          ),
+        0
+      ),
+    0
+  );
+  const subTotal = servicesSum + consumablesSellSum;
+  const baseTotalBeforeCreditFee = Math.max(
+    0,
+    subTotal -
+      payload.discountAmount +
+      payload.extraChargeAmount +
+      payload.depositAmount +
+      payload.taxAmount
+  );
+  const invoiceFinalTotal = baseTotalBeforeCreditFee + payload.creditFeeTotal;
+  const remaining = Math.max(0, invoiceFinalTotal - payload.paidSum);
+  const excess = Math.max(0, payload.paidSum - invoiceFinalTotal);
+
+  return {
+    ...payload,
+    services: nextServices,
+    servicesSum,
+    consumablesSellSum,
+    subTotal,
+    invoiceFinalTotal,
+    remaining,
+    validationError:
+      excess > 0
+        ? `مجموع پرداختی (${payload.paidSum.toLocaleString("fa-IR")} تومان) از مبلغ کل جدید فاکتور (${invoiceFinalTotal.toLocaleString("fa-IR")} تومان) بیشتر است.`
+        : null,
+  };
 }
 
 export function AiAssistantClient({ clinicName }: { clinicName: string }) {
@@ -415,20 +471,23 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
       } else if (draftAction.type === "CREATE_SERVICE") {
         const res = await confirmAiCreateService(draftAction.payload);
         if (res.success) {
-          toast.success(
-            res.invoiceNumber
-              ? `خدمت و فاکتور شماره ${res.invoiceNumber} با موفقیت ثبت شد.`
-              : "خدمت و فاکتور با موفقیت ثبت شد."
+          const srvCount = draftAction.payload.services.length;
+          const consCount = draftAction.payload.services.reduce(
+            (sum, s) => sum + s.consumables.filter((c) => c.quantity > 0).length,
+            0
           );
+          const successMsg = res.invoiceNumber
+            ? `فاکتور شماره ${res.invoiceNumber} (${srvCount.toLocaleString("fa-IR")} خدمت${
+                consCount > 0
+                  ? ` و کسر ${consCount.toLocaleString("fa-IR")} قلم مصرفی از انبار`
+                  : ""
+              }) با موفقیت ثبت شد.`
+            : "خدمت و فاکتور با موفقیت ثبت شد.";
+          toast.success(successMsg);
           setDraftAction(null);
           setMessages((prev) => [
             ...prev,
-            {
-              role: "assistant",
-              content: res.invoiceNumber
-                ? `خدمت و فاکتور شماره ${res.invoiceNumber} با موفقیت ثبت نهایی شد.`
-                : "خدمت و فاکتور با موفقیت ثبت نهایی شد.",
-            },
+            { role: "assistant", content: successMsg },
           ]);
         } else {
           toast.error(res.error || "ثبت خدمت انجام نشد.");
@@ -529,7 +588,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
               دستیار هوشمند {clinicName}
             </h1>
             <p className="text-xs text-muted-foreground">
-              ثبت پرونده، فاکتور ترکیبی، مدیریت و گزارش انبار با صدا یا متن
+              ثبت پرونده، فاکتور چندخدمتی با مصرفی خودکار، مدیریت و گزارش انبار با صدا یا متن
             </p>
           </div>
         </div>
@@ -894,112 +953,329 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                 </div>
               )}
 
-              {/* کارت تایید ثبت خدمت و فاکتور */}
-              {draftAction && draftAction.type === "CREATE_SERVICE" && (
-                <div className="rounded-xl border border-emerald-500/40 bg-background/85 p-4 shadow-sm backdrop-blur-md">
-                  <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
-                    <CheckCircle2 className="size-4 text-emerald-600" />
-                    <span>{draftAction.title}</span>
-                  </div>
-                  <div className="space-y-1.5 text-xs">
-                    <div>
-                      <span className="text-muted-foreground">مراجع: </span>
-                      <span className="font-medium">
-                        {draftAction.payload.clientName}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground">خدمت: </span>
-                      <span className="font-medium">
-                        {draftAction.payload.subServiceTitle}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground">مبلغ پایه خدمت: </span>
-                      <span className="font-medium">
-                        {draftAction.payload.finalPrice.toLocaleString("fa-IR")} تومان
-                      </span>
-                    </div>
-                    {draftAction.payload.discountAmount > 0 && (
-                      <div className="text-rose-600">
-                        <span>تخفیف: </span>
-                        <span>
-                          -{draftAction.payload.discountAmount.toLocaleString("fa-IR")} تومان
-                        </span>
-                      </div>
-                    )}
-                    {draftAction.payload.extraChargeAmount > 0 && (
-                      <div>
-                        <span className="text-muted-foreground">اضافه‌دریافتی: </span>
-                        <span>
-                          +{draftAction.payload.extraChargeAmount.toLocaleString("fa-IR")} تومان
-                        </span>
-                      </div>
-                    )}
-                    {draftAction.payload.depositAmount > 0 && (
-                      <div className="text-blue-600">
-                        <span>بیعانه (شارژ کیف پول): </span>
-                        <span>
-                          +{draftAction.payload.depositAmount.toLocaleString("fa-IR")} تومان
-                        </span>
-                      </div>
-                    )}
-                    {draftAction.payload.creditFeeTotal > 0 && (
-                      <div className="text-amber-700 dark:text-amber-400">
-                        <span>کارمزد سرویس اعتباری (سهم مراجع): </span>
-                        <span>
-                          +{draftAction.payload.creditFeeTotal.toLocaleString("fa-IR")} تومان
-                        </span>
-                      </div>
-                    )}
-                    <div className="border-t pt-1.5 font-semibold">
-                      <span>جمع کل فاکتور: </span>
-                      <span>
-                        {draftAction.payload.invoiceFinalTotal.toLocaleString("fa-IR")} تومان
-                      </span>
-                    </div>
-                  </div>
+              {/* کارت تایید ثبت یک یا چند خدمت + مصرفی‌های دیفالت/اضافی + پرداخت‌ها */}
+              {draftAction &&
+                draftAction.type === "CREATE_SERVICE" &&
+                (() => {
+                  const p = draftAction.payload;
+                  const updateServices = (
+                    updater: (
+                      list: DraftServiceLineItem[]
+                    ) => DraftServiceLineItem[]
+                  ) => {
+                    setDraftAction((prev) =>
+                      prev?.type === "CREATE_SERVICE"
+                        ? {
+                            ...prev,
+                            payload: recomputeServiceDraftTotals(
+                              prev.payload,
+                              updater(prev.payload.services)
+                            ),
+                          }
+                        : prev
+                    );
+                  };
 
-                  {draftAction.payload.payments.length > 0 && (
-                    <div className="mt-3 space-y-2 rounded-lg border bg-background/80 p-3">
-                      <div className="text-xs font-semibold">جزئیات پرداخت‌ها:</div>
-                      {draftAction.payload.payments.map((p, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center justify-between gap-2 text-xs"
-                        >
-                          <div className="flex flex-col">
-                            <span className="font-medium">
-                              {PAYMENT_METHOD_LABELS[p.paymentMethod]}
-                            </span>
-                            {(p.terminalName || p.creditProviderTitle) && (
-                              <span className="text-[11px] text-muted-foreground">
-                                {p.terminalName || p.creditProviderTitle}
-                                {p.creditClientFee
-                                  ? ` (+${p.creditClientFee.toLocaleString("fa-IR")} کارمزد)`
-                                  : ""}
+                  return (
+                    <div className="rounded-xl border border-emerald-500/40 bg-background/85 p-4 shadow-sm backdrop-blur-md">
+                      <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                        <CheckCircle2 className="size-4 text-emerald-600" />
+                        <span>{draftAction.title}</span>
+                      </div>
+
+                      <div className="mb-3 text-xs">
+                        <span className="text-muted-foreground">مراجع: </span>
+                        <span className="font-semibold">{p.clientName}</span>
+                      </div>
+
+                      {/* لیست خدمات و مصرفی‌های هر خدمت */}
+                      <div className="space-y-2.5">
+                        {p.services.map((srv) => (
+                          <div
+                            key={srv.uid}
+                            className="space-y-2 rounded-lg border bg-background/80 p-3 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <div className="font-semibold">
+                                  {srv.serviceTitle} — {srv.subServiceTitle}
+                                </div>
+                                {srv.therapistName && (
+                                  <div className="text-[11px] text-muted-foreground">
+                                    درمانگر: {srv.therapistName}
+                                  </div>
+                                )}
+                              </div>
+                              <span className="font-semibold tabular-nums">
+                                {srv.finalPrice.toLocaleString("fa-IR")} تومان
                               </span>
+                            </div>
+
+                            {srv.consumables.length > 0 && (
+                              <div className="space-y-1.5 border-t pt-2">
+                                <div className="flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
+                                  <Package className="size-3.5 text-primary" />
+                                  <span>
+                                    اقلام مصرفی (کسر خودکار از انبار):
+                                  </span>
+                                </div>
+
+                                {srv.consumables.map((cons) => {
+                                  const isLow =
+                                    cons.availableStock < cons.quantity;
+                                  return (
+                                    <div
+                                      key={cons.uid}
+                                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-2.5 py-1.5"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <span className="font-medium">
+                                            {cons.productName}
+                                          </span>
+                                          <Badge
+                                            variant={
+                                              cons.isDefault
+                                                ? "secondary"
+                                                : "outline"
+                                            }
+                                            className="h-4 px-1.5 text-[10px]"
+                                          >
+                                            {cons.sourceLabel}
+                                          </Badge>
+                                        </div>
+                                        {isLow && (
+                                          <span className="mt-0.5 flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400">
+                                            <AlertTriangle className="size-3 shrink-0" />
+                                            موجودی انبار:{" "}
+                                            {cons.availableStock.toLocaleString(
+                                              "fa-IR"
+                                            )}{" "}
+                                            {cons.unit} (به‌عنوان کسری ثبت می‌شود)
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      <div className="flex items-center gap-1.5">
+                                        <Input
+                                          type="number"
+                                          step="0.1"
+                                          min="0.1"
+                                          dir="ltr"
+                                          title="مقدار مصرف"
+                                          className="h-7 w-14 bg-background px-1.5 text-center text-xs"
+                                          value={cons.quantity}
+                                          onChange={(e) => {
+                                            const nextQty =
+                                              parseFloat(e.target.value) || 0;
+                                            updateServices((list) =>
+                                              list.map((item) =>
+                                                item.uid === srv.uid
+                                                  ? {
+                                                      ...item,
+                                                      consumables:
+                                                        item.consumables.map(
+                                                          (c) =>
+                                                            c.uid === cons.uid
+                                                              ? {
+                                                                  ...c,
+                                                                  quantity:
+                                                                    nextQty,
+                                                                }
+                                                              : c
+                                                        ),
+                                                    }
+                                                  : item
+                                              )
+                                            );
+                                          }}
+                                        />
+                                        <span className="text-[11px] text-muted-foreground">
+                                          {cons.unit}
+                                        </span>
+                                        {cons.sellingPrice > 0 && (
+                                          <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                                            ×{" "}
+                                            {cons.sellingPrice.toLocaleString(
+                                              "fa-IR"
+                                            )}{" "}
+                                            ت
+                                          </span>
+                                        )}
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          className="size-6 text-destructive hover:bg-destructive/10"
+                                          title="حذف این مصرفی از فاکتور"
+                                          onClick={() =>
+                                            updateServices((list) =>
+                                              list.map((item) =>
+                                                item.uid === srv.uid
+                                                  ? {
+                                                      ...item,
+                                                      consumables:
+                                                        item.consumables.filter(
+                                                          (c) =>
+                                                            c.uid !== cons.uid
+                                                        ),
+                                                    }
+                                                  : item
+                                              )
+                                            )
+                                          }
+                                        >
+                                          <Trash2 className="size-3.5" />
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
                             )}
                           </div>
-                          <span className="font-medium" dir="ltr">
-                            {(p.creditTotalCharge ?? p.amount).toLocaleString("fa-IR")} ت
+                        ))}
+                      </div>
+
+                      {/* خلاصه مالی فاکتور */}
+                      <div className="mt-3 space-y-1.5 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-muted-foreground">
+                            جمع خدمات:
+                          </span>
+                          <span className="font-medium">
+                            {p.servicesSum.toLocaleString("fa-IR")} تومان
                           </span>
                         </div>
-                      ))}
-                    </div>
-                  )}
+                        {p.consumablesSellSum > 0 && (
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">
+                              جمع فروش کالاهای مصرفی:
+                            </span>
+                            <span className="font-medium">
+                              +{p.consumablesSellSum.toLocaleString("fa-IR")}{" "}
+                              تومان
+                            </span>
+                          </div>
+                        )}
+                        {p.discountAmount > 0 && (
+                          <div className="flex justify-between text-rose-600">
+                            <span>تخفیف:</span>
+                            <span>
+                              -{p.discountAmount.toLocaleString("fa-IR")} تومان
+                            </span>
+                          </div>
+                        )}
+                        {p.extraChargeAmount > 0 && (
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">
+                              اضافه‌دریافتی:
+                            </span>
+                            <span>
+                              +{p.extraChargeAmount.toLocaleString("fa-IR")}{" "}
+                              تومان
+                            </span>
+                          </div>
+                        )}
+                        {p.depositAmount > 0 && (
+                          <div className="flex justify-between text-blue-600">
+                            <span>بیعانه (شارژ کیف پول):</span>
+                            <span>
+                              +{p.depositAmount.toLocaleString("fa-IR")} تومان
+                            </span>
+                          </div>
+                        )}
+                        {p.taxAmount > 0 && (
+                          <div className="flex justify-between">
+                            <span className="text-muted-foreground">
+                              مالیات:
+                            </span>
+                            <span>
+                              +{p.taxAmount.toLocaleString("fa-IR")} تومان
+                            </span>
+                          </div>
+                        )}
+                        {p.creditFeeTotal > 0 && (
+                          <div className="flex justify-between text-amber-700 dark:text-amber-400">
+                            <span>کارمزد سرویس اعتباری (سهم مراجع):</span>
+                            <span>
+                              +{p.creditFeeTotal.toLocaleString("fa-IR")} تومان
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex justify-between border-t pt-1.5 font-semibold">
+                          <span>جمع کل فاکتور:</span>
+                          <span>
+                            {p.invoiceFinalTotal.toLocaleString("fa-IR")} تومان
+                          </span>
+                        </div>
+                        {p.remaining > 0 && (
+                          <div className="flex justify-between text-amber-600">
+                            <span>مانده حساب (بدهی):</span>
+                            <span className="font-semibold">
+                              {p.remaining.toLocaleString("fa-IR")} تومان
+                            </span>
+                          </div>
+                        )}
+                      </div>
 
-                  <Button
-                    type="button"
-                    className="mt-3 w-full"
-                    disabled={isConfirming}
-                    onClick={handleConfirmDraft}
-                  >
-                    {isConfirming && <Loader2 className="size-4 animate-spin" />}
-                    تایید و ثبت نهایی خدمت و فاکتور
-                  </Button>
-                </div>
-              )}
+                      {p.payments.length > 0 && (
+                        <div className="mt-3 space-y-2 rounded-lg border bg-background/80 p-3">
+                          <div className="text-xs font-semibold">
+                            جزئیات پرداخت‌ها:
+                          </div>
+                          {p.payments.map((pay, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="flex flex-col">
+                                <span className="font-medium">
+                                  {PAYMENT_METHOD_LABELS[pay.paymentMethod]}
+                                </span>
+                                {(pay.terminalName ||
+                                  pay.creditProviderTitle) && (
+                                  <span className="text-[11px] text-muted-foreground">
+                                    {pay.terminalName ||
+                                      pay.creditProviderTitle}
+                                    {pay.creditClientFee
+                                      ? ` (+${pay.creditClientFee.toLocaleString("fa-IR")} کارمزد)`
+                                      : ""}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-medium" dir="ltr">
+                                {(
+                                  pay.creditTotalCharge ?? pay.amount
+                                ).toLocaleString("fa-IR")}{" "}
+                                ت
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {p.validationError && (
+                        <div className="mt-3 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
+                          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                          <span>{p.validationError}</span>
+                        </div>
+                      )}
+
+                      <Button
+                        type="button"
+                        className="mt-3 w-full"
+                        disabled={isConfirming || Boolean(p.validationError)}
+                        onClick={handleConfirmDraft}
+                      >
+                        {isConfirming && (
+                          <Loader2 className="size-4 animate-spin" />
+                        )}
+                        تایید و ثبت نهایی فاکتور و کسر مصرفی‌ها
+                      </Button>
+                    </div>
+                  );
+                })()}
 
               {/* کارت تایید تعریف / ویرایش کالای انبار */}
               {draftAction && draftAction.type === "CREATE_PRODUCT" && (

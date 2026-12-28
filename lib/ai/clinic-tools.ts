@@ -3,6 +3,7 @@ import { prisma } from "@/lib/core/prisma";
 import {
   hasPermission,
   buildProvidedServiceScopeFilter,
+  buildServiceScopeFilter,
   type StaffAccessProfile,
 } from "@/lib/permissions";
 import { findBestMatches, normalizePersianText } from "@/lib/ai/fuzzy-match";
@@ -38,6 +39,32 @@ export interface DraftPaymentItem {
   creditTotalCharge?: number;
 }
 
+export interface DraftServiceConsumable {
+  uid: string;
+  clinicProductId: string;
+  productName: string;
+  unit: string;
+  quantity: number;
+  sellingPrice: number;
+  availableStock: number;
+  isDefault: boolean;
+  sourceLabel: "دیفالت خدمت" | "دیفالت زیرسرویس" | "اضافی";
+}
+
+export interface DraftServiceLineItem {
+  uid: string;
+  serviceId: string;
+  serviceTitle: string;
+  subServiceId: string;
+  subServiceTitle: string;
+  taxEnabled: boolean;
+  finalPrice: number;
+  therapistId?: string;
+  therapistName?: string;
+  attributes: { key: string; value: string }[];
+  consumables: DraftServiceConsumable[];
+}
+
 export type DraftAction =
   | {
       type: "CREATE_CLIENT";
@@ -52,7 +79,7 @@ export type DraftAction =
         nationalId?: string;
         noNationalId: boolean;
         birthDate?: string; // ISO YYYY-MM-DDTHH:mm:ss.sssZ (midday UTC)
-        birthDateJalali?: string; // نمایشی برای کاربر
+        birthDateJalali?: string;
         birthDateWarning?: string;
         referralSource?: string;
         referrerType: "CLIENT" | "STAFF" | "NONE";
@@ -68,12 +95,10 @@ export type DraftAction =
       payload: {
         clientId: string;
         clientName: string;
-        serviceId: string;
-        subServiceId: string;
-        subServiceTitle: string;
-        therapistId?: string;
-        therapistName?: string;
-        finalPrice: number;
+        services: DraftServiceLineItem[];
+        servicesSum: number;
+        consumablesSellSum: number;
+        subTotal: number;
         discountAmount: number;
         discountReason?: string;
         extraChargeAmount: number;
@@ -86,6 +111,7 @@ export type DraftAction =
         invoiceFinalTotal: number;
         paidSum: number;
         remaining: number;
+        validationError?: string | null;
         description?: string;
         payments: DraftPaymentItem[];
       };
@@ -95,7 +121,7 @@ export type DraftAction =
       title: string;
       summary: string;
       payload: {
-        id?: string; // در صورت ویرایش کالای موجود
+        id?: string;
         name: string;
         code?: string;
         unit: string;
@@ -120,7 +146,7 @@ export type DraftAction =
         purchasePrice: number;
         purchasePriceMissing?: boolean;
         sellingPrice?: number;
-        expirationDate?: string; // ISO midday UTC
+        expirationDate?: string;
         expirationDateJalali?: string;
         expirationDateWarning?: string;
         exclusiveSubServiceId?: string;
@@ -138,10 +164,10 @@ export type DraftAction =
         productName: string;
         unit: string;
         availableStock: number;
-        quantity: number; // همیشه بر حسب واحد مصرف (unit)
+        quantity: number;
         conversionNote?: string;
         estimatedUnitCost: number;
-        sellingPrice?: number; // قیمت فروش هر واحد مصرف (اختیاری)
+        sellingPrice?: number;
         reason: string;
       };
     };
@@ -153,6 +179,20 @@ export interface ToolExecutionResult {
 
 function roundQty(value: number): number {
   return Math.round(value * 1000) / 1000;
+}
+
+function parseAttributes(raw: unknown): { key: string; value: string }[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (item): item is { key?: unknown; value?: unknown } =>
+        typeof item === "object" && item !== null
+    )
+    .map((item) => ({
+      key: String(item.key ?? ""),
+      value: String(item.value ?? ""),
+    }))
+    .filter((item) => item.key !== "");
 }
 
 /**
@@ -487,7 +527,8 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
           mode: {
             type: "string",
             enum: ["CREATE", "UPDATE"],
-            description: "CREATE برای تعریف کالای جدید (پیش‌فرض)، UPDATE برای ویرایش کالای موجود.",
+            description:
+              "CREATE برای تعریف کالای جدید (پیش‌فرض)، UPDATE برای ویرایش کالای موجود.",
           },
           existingProductQuery: {
             type: "string",
@@ -495,7 +536,8 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
           },
           name: {
             type: "string",
-            description: "نام کالا / مصرفی (مثلا ژل eptq، بوتاکس مصپورت، رول روتختی)",
+            description:
+              "نام کالا / مصرفی (مثلا ژل eptq، بوتاکس مصپورت، رول روتختی)",
           },
           code: {
             type: "string",
@@ -562,11 +604,13 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
           },
           exclusiveSubServiceQuery: {
             type: "string",
-            description: "نام زیرسرویس خاص در صورت تخصیص اختصاصی این بچ (اختیاری)",
+            description:
+              "نام زیرسرویس خاص در صورت تخصیص اختصاصی این بچ (اختیاری)",
           },
           exclusiveTherapistQuery: {
             type: "string",
-            description: "نام درمانگر خاص در صورت تخصیص اختصاصی این بچ (اختیاری)",
+            description:
+              "نام درمانگر خاص در صورت تخصیص اختصاصی این بچ (اختیاری)",
           },
         },
         required: ["productQuery", "quantity"],
@@ -689,7 +733,7 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
     function: {
       name: "prepare_create_service",
       description:
-        "آماده‌سازی پیش‌نویس ثبت خدمت، فاکتور، تخفیف، اضافه‌دریافتی، بیعانه و پرداخت‌های تک‌مرحله‌ای یا ترکیبی (نقد، کارتخوان، کارت‌به‌کارت، کیف پول، اعتباری/اسنپ‌پی) با محاسبه خودکار کارمزد اعتباری و مالیات.",
+        "آماده‌سازی پیش‌نویس ثبت یک یا چند خدمت/زیرسرویس هم‌زمان در یک فاکتور برای مراجع، همراه با افزودن خودکار مصرفی‌های پیش‌فرض هر خدمت و زیرسرویس، افزودن مصرفی‌های اضافی ذکرشده، تخفیف، اضافه‌دریافتی، بیعانه و پرداخت‌های تک‌مرحله‌ای یا ترکیبی (نقد، کارتخوان، کارت‌به‌کارت، کیف پول، اعتباری/اسنپ‌پی) با محاسبه خودکار کارمزد و مالیات.",
       parameters: {
         type: "object",
         properties: {
@@ -697,22 +741,109 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
             type: "string",
             description: "نام، شماره موبایل یا شماره پرونده مراجع",
           },
+          services: {
+            type: "array",
+            description:
+              "لیست خدمات/زیرسرویس‌های انجام‌شده در این فاکتور (برای یک خدمت آرایه ۱ عضوی و برای چند خدمت هم‌زمان همه را در همین آرایه بفرست). مصرفی‌های دیفالت هر خدمت و زیرسرویس به‌صورت خودکار توسط سیستم لود می‌شوند.",
+            items: {
+              type: "object",
+              properties: {
+                serviceQuery: {
+                  type: "string",
+                  description:
+                    "نام خدمت یا زیرسرویس انجام‌شده (مثلا بوتاکس، لیزر دست، فیلر لب)",
+                },
+                customPrice: {
+                  type: "number",
+                  description:
+                    "مبلغ دلخواه این زیرسرویس به تومان کامل (فقط اگر کاربر قیمت خاصی برای این خدمت گفت؛ در غیر این صورت خالی بگذار تا قیمت پیش‌فرض سرویس خوانده شود)",
+                },
+                therapistQuery: {
+                  type: "string",
+                  description:
+                    "نام درمانگر اختصاصی این خدمت در صورت متفاوت بودن با درمانگر کلی",
+                },
+                extraConsumables: {
+                  type: "array",
+                  description:
+                    "مصرفی‌های اضافی که کاربر صراحتا برای این خدمت ذکر کرده (مصرفی‌های دیفالت خودکار اضافه می‌شوند و نیازی به تکرار آن‌ها نیست).",
+                  items: {
+                    type: "object",
+                    properties: {
+                      productQuery: {
+                        type: "string",
+                        description: "نام یا کد کالای مصرفی اضافی در انبار",
+                      },
+                      quantity: {
+                        type: "number",
+                        description: "تعداد مصرفی اضافی (پیش‌فرض 1)",
+                      },
+                      entryMode: {
+                        type: "string",
+                        enum: ["UNIT", "PACKAGE"],
+                        description:
+                          "UNIT برای واحد مصرف (پیش‌فرض)، PACKAGE اگر کاربر به بسته/جعبه/رول اشاره کرد.",
+                      },
+                      sellingPrice: {
+                        type: "number",
+                        description:
+                          "قیمت فروش هر واحد به تومان کامل (فقط اگر کاربر قیمت فروش خاصی برای این کالا گفت؛ در غیر این صورت خالی بگذار تا قیمت فروش پیش‌فرض انبار اعمال شود).",
+                      },
+                    },
+                    required: ["productQuery"],
+                  },
+                },
+              },
+              required: ["serviceQuery"],
+            },
+          },
           serviceQuery: {
             type: "string",
-            description: "نام خدمت یا زیرسرویس انجام‌شده (مثلا بوتاکس)",
+            description:
+              "نام خدمت (فقط برای سازگاری تک‌خدمتی؛ ترجیحاً همیشه از آرایه services استفاده کن)",
           },
           therapistQuery: {
             type: "string",
-            description: "نام پزشک یا اپراتور انجام‌دهنده در صورت ذکر شدن",
+            description: "نام پزشک یا اپراتور انجام‌دهنده کلی فاکتور در صورت ذکر شدن",
           },
           customPrice: {
             type: "number",
             description:
-              "مبلغ کل دلخواه خدمت به تومان کامل (فقط اگر کاربر قیمت خاصی گفت؛ در غیر این صورت خالی بگذار تا قیمت پیش‌فرض سرویس خوانده شود)",
+              "مبلغ کل دلخواه در حالت تک‌خدمتی (فقط اگر کاربر قیمت خاصی گفت)",
+          },
+          extraConsumables: {
+            type: "array",
+            description:
+              "مصرفی‌های اضافی کلی فاکتور که به یک خدمت خاص محدود نشده‌اند (مصرفی‌های دیفالت خودکار توسط سیستم اضافه می‌شوند).",
+            items: {
+              type: "object",
+              properties: {
+                productQuery: {
+                  type: "string",
+                  description: "نام یا کد کالای مصرفی اضافی در انبار",
+                },
+                quantity: {
+                  type: "number",
+                  description: "تعداد مصرفی اضافی (پیش‌فرض 1)",
+                },
+                entryMode: {
+                  type: "string",
+                  enum: ["UNIT", "PACKAGE"],
+                  description:
+                    "UNIT برای واحد مصرف (پیش‌فرض)، PACKAGE اگر کاربر به بسته/جعبه/رول اشاره کرد.",
+                },
+                sellingPrice: {
+                  type: "number",
+                  description:
+                    "قیمت فروش هر واحد به تومان کامل (اختیاری؛ در صورت خالی بودن از بچ انبار خوانده می‌شود).",
+                },
+              },
+              required: ["productQuery"],
+            },
           },
           discountAmount: {
             type: "number",
-            description: "مبلغ تخفیف به تومان کامل در صورت ذکر شدن",
+            description: "مبلغ تخفیف کل فاکتور به تومان کامل در صورت ذکر شدن",
           },
           discountReason: { type: "string", description: "دلیل تخفیف" },
           extraChargeAmount: {
@@ -762,7 +893,7 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
             },
           },
         },
-        required: ["clientQuery", "serviceQuery"],
+        required: ["clientQuery"],
       },
     },
   },
@@ -1554,7 +1685,8 @@ export async function executeClinicTool(
       if (!hasPermission(ctx.clinicUser, "finance.inventory")) {
         return {
           data: {
-            error: "شما مجوز تعریف یا ویرایش کالای انبار (finance.inventory) را ندارید.",
+            error:
+              "شما مجوز تعریف یا ویرایش کالای انبار (finance.inventory) را ندارید.",
           },
         };
       }
@@ -1567,9 +1699,13 @@ export async function executeClinicTool(
         ? String(args.packageUnit).trim()
         : "";
       const rawUnitsPerPkg =
-        args.unitsPerPackage !== undefined ? Number(args.unitsPerPackage) : undefined;
+        args.unitsPerPackage !== undefined
+          ? Number(args.unitsPerPackage)
+          : undefined;
       const rawThreshold =
-        args.alertThreshold !== undefined ? Number(args.alertThreshold) : undefined;
+        args.alertThreshold !== undefined
+          ? Number(args.alertThreshold)
+          : undefined;
 
       const existingProducts = await fetchProductsWithBatches(ctx.clinicId);
 
@@ -1630,7 +1766,6 @@ export async function executeClinicTool(
         return { data: { error: "نام کالا برای ثبت در انبار الزامی است." } };
       }
 
-      // بررسی وجود کالای مشابه/تکراری در انبار
       const targetKey = normalizeForHomonym(rawName);
       const duplicate = existingProducts.find(
         (p) => normalizeForHomonym(p.name) === targetKey
@@ -1693,7 +1828,8 @@ export async function executeClinicTool(
       if (!hasPermission(ctx.clinicUser, "finance.inventory")) {
         return {
           data: {
-            error: "شما مجوز ثبت ورود/شارژ کالا در انبار (finance.inventory) را ندارید.",
+            error:
+              "شما مجوز ثبت ورود/شارژ کالا در انبار (finance.inventory) را ندارید.",
           },
         };
       }
@@ -1940,7 +2076,6 @@ export async function executeClinicTool(
             : rawSellingPrice
           : undefined;
 
-      // محاسبه برآورد بهای تمام‌شده بر اساس ترتیب FEFO/FIFO همانند اکشن اصلی
       let rem = finalUnitQty;
       let estCost = 0;
       for (const b of matchedProduct.batches) {
@@ -2265,15 +2400,23 @@ export async function executeClinicTool(
         };
       }
 
+      type RawExtraConsumable = {
+        productQuery?: string;
+        quantity?: number;
+        entryMode?: "UNIT" | "PACKAGE";
+        sellingPrice?: number;
+      };
+      type RawServiceItem = {
+        serviceQuery?: string;
+        customPrice?: number;
+        therapistQuery?: string;
+        extraConsumables?: RawExtraConsumable[];
+      };
+
       const clientQuery = String(args.clientQuery || "").trim();
-      const serviceQuery = String(args.serviceQuery || "").trim();
-      const therapistQuery = args.therapistQuery
+      const globalTherapistQuery = args.therapistQuery
         ? String(args.therapistQuery).trim()
         : "";
-      const customPrice =
-        typeof args.customPrice === "number" && args.customPrice > 0
-          ? Math.round(args.customPrice)
-          : undefined;
       const discountAmount = Math.max(
         0,
         Math.round(Number(args.discountAmount) || 0)
@@ -2297,6 +2440,37 @@ export async function executeClinicTool(
         ? String(args.description).trim()
         : undefined;
 
+      // یکسان‌سازی ورودی تک‌خدمتی و چندخدمتی
+      const rawServicesInput: RawServiceItem[] =
+        Array.isArray(args.services) && args.services.length > 0
+          ? (args.services as RawServiceItem[])
+          : args.serviceQuery
+          ? [
+              {
+                serviceQuery: String(args.serviceQuery).trim(),
+                customPrice:
+                  typeof args.customPrice === "number"
+                    ? args.customPrice
+                    : undefined,
+                therapistQuery: globalTherapistQuery || undefined,
+              },
+            ]
+          : [];
+
+      if (rawServicesInput.length === 0) {
+        return {
+          data: {
+            error: "لطفاً حداقل یک خدمت یا زیرسرویس برای ثبت مشخص کنید.",
+          },
+        };
+      }
+
+      const globalExtraConsumables: RawExtraConsumable[] = Array.isArray(
+        args.extraConsumables
+      )
+        ? (args.extraConsumables as RawExtraConsumable[])
+        : [];
+
       const rawPayments = Array.isArray(args.payments)
         ? (args.payments as Array<{
             method?: PaymentMethodType;
@@ -2306,10 +2480,17 @@ export async function executeClinicTool(
           }>)
         : [];
 
+      const needsTherapistLookup =
+        Boolean(globalTherapistQuery) ||
+        rawServicesInput.some((s) => Boolean(s.therapistQuery?.trim()));
+
+      const serviceScopeFilter = buildServiceScopeFilter(ctx.clinicUser);
+
       const [
         clinic,
         clientMatches,
         allSubServices,
+        allProducts,
         therapists,
         terminals,
         creditProviders,
@@ -2320,16 +2501,45 @@ export async function executeClinicTool(
         }),
         fuzzyFindClients(ctx.clinicId, clientQuery),
         prisma.subService.findMany({
-          where: { service: { clinicId: ctx.clinicId } },
+          where: {
+            service: {
+              clinicId: ctx.clinicId,
+              ...serviceScopeFilter,
+            },
+          },
           select: {
             id: true,
             serviceId: true,
             title: true,
             price: true,
-            service: { select: { title: true, taxEnabled: true } },
+            attributes: true,
+            defaultProducts: {
+              select: {
+                clinicProductId: true,
+                quantity: true,
+                clinicProduct: { select: { id: true, name: true, unit: true } },
+              },
+            },
+            service: {
+              select: {
+                id: true,
+                title: true,
+                taxEnabled: true,
+                defaultServiceProducts: {
+                  select: {
+                    clinicProductId: true,
+                    quantity: true,
+                    clinicProduct: {
+                      select: { id: true, name: true, unit: true },
+                    },
+                  },
+                },
+              },
+            },
           },
         }),
-        therapistQuery
+        fetchProductsWithBatches(ctx.clinicId),
+        needsTherapistLookup
           ? prisma.clinicUser.findMany({
               where: {
                 clinicId: ctx.clinicId,
@@ -2368,50 +2578,207 @@ export async function executeClinicTool(
         };
       }
 
-      const subServiceMatches = findBestMatches(
-        serviceQuery,
-        allSubServices,
-        (s) => `${s.service.title} ${s.title}`,
-        0.5,
-        3
-      );
-      const bestSubService = subServiceMatches[0]?.item;
-      if (!bestSubService) {
-        return {
-          data: {
-            error: `خدمتی نزدیک به «${serviceQuery}» در کاتالوگ کلینیک یافت نشد.`,
-          },
-        };
-      }
+      const productById = new Map(allProducts.map((p) => [p.id, p]));
 
-      let bestTherapist: { id: string; name: string } | undefined;
-      if (therapistQuery && therapists.length > 0) {
+      const resolveTherapist = (query?: string) => {
+        const q = (query || "").trim();
+        if (!q || therapists.length === 0) return undefined;
         const tMatch = findBestMatches(
-          therapistQuery,
+          q,
           therapists,
           (t) => t.user.fullName || "",
           0.55,
           1
         )[0];
-        if (tMatch) {
-          bestTherapist = {
-            id: tMatch.item.id,
-            name: tMatch.item.user.fullName || "پرسنل",
+        return tMatch
+          ? {
+              id: tMatch.item.id,
+              name: tMatch.item.user.fullName || "پرسنل",
+            }
+          : undefined;
+      };
+
+      const defaultTherapist = resolveTherapist(globalTherapistQuery);
+
+      const resolveExtraConsumable = (
+        raw: RawExtraConsumable
+      ): DraftServiceConsumable | { error: string } => {
+        const pq = String(raw.productQuery || "").trim();
+        if (!pq) return { error: "نام کالای مصرفی اضافی مشخص نیست." };
+        const matched = findBestMatches(
+          pq,
+          allProducts,
+          (p) => `${p.name} ${p.code || ""}`,
+          0.48,
+          1
+        )[0]?.item;
+        if (!matched) {
+          return {
+            error: `کالای مصرفی نزدیک به «${pq}» در انبار کلینیک یافت نشد.`,
           };
         }
+
+        const rawQty = Number(raw.quantity);
+        const baseQty = Number.isFinite(rawQty) && rawQty > 0 ? rawQty : 1;
+        const hasPkg = Boolean(matched.packageUnit && matched.unitsPerPackage > 1);
+        const usePkg = raw.entryMode === "PACKAGE" && hasPkg;
+        const finalQty = usePkg
+          ? roundQty(baseQty * matched.unitsPerPackage)
+          : roundQty(baseQty);
+
+        const defaultSellingPrice = matched.batches[0]?.sellingPrice ?? 0;
+        const sellingPrice =
+          typeof raw.sellingPrice === "number" && raw.sellingPrice >= 0
+            ? Math.round(raw.sellingPrice)
+            : defaultSellingPrice;
+
+        return {
+          uid: crypto.randomUUID(),
+          clinicProductId: matched.id,
+          productName: matched.name,
+          unit: matched.unit,
+          quantity: finalQty,
+          sellingPrice,
+          availableStock: matched.totalStock,
+          isDefault: false,
+          sourceLabel: "اضافی",
+        };
+      };
+
+      // منطق مشابه ویزارد سایت: مصرفی دیفالت سطح دسته‌بندی خدمت فقط یک‌بار به ازای هر Service اضافه می‌شود
+      const appliedServiceCategoryIds = new Set<string>();
+      const resolvedServices: DraftServiceLineItem[] = [];
+
+      for (const rawSrv of rawServicesInput) {
+        const sq = String(rawSrv.serviceQuery || "").trim();
+        if (!sq) continue;
+
+        const subMatch = findBestMatches(
+          sq,
+          allSubServices,
+          (s) => `${s.service.title} ${s.title}`,
+          0.5,
+          3
+        )[0]?.item;
+
+        if (!subMatch) {
+          return {
+            data: {
+              error: `خدمتی نزدیک به «${sq}» در کاتالوگ کلینیک یافت نشد.`,
+            },
+          };
+        }
+
+        const lineTherapist =
+          resolveTherapist(rawSrv.therapistQuery) ?? defaultTherapist;
+
+        const linePrice =
+          typeof rawSrv.customPrice === "number" && rawSrv.customPrice > 0
+            ? Math.round(rawSrv.customPrice)
+            : subMatch.price;
+
+        // ۱. ساخت مصرفی‌های دیفالت (سطح خدمت اصلی فقط یک‌بار + سطح زیرسرویس)
+        const defaultMap = new Map<string, DraftServiceConsumable>();
+
+        if (!appliedServiceCategoryIds.has(subMatch.serviceId)) {
+          appliedServiceCategoryIds.add(subMatch.serviceId);
+          for (const sdp of subMatch.service.defaultServiceProducts) {
+            const prod = productById.get(sdp.clinicProductId);
+            const sp = prod?.batches[0]?.sellingPrice ?? 0;
+            const prev = defaultMap.get(sdp.clinicProductId);
+            if (prev) {
+              prev.quantity = roundQty(prev.quantity + sdp.quantity);
+            } else {
+              defaultMap.set(sdp.clinicProductId, {
+                uid: crypto.randomUUID(),
+                clinicProductId: sdp.clinicProductId,
+                productName: sdp.clinicProduct.name,
+                unit: sdp.clinicProduct.unit,
+                quantity: roundQty(sdp.quantity),
+                sellingPrice: sp,
+                availableStock: prod?.totalStock ?? 0,
+                isDefault: true,
+                sourceLabel: "دیفالت خدمت",
+              });
+            }
+          }
+        }
+
+        for (const dp of subMatch.defaultProducts) {
+          const prod = productById.get(dp.clinicProductId);
+          const sp = prod?.batches[0]?.sellingPrice ?? 0;
+          const prev = defaultMap.get(dp.clinicProductId);
+          if (prev) {
+            prev.quantity = roundQty(prev.quantity + dp.quantity);
+          } else {
+            defaultMap.set(dp.clinicProductId, {
+              uid: crypto.randomUUID(),
+              clinicProductId: dp.clinicProductId,
+              productName: dp.clinicProduct.name,
+              unit: dp.clinicProduct.unit,
+              quantity: roundQty(dp.quantity),
+              sellingPrice: sp,
+              availableStock: prod?.totalStock ?? 0,
+              isDefault: true,
+              sourceLabel: "دیفالت زیرسرویس",
+            });
+          }
+        }
+
+        const lineConsumables: DraftServiceConsumable[] = Array.from(
+          defaultMap.values()
+        );
+
+        // ۲. مصرفی‌های اضافی اختصاصی این خدمت
+        for (const extra of rawSrv.extraConsumables ?? []) {
+          const resolvedExtra = resolveExtraConsumable(extra);
+          if ("error" in resolvedExtra) {
+            return { data: { error: resolvedExtra.error } };
+          }
+          lineConsumables.push(resolvedExtra);
+        }
+
+        resolvedServices.push({
+          uid: crypto.randomUUID(),
+          serviceId: subMatch.serviceId,
+          serviceTitle: subMatch.service.title,
+          subServiceId: subMatch.id,
+          subServiceTitle: subMatch.title,
+          taxEnabled: Boolean(subMatch.service.taxEnabled),
+          finalPrice: linePrice,
+          therapistId: lineTherapist?.id,
+          therapistName: lineTherapist?.name,
+          attributes: parseAttributes(subMatch.attributes),
+          consumables: lineConsumables,
+        });
       }
 
-      const finalPrice = customPrice ?? bestSubService.price;
-      const subServiceTitle = `${bestSubService.service.title} - ${bestSubService.title}`;
+      if (resolvedServices.length === 0) {
+        return {
+          data: { error: "هیچ خدمت معتبری برای ثبت در فاکتور یافت نشد." },
+        };
+      }
+
+      // ۳. مصرفی‌های اضافی کلی فاکتور روی اولین ردیف خدمت قرار می‌گیرند (مثل ساختار ویزارد)
+      for (const extra of globalExtraConsumables) {
+        const resolvedExtra = resolveExtraConsumable(extra);
+        if ("error" in resolvedExtra) {
+          return { data: { error: resolvedExtra.error } };
+        }
+        resolvedServices[0].consumables.push(resolvedExtra);
+      }
+
+      const calcServiceLines = resolvedServices.map((s) => ({
+        finalPrice: s.finalPrice,
+        taxEnabled: s.taxEnabled,
+        consumables: s.consumables.map((c) => ({
+          quantity: c.quantity,
+          sellingPrice: c.sellingPrice,
+        })),
+      }));
 
       const preCalc = calculateInvoiceFinancials({
-        services: [
-          {
-            finalPrice,
-            taxEnabled: bestSubService.service.taxEnabled,
-            consumables: [],
-          },
-        ],
+        services: calcServiceLines,
         discountAmount,
         extraChargeAmount,
         depositAmount,
@@ -2497,13 +2864,7 @@ export async function executeClinicTool(
       }
 
       const finalCalc = calculateInvoiceFinancials({
-        services: [
-          {
-            finalPrice,
-            taxEnabled: bestSubService.service.taxEnabled,
-            consumables: [],
-          },
-        ],
+        services: calcServiceLines,
         discountAmount,
         extraChargeAmount,
         depositAmount,
@@ -2538,33 +2899,43 @@ export async function executeClinicTool(
 
       const clientName =
         bestClient.fullName || bestClient.user.fullName || "بدون نام";
+      const servicesDisplayTitle = resolvedServices
+        .map((s) => `${s.serviceTitle} - ${s.subServiceTitle}`)
+        .join(" + ");
+
+      const totalConsumablesCount = resolvedServices.reduce(
+        (sum, s) => sum + s.consumables.length,
+        0
+      );
 
       const draftAction: DraftAction = {
         type: "CREATE_SERVICE",
-        title: "تایید ثبت خدمت و فاکتور",
-        summary: `خدمت «${subServiceTitle}» برای «${clientName}» — جمع کل با احتساب کارمزد/تخفیف: ${finalCalc.finalTotal.toLocaleString("fa-IR")} تومان`,
+        title:
+          resolvedServices.length > 1
+            ? `تایید ثبت ${resolvedServices.length.toLocaleString("fa-IR")} خدمت و فاکتور`
+            : "تایید ثبت خدمت و فاکتور",
+        summary: `«${servicesDisplayTitle}» برای «${clientName}» — جمع کل: ${finalCalc.finalTotal.toLocaleString("fa-IR")} تومان`,
         payload: {
           clientId: bestClient.id,
           clientName,
-          serviceId: bestSubService.serviceId,
-          subServiceId: bestSubService.id,
-          subServiceTitle,
-          therapistId: bestTherapist?.id,
-          therapistName: bestTherapist?.name,
-          finalPrice,
+          services: resolvedServices,
+          servicesSum: finalCalc.servicesSum,
+          consumablesSellSum: finalCalc.consumablesSellSum,
+          subTotal: finalCalc.subTotal,
           discountAmount: finalCalc.discountAmount,
           discountReason,
           extraChargeAmount: finalCalc.extraChargeAmount,
           extraChargeReason,
           depositAmount: finalCalc.depositAmount,
           depositServiceTitle:
-            finalCalc.depositAmount > 0 ? subServiceTitle : undefined,
+            finalCalc.depositAmount > 0 ? servicesDisplayTitle : undefined,
           applyTax,
           taxAmount: finalCalc.taxAmount,
           creditFeeTotal: finalCalc.creditFeeTotal,
           invoiceFinalTotal: finalCalc.finalTotal,
           paidSum: finalCalc.paidSum,
           remaining: finalCalc.remaining,
+          validationError: finalCalc.validationError,
           description,
           payments: enrichedPayments,
         },
@@ -2575,15 +2946,30 @@ export async function executeClinicTool(
           status: "DRAFT_READY",
           validationError: finalCalc.validationError,
           matchedClient: clientName,
-          matchedService: subServiceTitle,
-          baseServicePrice: finalPrice,
-          discountAmount: finalCalc.discountAmount,
-          extraChargeAmount: finalCalc.extraChargeAmount,
-          depositAmount: finalCalc.depositAmount,
-          creditFeeTotal: finalCalc.creditFeeTotal,
-          invoiceFinalTotal: finalCalc.finalTotal,
-          paidSum: finalCalc.paidSum,
-          remaining: finalCalc.remaining,
+          servicesCount: resolvedServices.length,
+          services: resolvedServices.map((s) => ({
+            service: `${s.serviceTitle} - ${s.subServiceTitle}`,
+            priceToman: s.finalPrice,
+            therapist: s.therapistName || null,
+            consumables: s.consumables.map((c) => ({
+              name: c.productName,
+              quantity: c.quantity,
+              unit: c.unit,
+              sellingPriceToman: c.sellingPrice,
+              source: c.sourceLabel,
+              lowStock: c.availableStock < c.quantity,
+            })),
+          })),
+          totalConsumablesCount,
+          servicesSumToman: finalCalc.servicesSum,
+          consumablesSellSumToman: finalCalc.consumablesSellSum,
+          discountAmountToman: finalCalc.discountAmount,
+          extraChargeAmountToman: finalCalc.extraChargeAmount,
+          depositAmountToman: finalCalc.depositAmount,
+          creditFeeTotalToman: finalCalc.creditFeeTotal,
+          invoiceFinalTotalToman: finalCalc.finalTotal,
+          paidSumToman: finalCalc.paidSum,
+          remainingToman: finalCalc.remaining,
           payments: enrichedPayments,
         },
         draftAction,
