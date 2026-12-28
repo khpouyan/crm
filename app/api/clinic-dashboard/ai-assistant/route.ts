@@ -32,12 +32,46 @@ export async function POST(req: Request) {
       const textOverride = formData.get("text");
 
       if (audio instanceof File && audio.size > 0) {
-        const services = await prisma.service.findMany({
-          where: { clinicId: ctx.clinicId },
-          select: { title: true },
-          take: 15,
-        });
-        const hints = services.map((s) => s.title).join("، ");
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+        const todayEnd = new Date();
+        todayEnd.setHours(23, 59, 59, 999);
+
+        // تزریق هوشمند اسامی خدمات، پرسنل و مراجعین امروز به Whisper برای دقت بالا
+        const [services, staff, todayAppointments] = await Promise.all([
+          prisma.service.findMany({
+            where: { clinicId: ctx.clinicId },
+            select: { title: true },
+            take: 12,
+          }),
+          prisma.clinicUser.findMany({
+            where: { clinicId: ctx.clinicId, isActive: true, deletedAt: null },
+            select: { user: { select: { fullName: true } } },
+            take: 10,
+          }),
+          prisma.appointment.findMany({
+            where: {
+              clinicId: ctx.clinicId,
+              date: { gte: todayStart, lte: todayEnd },
+            },
+            select: {
+              client: {
+                select: { fullName: true, user: { select: { fullName: true } } },
+              },
+            },
+            take: 12,
+          }),
+        ]);
+
+        const hintTokens = [
+          ...services.map((s) => s.title),
+          ...staff.map((st) => st.user.fullName).filter(Boolean),
+          ...todayAppointments
+            .map((a) => a.client.fullName || a.client.user.fullName)
+            .filter(Boolean),
+        ];
+
+        const hints = Array.from(new Set(hintTokens)).join("، ");
         userText = await transcribePersianAudio(audio, hints);
       } else if (typeof textOverride === "string") {
         userText = textOverride.trim();
@@ -65,9 +99,8 @@ export async function POST(req: Request) {
 قوانین:
 - پاسخ‌ها را کوتاه، دقیق، حرفه‌ای و به زبان فارسی روان بنویس.
 - مبالغ را با جداکننده سه‌رقمی و واحد «تومان» نمایش بده.
-- برای گزارش‌گیری و جستجو حتما از ابزارها (tools) استفاده کن و هرگز عدد یا اطلاعاتی از خودت نساز.
-- اگر کاربر قصد ثبت پرونده جدید داشت، از ابزار prepare_create_client استفاده کن تا کارت تایید برایش نمایش داده شود.
-- اگر ابزاری خطای عدم مجوز برگرداند، محترمانه به کاربر اعلام کن که دسترسی آن بخش را ندارد.`;
+- ورودی ممکن است از تبدیل صدا به متن آمده باشد و غلط املایی جزئی در اسامی داشته باشد؛ ابزار search_clients و prepare_create_service جستجوی فازی دارند، پس اسم شنیده‌شده را مستقیما به ابزار بده.
+- برای ثبت پرونده جدید از prepare_create_client و برای ثبت خدمت/فاکتور از prepare_create_service استفاده کن.`;
 
     const messages: ChatCompletionMessageParam[] = [
       { role: "system", content: systemPrompt },

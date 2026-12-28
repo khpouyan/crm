@@ -23,7 +23,10 @@ import {
   ResponsiveDialogTitle,
   ResponsiveDialogDesktopOnly,
 } from "@/components/ui/responsive-dialog";
-import { confirmAiCreateClient } from "@/app/clinic-dashboard/(dashboard)/ai-assistant-actions";
+import {
+  confirmAiCreateClient,
+  confirmAiCreateService,
+} from "@/app/clinic-dashboard/(dashboard)/ai-assistant-actions";
 import type { DraftAction } from "@/lib/ai/clinic-tools";
 
 export function VoiceAssistantTrigger() {
@@ -113,19 +116,33 @@ export function VoiceAssistantTrigger() {
   }
 
   async function handleConfirmDraft() {
-    if (!draftAction || draftAction.type !== "CREATE_CLIENT") return;
+    if (!draftAction) return;
     setIsConfirming(true);
     try {
-      const res = await confirmAiCreateClient(draftAction.payload);
-      if (res.success) {
-        toast.success(
-          res.fileNumber
-            ? `پرونده با شماره ${res.fileNumber} ثبت شد.`
-            : "پرونده با موفقیت ثبت شد."
-        );
-        setDraftAction(null);
-      } else {
-        toast.error(res.error || "ثبت پرونده انجام نشد.");
+      if (draftAction.type === "CREATE_CLIENT") {
+        const res = await confirmAiCreateClient(draftAction.payload);
+        if (res.success) {
+          toast.success(
+            res.fileNumber
+              ? `پرونده با شماره ${res.fileNumber} ثبت شد.`
+              : "پرونده با موفقیت ثبت شد."
+          );
+          setDraftAction(null);
+        } else {
+          toast.error(res.error || "ثبت پرونده انجام نشد.");
+        }
+      } else if (draftAction.type === "CREATE_SERVICE") {
+        const res = await confirmAiCreateService(draftAction.payload);
+        if (res.success) {
+          toast.success(
+            res.invoiceNumber
+              ? `خدمت و فاکتور شماره ${res.invoiceNumber} ثبت شد.`
+              : "خدمت و فاکتور با موفقیت ثبت شد."
+          );
+          setDraftAction(null);
+        } else {
+          toast.error(res.error || "ثبت خدمت انجام نشد.");
+        }
       }
     } finally {
       setIsConfirming(false);
@@ -150,7 +167,7 @@ export function VoiceAssistantTrigger() {
           <ResponsiveDialogHeader>
             <ResponsiveDialogTitle>دستیار صوتی کلینیک</ResponsiveDialogTitle>
             <ResponsiveDialogDescription>
-              فرمان صوتی یا متنی خود را بگویید (مثلا: «گزارش درآمد این هفته» یا «پرونده برای سارا احمدی ۰۹۱۲۱۲۳۴۵۶۷ باز کن»)
+              فرمان صوتی یا متنی خود را بگویید (مثلا: «برای سارا احمدی بوتاکس ثبت کن» یا «گزارش درآمد این هفته»)
             </ResponsiveDialogDescription>
           </ResponsiveDialogHeader>
 
@@ -266,10 +283,68 @@ export function VoiceAssistantTrigger() {
                     disabled={isConfirming}
                     onClick={handleConfirmDraft}
                   >
-                    {isConfirming && (
-                      <Loader2 className="size-4 animate-spin" />
-                    )}
+                    {isConfirming && <Loader2 className="size-4 animate-spin" />}
                     تایید و ثبت نهایی پرونده
+                  </Button>
+                </div>
+              )}
+
+              {draftAction && draftAction.type === "CREATE_SERVICE" && (
+                <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4">
+                  <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                    <CheckCircle2 className="size-4 text-emerald-600" />
+                    <span>{draftAction.title}</span>
+                  </div>
+                  <p className="mb-3 text-xs text-muted-foreground">
+                    {draftAction.summary}
+                  </p>
+                  <div className="space-y-1.5 text-xs">
+                    <div>
+                      <span className="text-muted-foreground">مراجع: </span>
+                      <span className="font-medium">
+                        {draftAction.payload.clientName}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground">خدمت: </span>
+                      <span className="font-medium">
+                        {draftAction.payload.subServiceTitle}
+                      </span>
+                    </div>
+                    {draftAction.payload.therapistName && (
+                      <div>
+                        <span className="text-muted-foreground">انجام‌دهنده: </span>
+                        <span className="font-medium">
+                          {draftAction.payload.therapistName}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  <Field className="mt-3">
+                    <FieldLabel>مبلغ نهایی (تومان)</FieldLabel>
+                    <Input
+                      type="number"
+                      dir="ltr"
+                      value={draftAction.payload.finalPrice}
+                      onChange={(e) =>
+                        setDraftAction({
+                          ...draftAction,
+                          payload: {
+                            ...draftAction.payload,
+                            finalPrice: Number(e.target.value) || 0,
+                          },
+                        })
+                      }
+                    />
+                  </Field>
+                  <Button
+                    type="button"
+                    className="mt-3 w-full"
+                    disabled={isConfirming}
+                    onClick={handleConfirmDraft}
+                  >
+                    {isConfirming && <Loader2 className="size-4 animate-spin" />}
+                    تایید و ثبت نهایی خدمت و فاکتور
                   </Button>
                 </div>
               )}

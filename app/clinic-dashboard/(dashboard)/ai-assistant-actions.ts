@@ -13,9 +13,7 @@ export async function confirmAiCreateClient(input: {
 }) {
   try {
     const ctx = await getCurrentClinicContext();
-    if (!ctx) {
-      return { success: false, error: "دسترسی غیرمجاز" };
-    }
+    if (!ctx) return { success: false, error: "دسترسی غیرمجاز" };
     if (!hasPermission(ctx.clinicUser, "patients.create")) {
       return { success: false, error: "مجوز ثبت پرونده جدید ندارید." };
     }
@@ -43,12 +41,7 @@ export async function confirmAiCreateClient(input: {
       }
 
       const existingClient = await tx.client.findUnique({
-        where: {
-          userId_clinicId: {
-            userId: user.id,
-            clinicId: ctx.clinicId,
-          },
-        },
+        where: { userId_clinicId: { userId: user.id, clinicId: ctx.clinicId } },
       });
 
       if (existingClient) {
@@ -103,5 +96,104 @@ export async function confirmAiCreateClient(input: {
   } catch (error) {
     console.error("confirmAiCreateClient error:", error);
     return { success: false, error: "خطا در ثبت نهایی پرونده مراجع" };
+  }
+}
+
+export async function confirmAiCreateService(input: {
+  clientId: string;
+  subServiceId: string;
+  therapistId?: string;
+  therapistName?: string;
+  finalPrice: number;
+  description?: string;
+}) {
+  try {
+    const ctx = await getCurrentClinicContext();
+    if (!ctx) return { success: false, error: "دسترسی غیرمجاز" };
+    if (!hasPermission(ctx.clinicUser, "finance.accounting")) {
+      return { success: false, error: "مجوز ثبت خدمت و فاکتور ندارید." };
+    }
+
+    const price = Math.max(0, Math.round(Number(input.finalPrice) || 0));
+
+    const result = await prisma.$transaction(async (tx) => {
+      const [client, subService] = await Promise.all([
+        tx.client.findFirst({
+          where: { id: input.clientId, clinicId: ctx.clinicId },
+          select: { id: true },
+        }),
+        tx.subService.findFirst({
+          where: {
+            id: input.subServiceId,
+            service: { clinicId: ctx.clinicId },
+          },
+          select: { id: true },
+        }),
+      ]);
+
+      if (!client) throw new Error("مراجع یافت نشد.");
+      if (!subService) throw new Error("خدمت انتخاب‌شده یافت نشد.");
+
+      let nextInvoiceNumber: number | null = null;
+      if (ctx.clinic.invoiceNumberAutoEnabled) {
+        const lastInv = await tx.invoice.findFirst({
+          where: { clinicId: ctx.clinicId, invoiceNumber: { not: null } },
+          orderBy: { invoiceNumber: { sort: "desc", nulls: "last" } },
+          select: { invoiceNumber: true },
+        });
+        nextInvoiceNumber = Math.max(
+          (lastInv?.invoiceNumber ?? 0) + 1,
+          ctx.clinic.invoiceNumberStartFrom
+        );
+      }
+
+      const invoice = await tx.invoice.create({
+        data: {
+          clinicId: ctx.clinicId,
+          clientId: client.id,
+          invoiceNumber: nextInvoiceNumber,
+          subTotalAmount: price,
+          totalAmount: price,
+          status: "UNPAID",
+          paidAmount: 0,
+        },
+      });
+
+      const providedService = await tx.providedService.create({
+        data: {
+          invoiceId: invoice.id,
+          clientId: client.id,
+          subServiceId: subService.id,
+          therapistId: input.therapistId || null,
+          therapistNameSnapshot: input.therapistName || null,
+          createdById: ctx.clinicUserId,
+          finalPrice: price,
+          clinicNetProfit: price,
+          description: input.description || null,
+        },
+      });
+
+      return {
+        invoiceId: invoice.id,
+        invoiceNumber: nextInvoiceNumber,
+        providedServiceId: providedService.id,
+      };
+    });
+
+    revalidatePath("/clinic-dashboard/accounting");
+    revalidatePath("/clinic-dashboard/clients");
+
+    return {
+      success: true,
+      invoiceId: result.invoiceId,
+      invoiceNumber: result.invoiceNumber,
+    };
+  } catch (error) {
+    console.error("confirmAiCreateService error:", error);
+    return {
+      success: false,
+      error:
+        error instanceof Error ? error.message : "خطا در ثبت نهایی خدمت و فاکتور",
+    };
   }
 }

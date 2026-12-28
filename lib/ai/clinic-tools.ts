@@ -5,6 +5,7 @@ import {
   buildProvidedServiceScopeFilter,
   type StaffAccessProfile,
 } from "@/lib/permissions";
+import { findBestMatches, normalizePersianText } from "@/lib/ai/fuzzy-match";
 
 export interface ClinicToolContext {
   clinicId: string;
@@ -12,39 +13,52 @@ export interface ClinicToolContext {
   clinicUser: StaffAccessProfile;
 }
 
-export interface DraftAction {
-  type: "CREATE_CLIENT";
-  title: string;
-  summary: string;
-  payload: {
-    fullName: string;
-    phone: string;
-    gender?: "MALE" | "FEMALE" | "NONE";
-    notes?: string;
-  };
-}
+export type DraftAction =
+  | {
+      type: "CREATE_CLIENT";
+      title: string;
+      summary: string;
+      payload: {
+        fullName: string;
+        phone: string;
+        gender?: "MALE" | "FEMALE" | "NONE";
+        notes?: string;
+      };
+    }
+  | {
+      type: "CREATE_SERVICE";
+      title: string;
+      summary: string;
+      payload: {
+        clientId: string;
+        clientName: string;
+        subServiceId: string;
+        subServiceTitle: string;
+        therapistId?: string;
+        therapistName?: string;
+        finalPrice: number;
+        description?: string;
+      };
+    };
 
 export interface ToolExecutionResult {
   data: unknown;
   draftAction?: DraftAction;
 }
 
-/**
- * تعریف Toolها برای ارسال به مدل زبانی (OpenAI SDK)
- */
 export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
   {
     type: "function",
     function: {
       name: "search_clients",
       description:
-        "جستجوی مراجعین کلینیک بر اساس نام، شماره موبایل یا شماره پرونده برای مشاهده سوابق و موجودی کیف پول.",
+        "جستجوی هوشمند (حتی با غلط املایی صوتی) در مراجعین کلینیک بر اساس نام، شماره موبایل یا شماره پرونده.",
       parameters: {
         type: "object",
         properties: {
           query: {
             type: "string",
-            description: "نام، بخشی از نام خانوادگی، شماره موبایل یا شماره پرونده",
+            description: "نام، نام خانوادگی، شماره موبایل یا شماره پرونده",
           },
         },
         required: ["query"],
@@ -62,11 +76,9 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
         properties: {
           daysBack: {
             type: "number",
-            description:
-              "تعداد روزهای گذشته از امروز برای محاسبه گزارش (مثلا 1 برای امروز، 7 برای هفته اخیر، 30 برای ماه اخیر). پیش‌فرض 30.",
+            description: "تعداد روزهای گذشته (1 برای امروز، 7 هفته، 30 ماه). پیش‌فرض 30.",
           },
         },
-        required: [],
       },
     },
   },
@@ -75,11 +87,8 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
     function: {
       name: "get_low_stock_products",
       description:
-        "دریافت لیست کالاهای مصرفی انبار کلینیک که موجودی فعلی آن‌ها برابر یا کمتر از حداقل موجودی (alertThreshold) است.",
-      parameters: {
-        type: "object",
-        properties: {},
-      },
+        "دریافت لیست کالاهای مصرفی انبار که موجودی آن‌ها کمتر یا مساوی حد هشدار است.",
+      parameters: { type: "object", properties: {} },
     },
   },
   {
@@ -103,37 +112,107 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
     function: {
       name: "prepare_create_client",
       description:
-        "آماده‌سازی پیش‌نویس ثبت پرونده جدید برای یک مراجع. این ابزار دیتابیس را تغییر نمی‌دهد و صرفا کارت تایید برای کاربر می‌سازد.",
+        "آماده‌سازی پیش‌نویس ثبت پرونده جدید برای یک مراجع (فقط کارت تایید می‌سازد).",
       parameters: {
         type: "object",
         properties: {
-          fullName: {
-            type: "string",
-            description: "نام و نام خانوادگی مراجع",
-          },
-          phone: {
-            type: "string",
-            description: "شماره موبایل ۱۱ رقمی با ۰۹ شروع شود",
-          },
-          gender: {
-            type: "string",
-            enum: ["MALE", "FEMALE", "NONE"],
-            description: "جنسیت در صورت ذکر شدن توسط کاربر",
-          },
-          notes: {
-            type: "string",
-            description: "توضیحات تکمیلی یا یادداشت پرونده در صورت وجود",
-          },
+          fullName: { type: "string", description: "نام و نام خانوادگی مراجع" },
+          phone: { type: "string", description: "شماره موبایل ۱۱ رقمی" },
+          gender: { type: "string", enum: ["MALE", "FEMALE", "NONE"] },
+          notes: { type: "string" },
         },
         required: ["fullName", "phone"],
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "prepare_create_service",
+      description:
+        "آماده‌سازی پیش‌نویس ثبت خدمت انجام‌شده و فاکتور برای یک مراجع موجود (با جستجوی فازی نام مراجع و خدمت).",
+      parameters: {
+        type: "object",
+        properties: {
+          clientQuery: {
+            type: "string",
+            description: "نام، شماره موبایل یا شماره پرونده مراجع",
+          },
+          serviceQuery: {
+            type: "string",
+            description: "نام خدمت یا زیرسرویس انجام‌شده (مثلا بوتاکس پیشانی)",
+          },
+          therapistQuery: {
+            type: "string",
+            description: "نام پزشک یا اپراتور انجام‌دهنده در صورت ذکر شدن",
+          },
+          customPrice: {
+            type: "number",
+            description: "مبلغ دلخواه به تومان در صورتی که کاربر مبلغ خاصی گفته باشد",
+          },
+          description: { type: "string", description: "توضیحات تکمیلی" },
+        },
+        required: ["clientQuery", "serviceQuery"],
+      },
+    },
+  },
 ];
 
-/**
- * اجرای امن ابزار بر اساس نام، آرگومان‌ها و مجوزهای پرسنل لاگین‌شده
- */
+async function fuzzyFindClients(clinicId: string, query: string) {
+  const normalized = normalizePersianText(query);
+  const numericFileNumber = /^\d+$/.test(normalized)
+    ? Number(normalized)
+    : undefined;
+
+  const exactMatches = await prisma.client.findMany({
+    where: {
+      clinicId,
+      OR: [
+        { fullName: { contains: normalized, mode: "insensitive" } },
+        { user: { fullName: { contains: normalized, mode: "insensitive" } } },
+        { user: { phone: { contains: normalized } } },
+        ...(numericFileNumber ? [{ fileNumber: numericFileNumber }] : []),
+      ],
+    },
+    take: 5,
+    select: {
+      id: true,
+      fullName: true,
+      fileNumber: true,
+      walletBalance: true,
+      user: { select: { fullName: true, phone: true } },
+      _count: { select: { providedServices: true, appointments: true } },
+    },
+  });
+
+  if (exactMatches.length > 0) {
+    return exactMatches.map((c) => ({ item: c, score: 1 }));
+  }
+
+  // Fallback: جستجوی فازی روی مراجعین کلینیک برای جبران خطای شنیداری Whisper
+  const allClients = await prisma.client.findMany({
+    where: { clinicId },
+    orderBy: { updatedAt: "desc" },
+    take: 1500,
+    select: {
+      id: true,
+      fullName: true,
+      fileNumber: true,
+      walletBalance: true,
+      user: { select: { fullName: true, phone: true } },
+      _count: { select: { providedServices: true, appointments: true } },
+    },
+  });
+
+  return findBestMatches(
+    query,
+    allClients,
+    (c) => `${c.fullName || c.user.fullName || ""} ${c.user.phone}`,
+    0.58,
+    5
+  );
+}
+
 export async function executeClinicTool(
   name: string,
   args: Record<string, unknown>,
@@ -143,41 +222,17 @@ export async function executeClinicTool(
     case "search_clients": {
       if (!hasPermission(ctx.clinicUser, "patients.view")) {
         return {
-          data: {
-            error: "شما مجوز مشاهده پرونده مراجعین (patients.view) را ندارید.",
-          },
+          data: { error: "شما مجوز مشاهده پرونده مراجعین (patients.view) را ندارید." },
         };
       }
       const query = String(args.query || "").trim();
-      if (!query) {
-        return { data: { clients: [] } };
-      }
-      const numericFileNumber = /^\d+$/.test(query) ? Number(query) : undefined;
+      if (!query) return { data: { clients: [] } };
 
-      const clients = await prisma.client.findMany({
-        where: {
-          clinicId: ctx.clinicId,
-          OR: [
-            { fullName: { contains: query, mode: "insensitive" } },
-            { user: { fullName: { contains: query, mode: "insensitive" } } },
-            { user: { phone: { contains: query } } },
-            ...(numericFileNumber ? [{ fileNumber: numericFileNumber }] : []),
-          ],
-        },
-        take: 5,
-        select: {
-          id: true,
-          fullName: true,
-          fileNumber: true,
-          walletBalance: true,
-          user: { select: { fullName: true, phone: true } },
-          _count: { select: { providedServices: true, appointments: true } },
-        },
-      });
+      const matched = await fuzzyFindClients(ctx.clinicId, query);
 
       return {
         data: {
-          clients: clients.map((c) => ({
+          clients: matched.map(({ item: c, score }) => ({
             id: c.id,
             fullName: c.fullName || c.user.fullName || "بدون نام",
             phone: c.user.phone,
@@ -185,6 +240,7 @@ export async function executeClinicTool(
             walletBalanceToman: c.walletBalance,
             totalServices: c._count.providedServices,
             totalAppointments: c._count.appointments,
+            matchConfidence: Math.round(score * 100),
           })),
         },
       };
@@ -194,28 +250,19 @@ export async function executeClinicTool(
       if (!hasPermission(ctx.clinicUser, "finance.visit_report")) {
         return {
           data: {
-            error:
-              "شما مجوز مشاهده گزارش مالی (finance.visit_report) را ندارید.",
+            error: "شما مجوز مشاهده گزارش مالی (finance.visit_report) را ندارید.",
           },
         };
       }
       const daysBack = Math.min(Math.max(Number(args.daysBack || 30), 1), 365);
       const fromDate = new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000);
-
       const scopeFilter = buildProvidedServiceScopeFilter(ctx.clinicUser);
 
       const [invoiceAgg, serviceAgg] = await Promise.all([
         prisma.invoice.aggregate({
-          where: {
-            clinicId: ctx.clinicId,
-            createdAt: { gte: fromDate },
-          },
+          where: { clinicId: ctx.clinicId, createdAt: { gte: fromDate } },
           _count: { id: true },
-          _sum: {
-            totalAmount: true,
-            paidAmount: true,
-            discountAmount: true,
-          },
+          _sum: { totalAmount: true, paidAmount: true, discountAmount: true },
         }),
         prisma.providedService.aggregate({
           where: {
@@ -224,10 +271,7 @@ export async function executeClinicTool(
             ...scopeFilter,
           },
           _count: { id: true },
-          _sum: {
-            finalPrice: true,
-            clinicNetProfit: true,
-          },
+          _sum: { finalPrice: true, clinicNetProfit: true },
         }),
       ]);
 
@@ -250,55 +294,41 @@ export async function executeClinicTool(
         !hasPermission(ctx.clinicUser, "tools.inventory_view") &&
         !hasPermission(ctx.clinicUser, "finance.inventory")
       ) {
-        return {
-          data: { error: "شما مجوز مشاهده موجودی انبار را ندارید." },
-        };
+        return { data: { error: "شما مجوز مشاهده موجودی انبار را ندارید." } };
       }
 
       const products = await prisma.clinicProduct.findMany({
         where: { clinicId: ctx.clinicId },
         include: {
-          batches: {
-            where: { quantity: { gt: 0 } },
-            select: { quantity: true },
-          },
+          batches: { where: { quantity: { gt: 0 } }, select: { quantity: true } },
         },
       });
 
       const lowStock = products
-        .map((p) => {
-          const currentStock = p.batches.reduce((sum, b) => sum + b.quantity, 0);
-          return {
-            id: p.id,
-            name: p.name,
-            unit: p.unit,
-            currentStock,
-            alertThreshold: p.alertThreshold,
-          };
-        })
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          unit: p.unit,
+          currentStock: p.batches.reduce((sum, b) => sum + b.quantity, 0),
+          alertThreshold: p.alertThreshold,
+        }))
         .filter((p) => p.currentStock <= p.alertThreshold);
 
       return {
-        data: {
-          lowStockCount: lowStock.length,
-          products: lowStock.slice(0, 15),
-        },
+        data: { lowStockCount: lowStock.length, products: lowStock.slice(0, 15) },
       };
     }
 
     case "get_today_appointments": {
       if (!hasPermission(ctx.clinicUser, "appointments.view")) {
         return {
-          data: {
-            error: "شما مجوز مشاهده نوبت‌ها (appointments.view) را ندارید.",
-          },
+          data: { error: "شما مجوز مشاهده نوبت‌ها (appointments.view) را ندارید." },
         };
       }
       const dayOffset = Math.min(Math.max(Number(args.dayOffset || 0), 0), 7);
       const start = new Date();
       start.setDate(start.getDate() + dayOffset);
       start.setHours(0, 0, 0, 0);
-
       const end = new Date(start);
       end.setHours(23, 59, 59, 999);
 
@@ -340,9 +370,7 @@ export async function executeClinicTool(
     case "prepare_create_client": {
       if (!hasPermission(ctx.clinicUser, "patients.create")) {
         return {
-          data: {
-            error: "شما مجوز ثبت پرونده جدید (patients.create) را ندارید.",
-          },
+          data: { error: "شما مجوز ثبت پرونده جدید (patients.create) را ندارید." },
         };
       }
       const fullName = String(args.fullName || "").trim();
@@ -352,9 +380,7 @@ export async function executeClinicTool(
       const notes = args.notes ? String(args.notes).trim() : undefined;
 
       if (!fullName || !phone) {
-        return {
-          data: { error: "نام کامل و شماره موبایل برای ثبت پرونده الزامی است." },
-        };
+        return { data: { error: "نام کامل و شماره موبایل الزامی است." } };
       }
 
       const draftAction: DraftAction = {
@@ -365,10 +391,126 @@ export async function executeClinicTool(
       };
 
       return {
+        data: { status: "DRAFT_READY", message: "پیش‌نویس ثبت پرونده آماده شد." },
+        draftAction,
+      };
+    }
+
+    case "prepare_create_service": {
+      if (!hasPermission(ctx.clinicUser, "finance.accounting")) {
+        return {
+          data: {
+            error: "شما مجوز ثبت خدمت و فاکتور (finance.accounting) را ندارید.",
+          },
+        };
+      }
+
+      const clientQuery = String(args.clientQuery || "").trim();
+      const serviceQuery = String(args.serviceQuery || "").trim();
+      const therapistQuery = args.therapistQuery
+        ? String(args.therapistQuery).trim()
+        : "";
+      const customPrice =
+        typeof args.customPrice === "number" && args.customPrice > 0
+          ? Math.round(args.customPrice)
+          : undefined;
+      const description = args.description
+        ? String(args.description).trim()
+        : undefined;
+
+      const [clientMatches, allSubServices, therapists] = await Promise.all([
+        fuzzyFindClients(ctx.clinicId, clientQuery),
+        prisma.subService.findMany({
+          where: { service: { clinicId: ctx.clinicId } },
+          select: {
+            id: true,
+            title: true,
+            price: true,
+            service: { select: { title: true } },
+          },
+        }),
+        therapistQuery
+          ? prisma.clinicUser.findMany({
+              where: {
+                clinicId: ctx.clinicId,
+                isActive: true,
+                deletedAt: null,
+                canBeTherapist: true,
+              },
+              select: { id: true, user: { select: { fullName: true } } },
+            })
+          : Promise.resolve([]),
+      ]);
+
+      const bestClient = clientMatches[0]?.item;
+      if (!bestClient) {
+        return {
+          data: {
+            error: `مراجعی نزدیک به «${clientQuery}» در کلینیک پیدا نشد. ابتدا پرونده او را ثبت کنید.`,
+          },
+        };
+      }
+
+      const subServiceMatches = findBestMatches(
+        serviceQuery,
+        allSubServices,
+        (s) => `${s.service.title} ${s.title}`,
+        0.5,
+        3
+      );
+      const bestSubService = subServiceMatches[0]?.item;
+      if (!bestSubService) {
+        return {
+          data: {
+            error: `خدمتی نزدیک به «${serviceQuery}» در کاتالوگ کلینیک یافت نشد.`,
+          },
+        };
+      }
+
+      let bestTherapist: { id: string; name: string } | undefined;
+      if (therapistQuery && therapists.length > 0) {
+        const tMatch = findBestMatches(
+          therapistQuery,
+          therapists,
+          (t) => t.user.fullName || "",
+          0.55,
+          1
+        )[0];
+        if (tMatch) {
+          bestTherapist = {
+            id: tMatch.item.id,
+            name: tMatch.item.user.fullName || "پرسنل",
+          };
+        }
+      }
+
+      const clientName =
+        bestClient.fullName || bestClient.user.fullName || "بدون نام";
+      const subServiceTitle = `${bestSubService.service.title} - ${bestSubService.title}`;
+      const finalPrice = customPrice ?? bestSubService.price;
+
+      const draftAction: DraftAction = {
+        type: "CREATE_SERVICE",
+        title: "تایید ثبت خدمت و صدور فاکتور",
+        summary: `خدمت «${subServiceTitle}» برای «${clientName}» به مبلغ ${finalPrice.toLocaleString("fa-IR")} تومان آماده ثبت است.`,
+        payload: {
+          clientId: bestClient.id,
+          clientName,
+          subServiceId: bestSubService.id,
+          subServiceTitle,
+          therapistId: bestTherapist?.id,
+          therapistName: bestTherapist?.name,
+          finalPrice,
+          description,
+        },
+      };
+
+      return {
         data: {
           status: "DRAFT_READY",
-          message:
-            "پیش‌نویس ثبت پرونده آماده شد و برای تایید به کاربر نمایش داده می‌شود.",
+          matchedClient: clientName,
+          matchedService: subServiceTitle,
+          finalPrice,
         },
         draftAction,
       };
