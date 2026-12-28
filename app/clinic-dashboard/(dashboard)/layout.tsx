@@ -1,5 +1,7 @@
 // app/clinic-dashboard/(dashboard)/layout.tsx
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Sparkles } from "lucide-react";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { getClinicEnabledModuleKeys } from "@/lib/clinic-permissions";
@@ -12,7 +14,6 @@ import { ClinicSidebar } from "@/components/clinic-dashboard/common/clinic-sideb
 import { ModeToggle } from "@/components/mode-toggle";
 import { UserAppearanceSync } from "@/components/clinic-dashboard/common/user-appearance-sync";
 import { DashboardScrollStyle } from "@/components/clinic-dashboard/common/dashboard-scrollbar-style";
-import { VoiceAssistantTrigger } from "@/components/clinic-dashboard/common/voice-assistant-dialog";
 
 export default async function ClinicLayout({
   children,
@@ -92,7 +93,13 @@ export default async function ClinicLayout({
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 md:px-4">
           <SidebarTrigger />
           <div className="ms-auto flex items-center gap-2">
-            <VoiceAssistantTrigger />
+            <Link
+              href="/clinic-dashboard/ai-assistant"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-xs font-medium shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground"
+            >
+              <Sparkles className="size-4 text-primary" />
+              <span className="hidden sm:inline">دستیار هوشمند</span>
+            </Link>
             <ModeToggle />
           </div>
         </header>
