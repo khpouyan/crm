@@ -50,12 +50,16 @@ export async function POST(req: Request) {
     const contentType = req.headers.get("content-type") || "";
     let userText = "";
     let history: ChatCompletionMessageParam[] = [];
+    let transcribeOnly = false;
 
     if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
       const audio = formData.get("audio");
       const textOverride = formData.get("text");
       const rawHistory = formData.get("history");
+      const mode = formData.get("mode");
+
+      transcribeOnly = mode === "transcribe_only";
 
       if (typeof rawHistory === "string" && rawHistory.trim()) {
         try {
@@ -139,6 +143,15 @@ export async function POST(req: Request) {
         { error: "متن یا فایل صوتی معتبری دریافت نشد." },
         { status: 400 }
       );
+    }
+
+    // حالت فقط تبدیل گفتار به نوشتار (بدون مصرف توکن LLM)
+    if (transcribeOnly) {
+      return NextResponse.json({
+        success: true,
+        transcript: userText,
+        transcribeOnly: true,
+      });
     }
 
     const todayFa = new Intl.DateTimeFormat("fa-IR", {

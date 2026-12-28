@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Mic,
+  AudioLines,
   Square,
   Send,
   Loader2,
@@ -39,14 +40,17 @@ const QUICK_PROMPTS = [
   "کدام کالاهای انبار رو به اتمام هستند؟",
 ];
 
+type RecordingMode = "dictate" | "command" | null;
+
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
 }
 
 export function AiAssistantClient({ clinicName }: { clinicName: string }) {
-  const [isRecording, setIsRecording] = useState(false);
+  const [recordingMode, setRecordingMode] = useState<RecordingMode>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [isConfirming, setIsConfirming] = useState(false);
   const [hasError, setHasError] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
@@ -60,11 +64,14 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
   const audioContextRef = useRef<AudioContext | null>(null);
   const levelRafRef = useRef<number>(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // تعیین خودکار وضعیت کاراکتر ذرات
+  const isRecording = recordingMode !== null;
+  const isBusy = isProcessing || isTranscribing;
+
   const agentState: ParticleAgentState = isProcessing
     ? "thinking"
-    : isRecording
+    : isRecording || isTranscribing
     ? "voice"
     : hasError
     ? "error"
@@ -128,7 +135,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
       };
       levelRafRef.current = requestAnimationFrame(update);
     } catch {
-      // اگر مرورگر AudioContext را محدود کرده باشد، انیمیشن پیش‌فرض اجرا می‌شود
+      // fallback به انیمیشن پیش‌فرض
     }
   }
 
@@ -137,6 +144,39 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
     setDraftAction(null);
     setTextInput("");
     setHasError(false);
+  }
+
+  async function sendDictationOnly(file: File) {
+    setIsTranscribing(true);
+    setHasError(false);
+    try {
+      const formData = new FormData();
+      formData.append("audio", file);
+      formData.append("mode", "transcribe_only");
+
+      const res = await fetch("/api/clinic-dashboard/ai-assistant", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setHasError(true);
+        toast.error(data.error || "خطا در تبدیل گفتار به متن");
+        return;
+      }
+
+      if (data.transcript) {
+        setTextInput((prev) =>
+          prev.trim() ? `${prev.trim()} ${data.transcript}` : data.transcript
+        );
+        textareaRef.current?.focus();
+      }
+    } catch {
+      setHasError(true);
+      toast.error("ارتباط با سرور برقرار نشد.");
+    } finally {
+      setIsTranscribing(false);
+    }
   }
 
   async function sendToAssistant(formData: FormData) {
@@ -177,7 +217,8 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
     }
   }
 
-  async function startRecording() {
+  async function startRecording(mode: "dictate" | "command") {
+    if (isBusy) return;
     try {
       setHasError(false);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -199,14 +240,19 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
         const blob = new Blob(chunksRef.current, { type: mimeType });
         const ext = mimeType.includes("mp4") ? "m4a" : "webm";
         const file = new File([blob], `voice.${ext}`, { type: mimeType });
-        const formData = new FormData();
-        formData.append("audio", file);
-        await sendToAssistant(formData);
+
+        if (mode === "dictate") {
+          await sendDictationOnly(file);
+        } else {
+          const formData = new FormData();
+          formData.append("audio", file);
+          await sendToAssistant(formData);
+        }
       };
 
       mediaRecorderRef.current = recorder;
       recorder.start();
-      setIsRecording(true);
+      setRecordingMode(mode);
     } catch {
       setHasError(true);
       toast.error("دسترسی به میکروفون داده نشد.");
@@ -216,21 +262,40 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
   function stopRecording() {
     if (mediaRecorderRef.current && isRecording) {
       mediaRecorderRef.current.stop();
-      setIsRecording(false);
+      setRecordingMode(null);
     }
   }
 
-  async function handleTextSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!textInput.trim() || isProcessing) return;
+  function handleVoiceToggle(mode: "dictate" | "command") {
+    if (isRecording) {
+      stopRecording();
+    } else {
+      startRecording(mode);
+    }
+  }
+
+  async function submitText() {
+    if (!textInput.trim() || isBusy || isRecording) return;
     const formData = new FormData();
     formData.append("text", textInput.trim());
     setTextInput("");
     await sendToAssistant(formData);
   }
 
+  async function handleTextSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await submitText();
+  }
+
+  function handleTextareaKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      submitText();
+    }
+  }
+
   async function handleQuickPrompt(prompt: string) {
-    if (isProcessing || isRecording) return;
+    if (isBusy || isRecording) return;
     const formData = new FormData();
     formData.append("text", prompt);
     await sendToAssistant(formData);
@@ -289,7 +354,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 md:p-0" dir="rtl">
+    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 md:gap-4 md:p-0" dir="rtl">
       {/* نوار عنوان صفحه */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -319,66 +384,47 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
         </Button>
       </div>
 
-      {/* بدنه دو ستونه: کاراکتر ذرات + فضای گفتگو */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* ستون کاراکتر هوشمند و کنترل صوت */}
-        <div className="relative flex flex-col overflow-hidden rounded-2xl border bg-zinc-50 dark:bg-zinc-950 lg:col-span-5">
+      {/* بدنه اصلی: در موبایل پس‌زمینه تمام‌صفحه با چت شیشه‌ای، در دسکتاپ دو ستونه */}
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border lg:grid lg:grid-cols-12 lg:gap-4 lg:overflow-visible lg:border-0">
+        {/* کاراکتر ذرات: در موبایل بک‌گراند، در دسکتاپ ستون اختصاصی */}
+        <div className="absolute inset-0 z-0 overflow-hidden bg-zinc-50 dark:bg-zinc-950 lg:relative lg:col-span-5 lg:rounded-2xl lg:border">
           <ParticleAgent
             state={agentState}
             level={isRecording ? micLevel : undefined}
-            className="h-[240px] w-full sm:h-[300px] lg:h-full lg:min-h-[460px]"
+            className="h-full w-full"
           />
 
           {/* برچسب وضعیت فعلی */}
-          <div className="pointer-events-none absolute top-3 right-3 flex items-center gap-2 rounded-full border bg-background/80 px-3 py-1 text-xs font-medium backdrop-blur-md">
+          <div className="pointer-events-none absolute top-3 right-3 flex items-center gap-2 rounded-full border bg-background/75 px-3 py-1 text-xs font-medium backdrop-blur-md">
             <span
               className={`size-2 rounded-full ${
                 isRecording
                   ? "animate-pulse bg-rose-500"
-                  : isProcessing
+                  : isBusy
                   ? "animate-pulse bg-amber-500"
                   : hasError
                   ? "bg-destructive"
                   : "bg-emerald-500"
               }`}
             />
-            <span>{currentStateInfo.label}</span>
-          </div>
-
-          {/* دکمه میکروفون روی استیج */}
-          <div className="absolute inset-x-0 bottom-4 flex flex-col items-center gap-2 px-4">
-            <Button
-              type="button"
-              size="lg"
-              variant={isRecording ? "destructive" : "default"}
-              className="size-14 rounded-full shadow-lg"
-              disabled={isProcessing}
-              onClick={isRecording ? stopRecording : startRecording}
-            >
-              {isProcessing ? (
-                <Loader2 className="size-6 animate-spin" />
-              ) : isRecording ? (
-                <Square className="size-5" />
-              ) : (
-                <Mic className="size-6" />
-              )}
-            </Button>
-            <span className="rounded-full bg-background/80 px-3 py-0.5 text-[11px] text-muted-foreground backdrop-blur-md">
-              {isProcessing
-                ? "در حال تبدیل صدا و پردازش..."
-                : isRecording
-                ? "در حال ضبط صدا... برای ارسال کلیک کنید"
-                : "برای شروع فرمان صوتی کلیک کنید"}
+            <span>
+              {recordingMode === "dictate"
+                ? "در حال تایپ صوتی..."
+                : recordingMode === "command"
+                ? "در حال دریافت فرمان صوتی..."
+                : isTranscribing
+                ? "در حال تبدیل به متن..."
+                : currentStateInfo.label}
             </span>
           </div>
         </div>
 
-        {/* ستون گفتگو، کارت تایید و ورودی متن */}
-        <div className="flex min-h-[420px] flex-col overflow-hidden rounded-2xl border bg-card lg:col-span-7">
-          <div className="flex-1 space-y-3 overflow-y-auto p-4">
+        {/* فضای گفتگو: در موبایل شیشه‌ای روی کاراکتر، در دسکتاپ ستون کناری */}
+        <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-between bg-background/25 lg:col-span-7 lg:rounded-2xl lg:border lg:bg-card">
+          <div className="flex-1 space-y-3 overflow-y-auto p-3 pt-12 lg:p-4">
             {messages.length === 0 && !draftAction && (
-              <div className="flex h-full flex-col items-center justify-center gap-4 py-8 text-center">
-                <p className="max-w-md text-sm text-muted-foreground">
+              <div className="flex h-full flex-col items-center justify-end gap-3 pb-4 text-center lg:justify-center">
+                <p className="max-w-md rounded-xl border bg-background/70 px-3 py-1.5 text-xs text-muted-foreground backdrop-blur-md lg:border-0 lg:bg-transparent lg:text-sm lg:backdrop-blur-none">
                   فرمان صوتی خود را بگویید یا یکی از پیشنهادهای زیر را امتحان کنید:
                 </p>
                 <div className="flex flex-wrap justify-center gap-2">
@@ -388,7 +434,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                       type="button"
                       variant="secondary"
                       size="sm"
-                      className="h-auto py-1.5 text-xs"
+                      className="h-auto border bg-background/75 py-1.5 text-xs backdrop-blur-md hover:bg-background/90 lg:border-0 lg:bg-secondary lg:backdrop-blur-none"
                       onClick={() => handleQuickPrompt(q)}
                     >
                       {q}
@@ -403,8 +449,8 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                 key={idx}
                 className={
                   msg.role === "user"
-                    ? "ms-auto max-w-[88%] rounded-2xl rounded-tl-sm border bg-muted/50 px-4 py-2.5 text-sm"
-                    : "me-auto max-w-[92%] rounded-2xl rounded-tr-sm border border-primary/20 bg-primary/5 px-4 py-2.5 text-sm whitespace-pre-line"
+                    ? "ms-auto max-w-[88%] rounded-2xl rounded-tl-sm border border-border/60 bg-background/75 px-4 py-2.5 text-sm shadow-xs backdrop-blur-md lg:bg-muted/50 lg:backdrop-blur-none"
+                    : "me-auto max-w-[92%] rounded-2xl rounded-tr-sm border border-primary/25 bg-background/80 px-4 py-2.5 text-sm shadow-xs backdrop-blur-md whitespace-pre-line lg:bg-primary/5 lg:backdrop-blur-none"
                 }
               >
                 <div
@@ -421,7 +467,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
             ))}
 
             {draftAction && draftAction.type === "CREATE_CLIENT" && (
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4">
+              <div className="rounded-xl border border-amber-500/40 bg-background/85 p-4 shadow-sm backdrop-blur-md lg:bg-amber-500/5 lg:backdrop-blur-none">
                 <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
                   <CheckCircle2 className="size-4 text-amber-600" />
                   <span>{draftAction.title}</span>
@@ -475,7 +521,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
             )}
 
             {draftAction && draftAction.type === "CREATE_SERVICE" && (
-              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4">
+              <div className="rounded-xl border border-emerald-500/40 bg-background/85 p-4 shadow-sm backdrop-blur-md lg:bg-emerald-500/5 lg:backdrop-blur-none">
                 <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
                   <CheckCircle2 className="size-4 text-emerald-600" />
                   <span>{draftAction.title}</span>
@@ -583,25 +629,82 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* نوار ارسال متن */}
-          <form
-            onSubmit={handleTextSubmit}
-            className="flex flex-col gap-2 border-t bg-muted/20 p-3 sm:flex-row"
-          >
-            <Input
-              value={textInput}
-              onChange={(e) => setTextInput(e.target.value)}
-              placeholder="فرمان خود را بنویسید یا دکمه میکروفون را بزنید..."
-              disabled={isProcessing}
-            />
-            <Button
-              type="submit"
-              className="w-full gap-1.5 sm:w-auto"
-              disabled={isProcessing || !textInput.trim()}
-            >
-              <Send className="size-4" />
-              <span>ارسال</span>
-            </Button>
+          {/* کادر Textarea شیشه‌ای با ۲ دکمه صوتی مجزا داخل آن */}
+          <form onSubmit={handleTextSubmit} className="p-3">
+            <div className="rounded-2xl border bg-background/80 shadow-sm backdrop-blur-md transition-colors focus-within:border-primary/50 lg:bg-background lg:backdrop-blur-none">
+              <textarea
+                ref={textareaRef}
+                rows={2}
+                value={textInput}
+                onChange={(e) => setTextInput(e.target.value)}
+                onKeyDown={handleTextareaKeyDown}
+                placeholder="فرمان خود را بنویسید، با میکروفون تایپ صوتی کنید یا دستور صوتی مستقیم بفرستید..."
+                disabled={isBusy}
+                className="max-h-36 min-h-[56px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"
+              />
+
+              <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-1">
+                {/* دو دکمه صوتی داخل کادر */}
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={recordingMode === "dictate" ? "destructive" : "ghost"}
+                    disabled={isBusy || recordingMode === "command"}
+                    onClick={() => handleVoiceToggle("dictate")}
+                    title="تبدیل گفتار به متن برای ویرایش قبل از ارسال"
+                    className="h-8 gap-1.5 rounded-xl px-2.5 text-xs"
+                  >
+                    {isTranscribing ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : recordingMode === "dictate" ? (
+                      <Square className="size-3.5" />
+                    ) : (
+                      <Mic className="size-4" />
+                    )}
+                    <span>
+                      {recordingMode === "dictate" ? "پایان ضبط" : "تایپ صوتی"}
+                    </span>
+                  </Button>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={
+                      recordingMode === "command" ? "destructive" : "secondary"
+                    }
+                    disabled={isBusy || recordingMode === "dictate"}
+                    onClick={() => handleVoiceToggle("command")}
+                    title="ارسال مستقیم صدا به هوش مصنوعی برای پردازش فوری"
+                    className="h-8 gap-1.5 rounded-xl px-2.5 text-xs"
+                  >
+                    {recordingMode === "command" ? (
+                      <Square className="size-3.5" />
+                    ) : (
+                      <AudioLines className="size-4 text-primary" />
+                    )}
+                    <span>
+                      {recordingMode === "command" ? "ارسال صدا" : "فرمان مستقیم"}
+                    </span>
+                  </Button>
+                </div>
+
+                {/* دکمه ارسال متن */}
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={isBusy || isRecording || !textInput.trim()}
+                  className="h-8 gap-1.5 rounded-xl px-3 text-xs"
+                >
+                  {isProcessing ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Send className="size-3.5" />
+                  )}
+                  <span>ارسال</span>
+                </Button>
+              </div>
+            </div>
           </form>
         </div>
       </div>
