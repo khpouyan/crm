@@ -423,10 +423,10 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
         </Button>
       </div>
 
-      {/* بدنه اصلی: در موبایل پس‌زمینه تمام‌صفحه با چت شیشه‌ای، در دسکتاپ دو ستونه */}
-      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border lg:grid lg:grid-cols-12 lg:gap-4 lg:overflow-visible lg:border-0">
-        {/* کاراکتر ذرات: در موبایل بک‌گراند، در دسکتاپ ستون اختصاصی */}
-        <div className="absolute inset-0 z-0 overflow-hidden bg-zinc-50 dark:bg-zinc-950 lg:relative lg:col-span-5 lg:rounded-2xl lg:border">
+      {/* بدنه اصلی: کاراکتر ذرات در پس‌زمینه و فضای چت شیشه‌ای روی آن (در موبایل و دسکتاپ) */}
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border">
+        {/* پس‌زمینه کاراکتر هوشمند */}
+        <div className="absolute inset-0 z-0 overflow-hidden bg-zinc-50 dark:bg-zinc-950">
           <ParticleAgent
             state={agentState}
             level={isRecording ? micLevel : undefined}
@@ -458,222 +458,224 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
           </div>
         </div>
 
-        {/* فضای گفتگو: در موبایل شیشه‌ای روی کاراکتر، در دسکتاپ ستون کناری */}
-        <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-between bg-background/25 lg:col-span-7 lg:rounded-2xl lg:border lg:bg-card">
+        {/* فضای گفتگو شیشه‌ای روی کاراکتر */}
+        <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-between bg-background/20">
           <div
             onScroll={handleShowScrollbarOnScroll}
-            className="ai-thin-scroll flex-1 space-y-3 overflow-y-auto p-3 pt-12 lg:p-4"
+            className="ai-thin-scroll flex-1 overflow-y-auto px-3 pt-12 pb-3 md:px-6"
           >
-            {messages.length === 0 && !draftAction && (
-              <div className="flex h-full flex-col items-center justify-end gap-3 pb-4 text-center lg:justify-center">
-                <p className="max-w-md rounded-xl border bg-background/70 px-3 py-1.5 text-xs text-muted-foreground backdrop-blur-md lg:border-0 lg:bg-transparent lg:text-sm lg:backdrop-blur-none">
-                  فرمان صوتی خود را بگویید یا یکی از پیشنهادهای زیر را امتحان کنید:
-                </p>
-                <div className="flex flex-wrap justify-center gap-2">
-                  {QUICK_PROMPTS.map((q) => (
-                    <Button
-                      key={q}
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      className="h-auto border bg-background/75 py-1.5 text-xs backdrop-blur-md hover:bg-background/90 lg:border-0 lg:bg-secondary lg:backdrop-blur-none"
-                      onClick={() => handleQuickPrompt(q)}
-                    >
-                      {q}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {messages.map((msg, idx) => (
-              <div
-                key={idx}
-                className={
-                  msg.role === "user"
-                    ? "ms-auto max-w-[88%] rounded-2xl rounded-tl-sm border border-border/60 bg-background/75 px-4 py-2.5 text-sm shadow-xs backdrop-blur-md lg:bg-muted/50 lg:backdrop-blur-none"
-                    : "me-auto max-w-[92%] rounded-2xl rounded-tr-sm border border-primary/25 bg-background/80 px-4 py-2.5 text-sm shadow-xs backdrop-blur-md whitespace-pre-line lg:bg-primary/5 lg:backdrop-blur-none"
-                }
-              >
-                <div
-                  className={
-                    msg.role === "user"
-                      ? "mb-1 text-[11px] font-medium text-muted-foreground"
-                      : "mb-1 text-[11px] font-semibold text-primary"
-                  }
-                >
-                  {msg.role === "user" ? "شما" : "دستیار هوشمند"}
-                </div>
-                <p>{msg.content}</p>
-              </div>
-            ))}
-
-            {draftAction && draftAction.type === "CREATE_CLIENT" && (
-              <div className="rounded-xl border border-amber-500/40 bg-background/85 p-4 shadow-sm backdrop-blur-md lg:bg-amber-500/5 lg:backdrop-blur-none">
-                <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
-                  <CheckCircle2 className="size-4 text-amber-600" />
-                  <span>{draftAction.title}</span>
-                </div>
-                <p className="mb-3 text-xs text-muted-foreground">
-                  {draftAction.summary}
-                </p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <Field>
-                    <FieldLabel>نام کامل</FieldLabel>
-                    <Input
-                      value={draftAction.payload.fullName}
-                      onChange={(e) =>
-                        setDraftAction({
-                          ...draftAction,
-                          payload: {
-                            ...draftAction.payload,
-                            fullName: e.target.value,
-                          },
-                        })
-                      }
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel>شماره موبایل</FieldLabel>
-                    <Input
-                      dir="ltr"
-                      value={draftAction.payload.phone}
-                      onChange={(e) =>
-                        setDraftAction({
-                          ...draftAction,
-                          payload: {
-                            ...draftAction.payload,
-                            phone: e.target.value,
-                          },
-                        })
-                      }
-                    />
-                  </Field>
-                </div>
-                <Button
-                  type="button"
-                  className="mt-3 w-full"
-                  disabled={isConfirming}
-                  onClick={handleConfirmDraft}
-                >
-                  {isConfirming && <Loader2 className="size-4 animate-spin" />}
-                  تایید و ثبت نهایی پرونده
-                </Button>
-              </div>
-            )}
-
-            {draftAction && draftAction.type === "CREATE_SERVICE" && (
-              <div className="rounded-xl border border-emerald-500/40 bg-background/85 p-4 shadow-sm backdrop-blur-md lg:bg-emerald-500/5 lg:backdrop-blur-none">
-                <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
-                  <CheckCircle2 className="size-4 text-emerald-600" />
-                  <span>{draftAction.title}</span>
-                </div>
-                <div className="space-y-1.5 text-xs">
-                  <div>
-                    <span className="text-muted-foreground">مراجع: </span>
-                    <span className="font-medium">
-                      {draftAction.payload.clientName}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">خدمت: </span>
-                    <span className="font-medium">
-                      {draftAction.payload.subServiceTitle}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">مبلغ پایه خدمت: </span>
-                    <span className="font-medium">
-                      {draftAction.payload.finalPrice.toLocaleString("fa-IR")} تومان
-                    </span>
-                  </div>
-                  {draftAction.payload.discountAmount > 0 && (
-                    <div className="text-rose-600">
-                      <span>تخفیف: </span>
-                      <span>
-                        -{draftAction.payload.discountAmount.toLocaleString("fa-IR")} تومان
-                      </span>
-                    </div>
-                  )}
-                  {draftAction.payload.extraChargeAmount > 0 && (
-                    <div>
-                      <span className="text-muted-foreground">اضافه‌دریافتی: </span>
-                      <span>
-                        +{draftAction.payload.extraChargeAmount.toLocaleString("fa-IR")} تومان
-                      </span>
-                    </div>
-                  )}
-                  {draftAction.payload.depositAmount > 0 && (
-                    <div className="text-blue-600">
-                      <span>بیعانه (شارژ کیف پول): </span>
-                      <span>
-                        +{draftAction.payload.depositAmount.toLocaleString("fa-IR")} تومان
-                      </span>
-                    </div>
-                  )}
-                  {draftAction.payload.creditFeeTotal > 0 && (
-                    <div className="text-amber-700 dark:text-amber-400">
-                      <span>کارمزد سرویس اعتباری (سهم مراجع): </span>
-                      <span>
-                        +{draftAction.payload.creditFeeTotal.toLocaleString("fa-IR")} تومان
-                      </span>
-                    </div>
-                  )}
-                  <div className="border-t pt-1.5 font-semibold">
-                    <span>جمع کل فاکتور: </span>
-                    <span>
-                      {draftAction.payload.invoiceFinalTotal.toLocaleString("fa-IR")} تومان
-                    </span>
-                  </div>
-                </div>
-
-                {draftAction.payload.payments.length > 0 && (
-                  <div className="mt-3 space-y-2 rounded-lg border bg-background/80 p-3">
-                    <div className="text-xs font-semibold">جزئیات پرداخت‌ها:</div>
-                    {draftAction.payload.payments.map((p, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-center justify-between gap-2 text-xs"
+            <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col space-y-3">
+              {messages.length === 0 && !draftAction && (
+                <div className="mt-auto flex flex-col items-center justify-end gap-3 pb-4 text-center">
+                  <p className="max-w-md rounded-xl border bg-background/70 px-3.5 py-1.5 text-xs text-muted-foreground backdrop-blur-md md:text-sm">
+                    فرمان صوتی خود را بگویید یا یکی از پیشنهادهای زیر را امتحان کنید:
+                  </p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {QUICK_PROMPTS.map((q) => (
+                      <Button
+                        key={q}
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="h-auto border bg-background/75 py-1.5 text-xs backdrop-blur-md hover:bg-background/90"
+                        onClick={() => handleQuickPrompt(q)}
                       >
-                        <div className="flex flex-col">
-                          <span className="font-medium">
-                            {PAYMENT_METHOD_LABELS[p.paymentMethod]}
-                          </span>
-                          {(p.terminalName || p.creditProviderTitle) && (
-                            <span className="text-[11px] text-muted-foreground">
-                              {p.terminalName || p.creditProviderTitle}
-                              {p.creditClientFee
-                                ? ` (+${p.creditClientFee.toLocaleString("fa-IR")} کارمزد)`
-                                : ""}
-                            </span>
-                          )}
-                        </div>
-                        <span className="font-medium" dir="ltr">
-                          {(p.creditTotalCharge ?? p.amount).toLocaleString("fa-IR")} ت
-                        </span>
-                      </div>
+                        {q}
+                      </Button>
                     ))}
                   </div>
-                )}
+                </div>
+              )}
 
-                <Button
-                  type="button"
-                  className="mt-3 w-full"
-                  disabled={isConfirming}
-                  onClick={handleConfirmDraft}
+              {messages.map((msg, idx) => (
+                <div
+                  key={idx}
+                  className={
+                    msg.role === "user"
+                      ? "ms-auto max-w-[88%] rounded-2xl rounded-tl-sm border border-border/60 bg-background/75 px-4 py-2.5 text-sm shadow-xs backdrop-blur-md md:max-w-[78%]"
+                      : "me-auto max-w-[92%] rounded-2xl rounded-tr-sm border border-primary/25 bg-background/80 px-4 py-2.5 text-sm shadow-xs backdrop-blur-md whitespace-pre-line md:max-w-[82%]"
+                  }
                 >
-                  {isConfirming && <Loader2 className="size-4 animate-spin" />}
-                  تایید و ثبت نهایی خدمت و فاکتور
-                </Button>
-              </div>
-            )}
+                  <div
+                    className={
+                      msg.role === "user"
+                        ? "mb-1 text-[11px] font-medium text-muted-foreground"
+                        : "mb-1 text-[11px] font-semibold text-primary"
+                    }
+                  >
+                    {msg.role === "user" ? "شما" : "دستیار هوشمند"}
+                  </div>
+                  <p>{msg.content}</p>
+                </div>
+              ))}
 
-            <div ref={messagesEndRef} />
+              {draftAction && draftAction.type === "CREATE_CLIENT" && (
+                <div className="rounded-xl border border-amber-500/40 bg-background/85 p-4 shadow-sm backdrop-blur-md">
+                  <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                    <CheckCircle2 className="size-4 text-amber-600" />
+                    <span>{draftAction.title}</span>
+                  </div>
+                  <p className="mb-3 text-xs text-muted-foreground">
+                    {draftAction.summary}
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel>نام کامل</FieldLabel>
+                      <Input
+                        value={draftAction.payload.fullName}
+                        onChange={(e) =>
+                          setDraftAction({
+                            ...draftAction,
+                            payload: {
+                              ...draftAction.payload,
+                              fullName: e.target.value,
+                            },
+                          })
+                        }
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel>شماره موبایل</FieldLabel>
+                      <Input
+                        dir="ltr"
+                        value={draftAction.payload.phone}
+                        onChange={(e) =>
+                          setDraftAction({
+                            ...draftAction,
+                            payload: {
+                              ...draftAction.payload,
+                              phone: e.target.value,
+                            },
+                          })
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <Button
+                    type="button"
+                    className="mt-3 w-full"
+                    disabled={isConfirming}
+                    onClick={handleConfirmDraft}
+                  >
+                    {isConfirming && <Loader2 className="size-4 animate-spin" />}
+                    تایید و ثبت نهایی پرونده
+                  </Button>
+                </div>
+              )}
+
+              {draftAction && draftAction.type === "CREATE_SERVICE" && (
+                <div className="rounded-xl border border-emerald-500/40 bg-background/85 p-4 shadow-sm backdrop-blur-md">
+                  <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                    <CheckCircle2 className="size-4 text-emerald-600" />
+                    <span>{draftAction.title}</span>
+                  </div>
+                  <div className="space-y-1.5 text-xs">
+                    <div>
+                      <span className="text-muted-foreground">مراجع: </span>
+                      <span className="font-medium">
+                        {draftAction.payload.clientName}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground">خدمت: </span>
+                      <span className="font-medium">
+                        {draftAction.payload.subServiceTitle}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground">مبلغ پایه خدمت: </span>
+                      <span className="font-medium">
+                        {draftAction.payload.finalPrice.toLocaleString("fa-IR")} تومان
+                      </span>
+                    </div>
+                    {draftAction.payload.discountAmount > 0 && (
+                      <div className="text-rose-600">
+                        <span>تخفیف: </span>
+                        <span>
+                          -{draftAction.payload.discountAmount.toLocaleString("fa-IR")} تومان
+                        </span>
+                      </div>
+                    )}
+                    {draftAction.payload.extraChargeAmount > 0 && (
+                      <div>
+                        <span className="text-muted-foreground">اضافه‌دریافتی: </span>
+                        <span>
+                          +{draftAction.payload.extraChargeAmount.toLocaleString("fa-IR")} تومان
+                        </span>
+                      </div>
+                    )}
+                    {draftAction.payload.depositAmount > 0 && (
+                      <div className="text-blue-600">
+                        <span>بیعانه (شارژ کیف پول): </span>
+                        <span>
+                          +{draftAction.payload.depositAmount.toLocaleString("fa-IR")} تومان
+                        </span>
+                      </div>
+                    )}
+                    {draftAction.payload.creditFeeTotal > 0 && (
+                      <div className="text-amber-700 dark:text-amber-400">
+                        <span>کارمزد سرویس اعتباری (سهم مراجع): </span>
+                        <span>
+                          +{draftAction.payload.creditFeeTotal.toLocaleString("fa-IR")} تومان
+                        </span>
+                      </div>
+                    )}
+                    <div className="border-t pt-1.5 font-semibold">
+                      <span>جمع کل فاکتور: </span>
+                      <span>
+                        {draftAction.payload.invoiceFinalTotal.toLocaleString("fa-IR")} تومان
+                      </span>
+                    </div>
+                  </div>
+
+                  {draftAction.payload.payments.length > 0 && (
+                    <div className="mt-3 space-y-2 rounded-lg border bg-background/80 p-3">
+                      <div className="text-xs font-semibold">جزئیات پرداخت‌ها:</div>
+                      {draftAction.payload.payments.map((p, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="flex flex-col">
+                            <span className="font-medium">
+                              {PAYMENT_METHOD_LABELS[p.paymentMethod]}
+                            </span>
+                            {(p.terminalName || p.creditProviderTitle) && (
+                              <span className="text-[11px] text-muted-foreground">
+                                {p.terminalName || p.creditProviderTitle}
+                                {p.creditClientFee
+                                  ? ` (+${p.creditClientFee.toLocaleString("fa-IR")} کارمزد)`
+                                  : ""}
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-medium" dir="ltr">
+                            {(p.creditTotalCharge ?? p.amount).toLocaleString("fa-IR")} ت
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <Button
+                    type="button"
+                    className="mt-3 w-full"
+                    disabled={isConfirming}
+                    onClick={handleConfirmDraft}
+                  >
+                    {isConfirming && <Loader2 className="size-4 animate-spin" />}
+                    تایید و ثبت نهایی خدمت و فاکتور
+                  </Button>
+                </div>
+              )}
+
+              <div ref={messagesEndRef} />
+            </div>
           </div>
 
           {/* کادر Textarea شیشه‌ای با ۲ دکمه صوتی مجزا داخل آن */}
-          <form onSubmit={handleTextSubmit} className="p-3">
-            <div className="rounded-2xl border bg-background/80 shadow-sm backdrop-blur-md transition-colors focus-within:border-primary/50 lg:bg-background lg:backdrop-blur-none">
+          <form onSubmit={handleTextSubmit} className="px-3 pb-3 pt-1 md:px-6 md:pb-4">
+            <div className="mx-auto w-full max-w-3xl rounded-2xl border bg-background/80 shadow-sm backdrop-blur-md transition-colors focus-within:border-primary/50">
               <textarea
                 ref={textareaRef}
                 rows={2}

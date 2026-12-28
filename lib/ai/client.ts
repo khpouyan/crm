@@ -4,7 +4,7 @@ const apiKey = process.env.LIARA_API_KEY;
 const baseURL = process.env.LIARA_AI_BASE_URL;
 
 export const STT_MODEL = process.env.LIARA_STT_MODEL || "openai/whisper-large-v3";
-export const LLM_MODEL = process.env.LIARA_LLM_MODEL || "openai/gpt-4.1-mini";
+export const LLM_MODEL = process.env.LIARA_LLM_MODEL || "openai/gpt-4o-mini";
 
 export function getLiaraAiClient() {
   if (!apiKey || !baseURL) {
