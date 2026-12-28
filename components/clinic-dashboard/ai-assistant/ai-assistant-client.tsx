@@ -65,6 +65,9 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
   const levelRafRef = useRef<number>(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const scrollTimersRef = useRef<WeakMap<HTMLElement, ReturnType<typeof setTimeout>>>(
+    new WeakMap()
+  );
 
   const isRecording = recordingMode !== null;
   const isBusy = isProcessing || isTranscribing;
@@ -93,6 +96,17 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
       audioContextRef.current?.close().catch(() => {});
     };
   }, []);
+
+  function handleShowScrollbarOnScroll(e: React.UIEvent<HTMLElement>) {
+    const el = e.currentTarget;
+    el.setAttribute("data-scrolling", "true");
+    const prevTimer = scrollTimersRef.current.get(el);
+    if (prevTimer) clearTimeout(prevTimer);
+    const nextTimer = setTimeout(() => {
+      el.removeAttribute("data-scrolling");
+    }, 750);
+    scrollTimersRef.current.set(el, nextTimer);
+  }
 
   function stopMicMeter() {
     cancelAnimationFrame(levelRafRef.current);
@@ -355,6 +369,31 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 md:gap-4 md:p-0" dir="rtl">
+      <style>{`
+        .ai-thin-scroll {
+          scrollbar-width: thin;
+          scrollbar-color: transparent transparent;
+        }
+        .ai-thin-scroll[data-scrolling="true"] {
+          scrollbar-color: color-mix(in oklab, var(--muted-foreground) 35%, transparent) transparent;
+        }
+        .ai-thin-scroll::-webkit-scrollbar {
+          width: 3px;
+          height: 3px;
+        }
+        .ai-thin-scroll::-webkit-scrollbar-track {
+          background: transparent;
+        }
+        .ai-thin-scroll::-webkit-scrollbar-thumb {
+          background-color: transparent;
+          border-radius: 9999px;
+          transition: background-color 0.25s ease;
+        }
+        .ai-thin-scroll[data-scrolling="true"]::-webkit-scrollbar-thumb {
+          background-color: color-mix(in oklab, var(--muted-foreground) 35%, transparent);
+        }
+      `}</style>
+
       {/* نوار عنوان صفحه */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -421,7 +460,10 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
 
         {/* فضای گفتگو: در موبایل شیشه‌ای روی کاراکتر، در دسکتاپ ستون کناری */}
         <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-between bg-background/25 lg:col-span-7 lg:rounded-2xl lg:border lg:bg-card">
-          <div className="flex-1 space-y-3 overflow-y-auto p-3 pt-12 lg:p-4">
+          <div
+            onScroll={handleShowScrollbarOnScroll}
+            className="ai-thin-scroll flex-1 space-y-3 overflow-y-auto p-3 pt-12 lg:p-4"
+          >
             {messages.length === 0 && !draftAction && (
               <div className="flex h-full flex-col items-center justify-end gap-3 pb-4 text-center lg:justify-center">
                 <p className="max-w-md rounded-xl border bg-background/70 px-3 py-1.5 text-xs text-muted-foreground backdrop-blur-md lg:border-0 lg:bg-transparent lg:text-sm lg:backdrop-blur-none">
@@ -638,13 +680,13 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                 value={textInput}
                 onChange={(e) => setTextInput(e.target.value)}
                 onKeyDown={handleTextareaKeyDown}
+                onScroll={handleShowScrollbarOnScroll}
                 placeholder="فرمان خود را بنویسید، با میکروفون تایپ صوتی کنید یا دستور صوتی مستقیم بفرستید..."
                 disabled={isBusy}
-                className="max-h-36 min-h-[56px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"
+                className="ai-thin-scroll max-h-36 min-h-[56px] w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"
               />
 
               <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-1">
-                {/* دو دکمه صوتی داخل کادر */}
                 <div className="flex items-center gap-1.5">
                   <Button
                     type="button"
@@ -689,7 +731,6 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                   </Button>
                 </div>
 
-                {/* دکمه ارسال متن */}
                 <Button
                   type="submit"
                   size="sm"
