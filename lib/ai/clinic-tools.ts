@@ -95,6 +95,18 @@ export interface ToolExecutionResult {
 }
 
 /**
+ * نرمال‌سازی سخت‌گیرانه فقط برای تشخیص هم‌نام واقعی
+ * (تفاوت در نیم‌فاصله/فاصله/ي/ك/آ/پیشوندها را حذف می‌کند اما نام‌های متفاوت را ادغام نمی‌کند)
+ */
+function normalizeForHomonym(input: string): string {
+  return normalizePersianText(input)
+    .replace(/^(?:(?:سرکار|جناب)\s+)?(?:خانم|آقای|اقای|دکتر|مهندس)\s+/i, "")
+    .replace(/^(?:خانم|آقای|اقای|دکتر|مهندس)\s+/i, "")
+    .replace(/[آأإ]/g, "ا")
+    .replace(/\s+/g, "");
+}
+
+/**
  * اعتبارسنجی استاندارد کد ملی ۱۰ رقمی ایران (بررسی رقم کنترل)
  */
 function isValidIranNationalId(raw: string): boolean {
@@ -129,15 +141,13 @@ function parseJalaliOrIsoBirthDate(
   const d = Number(match[3]);
   if (m < 1 || m > 12 || d < 1 || d > 31) return null;
 
-  // اگر تاریخ میلادی بود (مثلا 1996-08-02)
   if (y >= 1900 && y <= 2100) {
     const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
     return { iso, jalali: clean };
   }
 
-  // تبدیل تاریخ شمسی به میلادی (الگوریتم استاندارد Jalaali)
   if (y < 1300 || y > 1450) return null;
-  let jy = y - 979;
+  const jy = y - 979;
   const jm = m - 1;
   const jd = d - 1;
 
@@ -263,7 +273,7 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
     function: {
       name: "prepare_create_client",
       description:
-        "آماده‌سازی پیش‌نویس ثبت پرونده جدید مراجع با بررسی تشابه نام (برای دریافت اسم مستعار)، اعتبارسنجی موبایل و کد ملی، تاریخ تولد، معرف و توضیحات.",
+        "آماده‌سازی پیش‌نویس ثبت پرونده جدید مراجع با بررسی دقیق هم‌نام (برای دریافت فقط اسم مستعار در صورت وجود مراجع هم‌نام)، اعتبارسنجی موبایل و کد ملی، تاریخ تولد، معرف و توضیحات.",
       parameters: {
         type: "object",
         properties: {
@@ -273,7 +283,8 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
           },
           nickname: {
             type: "string",
-            description: "اسم مستعار (الزامی در صورت وجود مراجع هم‌نام در کلینیک)",
+            description:
+              "اسم مستعار — فقط وقتی کاربر خودش صراحتا گفته باشد پر کن و هرگز از خودت حدس نزن.",
           },
           gender: {
             type: "string",
@@ -397,6 +408,27 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
     },
   },
 ];
+
+async function findHomonymClients(clinicId: string, fullName: string) {
+  const targetKey = normalizeForHomonym(fullName);
+  if (!targetKey) return [];
+
+  const clients = await prisma.client.findMany({
+    where: { clinicId },
+    select: {
+      id: true,
+      fullName: true,
+      nickname: true,
+      fileNumber: true,
+      user: { select: { fullName: true } },
+    },
+  });
+
+  return clients.filter((c) => {
+    const clientName = c.fullName || c.user.fullName || "";
+    return normalizeForHomonym(clientName) === targetKey;
+  });
+}
 
 async function fuzzyFindClients(clinicId: string, query: string) {
   const normalized = normalizePersianText(query);
@@ -637,10 +669,10 @@ export async function executeClinicTool(
         return { data: { error: "نام و نام خانوادگی مراجع الزامی است." } };
       }
 
-      // ۱. اعتبارسنجی شماره موبایل و بررسی تکراری بودن در کلینیک
+      // ۱. اگر شماره موبایل وارد شده باشد، اعتبارسنجی و بررسی تکراری بودن انجام می‌شود
       let cleanPhone = "";
-      if (!noPhone) {
-        if (!rawPhone || !isValidIranPhone(rawPhone)) {
+      if (!noPhone && rawPhone) {
+        if (!isValidIranPhone(rawPhone)) {
           return {
             data: {
               error:
@@ -699,27 +731,39 @@ export async function executeClinicTool(
         }
       }
 
-      // ۳. بررسی تشابه نام در کلینیک -> الزام به دریافت اسم مستعار
+      // ۳. بررسی دقیق هم‌نام در کلینیک -> فقط دریافت اسم مستعار
       if (!nickname) {
-        const similarMatches = await fuzzyFindClients(ctx.clinicId, fullName);
-        const highSimilar = similarMatches.filter((m) => m.score >= 0.85);
-        if (highSimilar.length > 0) {
+        const homonyms = await findHomonymClients(ctx.clinicId, fullName);
+        if (homonyms.length > 0) {
           return {
             data: {
+              status: "NEEDS_NICKNAME",
               needsNickname: true,
-              similarClients: highSimilar.map(({ item }) => ({
-                fullName: item.fullName || item.user.fullName,
-                fileNumber: item.fileNumber,
+              homonymClients: homonyms.map((c) => ({
+                fullName: c.fullName || c.user.fullName || "بدون نام",
+                nickname: c.nickname,
+                fileNumber: c.fileNumber,
               })),
-              message: `مراجعی با نام مشابه «${
-                highSimilar[0].item.fullName || highSimilar[0].item.user.fullName
-              }» در کلینیک وجود دارد. لطفاً برای جلوگیری از اشتباه، یک «اسم مستعار» از کاربر بپرسید و سپس دوباره این ابزار را صدا بزنید.`,
+              instruction:
+                "مراجع هم‌نام در کلینیک وجود دارد. هیچ سوال دیگری درباره شماره موبایل، کد ملی، تاریخ تولد، جنسیت، معرف یا توضیحات نپرس و هیچ اسم مستعاری از خودت حدس نزن. فقط در یک جمله کوتاه اسم مستعار مراجع جدید را بپرس.",
             },
           };
         }
       }
 
-      // ۴. تبدیل تاریخ تولد شمسی
+      // ۴. الزام به داشتن شماره موبایل (مگر اینکه کاربر صراحتا گفته باشد شماره ندارد)
+      if (!noPhone && !cleanPhone) {
+        return {
+          data: {
+            status: "NEEDS_PHONE",
+            needsPhone: true,
+            error:
+              "لطفاً شماره موبایل ۱۱ رقمی مراجع را بفرمایید (یا اعلام کنید فاقد شماره موبایل است).",
+          },
+        };
+      }
+
+      // ۵. تبدیل تاریخ تولد شمسی
       let birthDateIso: string | undefined;
       let birthDateJalali: string | undefined;
       if (rawBirthDate) {
@@ -735,7 +779,7 @@ export async function executeClinicTool(
         birthDateJalali = parsed.jalali;
       }
 
-      // ۵. تشخیص معرف (پرسنل، مراجع موجود یا نحوه آشنایی مثل اینستاگرام)
+      // ۶. تشخیص معرف (پرسنل، مراجع موجود یا نحوه آشنایی مثل اینستاگرام)
       let referrerType: "CLIENT" | "STAFF" | "NONE" = "NONE";
       let referrerId: string | undefined;
       let referrerLabel: string | undefined;
