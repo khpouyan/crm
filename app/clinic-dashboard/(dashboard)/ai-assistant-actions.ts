@@ -4,11 +4,15 @@ import {
   createClientAction,
   saveMultiServiceInvoiceAction,
 } from "@/app/clinic-dashboard/(dashboard)/clients/actions";
+import {
+  upsertClinicProductAction,
+  stockInBatchAction,
+  stockOutProductAction,
+} from "@/app/clinic-dashboard/(dashboard)/inventory/actions";
 import type { DraftPaymentItem } from "@/lib/ai/clinic-tools";
 
 /**
  * اتصال مستقیم به هسته رسمی createClientAction
- * (شامل چک موبایل و کد ملی تکراری، شماره‌گذاری خودکار پرونده، ثبت معرف و ارسال پوش خوش‌آمدگویی)
  */
 export async function confirmAiCreateClient(input: {
   fullName: string;
@@ -104,5 +108,72 @@ export async function confirmAiCreateService(input: {
     })),
     remainingMode: "DEBT",
     installments: [],
+  });
+}
+
+/**
+ * اتصال مستقیم به هسته رسمی تعریف/ویرایش کالای انبار
+ */
+export async function confirmAiUpsertProduct(input: {
+  id?: string;
+  name: string;
+  code?: string;
+  unit: string;
+  packageUnit?: string;
+  unitsPerPackage: number;
+  alertThreshold: number;
+}) {
+  return upsertClinicProductAction({
+    id: input.id,
+    name: input.name,
+    code: input.code,
+    unit: input.unit,
+    packageUnit: input.packageUnit,
+    unitsPerPackage: input.unitsPerPackage,
+    alertThreshold: input.alertThreshold,
+  });
+}
+
+/**
+ * اتصال مستقیم به هسته رسمی ورود کالا به انبار (شامل تبدیل بسته و تسویه خودکار کسری‌های قبلی)
+ */
+export async function confirmAiStockIn(input: {
+  clinicProductId: string;
+  entryMode: "UNIT" | "PACKAGE";
+  quantity: number;
+  purchasePrice: number;
+  sellingPrice?: number;
+  expirationDate?: string;
+  exclusiveSubServiceId?: string;
+  exclusiveTherapistId?: string;
+}) {
+  return stockInBatchAction({
+    clinicProductId: input.clinicProductId,
+    entryMode: input.entryMode,
+    quantity: input.quantity,
+    purchasePrice: input.purchasePrice,
+    sellingPrice:
+      input.sellingPrice && input.sellingPrice > 0 ? input.sellingPrice : null,
+    expirationDate: input.expirationDate || null,
+    exclusiveSubServiceId: input.exclusiveSubServiceId || null,
+    exclusiveTherapistId: input.exclusiveTherapistId || null,
+  });
+}
+
+/**
+ * اتصال مستقیم به هسته رسمی خروج دستی کالا از انبار (کسر FEFO/FIFO)
+ */
+export async function confirmAiStockOut(input: {
+  clinicProductId: string;
+  quantity: number;
+  sellingPrice?: number;
+  reason?: string;
+}) {
+  return stockOutProductAction({
+    clinicProductId: input.clinicProductId,
+    quantity: input.quantity,
+    sellingPrice:
+      input.sellingPrice && input.sellingPrice > 0 ? input.sellingPrice : null,
+    reason: input.reason,
   });
 }

@@ -75,47 +75,59 @@ export async function POST(req: Request) {
         const todayEnd = new Date();
         todayEnd.setHours(23, 59, 59, 999);
 
-        const [services, staff, todayAppointments, terminals, creditProviders] =
-          await Promise.all([
-            prisma.service.findMany({
-              where: { clinicId: ctx.clinicId },
-              select: { title: true },
-              take: 12,
-            }),
-            prisma.clinicUser.findMany({
-              where: { clinicId: ctx.clinicId, isActive: true, deletedAt: null },
-              select: { user: { select: { fullName: true } } },
-              take: 10,
-            }),
-            prisma.appointment.findMany({
-              where: {
-                clinicId: ctx.clinicId,
-                date: { gte: todayStart, lte: todayEnd },
-              },
-              select: {
-                client: {
-                  select: {
-                    fullName: true,
-                    user: { select: { fullName: true } },
-                  },
+        const [
+          services,
+          staff,
+          todayAppointments,
+          products,
+          terminals,
+          creditProviders,
+        ] = await Promise.all([
+          prisma.service.findMany({
+            where: { clinicId: ctx.clinicId },
+            select: { title: true },
+            take: 10,
+          }),
+          prisma.clinicUser.findMany({
+            where: { clinicId: ctx.clinicId, isActive: true, deletedAt: null },
+            select: { user: { select: { fullName: true } } },
+            take: 8,
+          }),
+          prisma.appointment.findMany({
+            where: {
+              clinicId: ctx.clinicId,
+              date: { gte: todayStart, lte: todayEnd },
+            },
+            select: {
+              client: {
+                select: {
+                  fullName: true,
+                  user: { select: { fullName: true } },
                 },
               },
-              take: 12,
-            }),
-            prisma.paymentTerminal.findMany({
-              where: { clinicId: ctx.clinicId, isActive: true },
-              select: { name: true, bankAccount: { select: { bankName: true } } },
-              take: 6,
-            }),
-            prisma.clinicCreditProvider.findMany({
-              where: { clinicId: ctx.clinicId, isActive: true },
-              select: { title: true },
-              take: 6,
-            }),
-          ]);
+            },
+            take: 10,
+          }),
+          prisma.clinicProduct.findMany({
+            where: { clinicId: ctx.clinicId },
+            select: { name: true },
+            take: 15,
+          }),
+          prisma.paymentTerminal.findMany({
+            where: { clinicId: ctx.clinicId, isActive: true },
+            select: { name: true, bankAccount: { select: { bankName: true } } },
+            take: 4,
+          }),
+          prisma.clinicCreditProvider.findMany({
+            where: { clinicId: ctx.clinicId, isActive: true },
+            select: { title: true },
+            take: 4,
+          }),
+        ]);
 
         const hintTokens = [
           ...services.map((s) => s.title),
+          ...products.map((p) => p.name),
           ...staff.map((st) => st.user.fullName).filter(Boolean),
           ...todayAppointments
             .map((a) => a.client.fullName || a.client.user.fullName)
@@ -164,14 +176,21 @@ export async function POST(req: Request) {
 قوانین:
 - پاسخ‌ها را کوتاه، دقیق، حرفه‌ای و به زبان فارسی روان بنویس.
 - مبالغ را با جداکننده سه‌رقمی و واحد «تومان» نمایش بده.
-- ورودی ممکن است از تبدیل صدا به متن آمده باشد و غلط املایی جزئی در اسامی داشته باشد؛ ابزارهای search_clients و prepare_create_service جستجوی فازی دارند.
+- ورودی ممکن است از تبدیل صدا به متن آمده باشد و غلط املایی جزئی در اسامی مراجعین، خدمات یا کالاها داشته باشد؛ ابزارها جستجوی فازی دارند.
 - در مکالمه فارسی کلینیک، وقتی کاربر می‌گوید «۵۰۰ تومن» یا «۱۰۰ تومن» یا «۱۸۰۰»، منظورش «۵۰۰ هزار تومان (500000)»، «۱۰۰ هزار تومان (100000)» و «۱ میلیون و ۸۰۰ هزار تومان (1800000)» است. مبالغ را همیشه به تومان کامل (مثلا 500000) به ابزار بفرست.
 - اگر کاربر پرداخت ترکیبی گفت (مثلا ۵۰۰ نقد، ۱۰۰ کارتخوان ملت و بقیه با اسنپ‌پی)، همه را در آرایه payments ابزار prepare_create_service بفرست و برای بخش «بقیه» مقدار isRemainder: true بگذار. اگر قیمت کل سرویس را نگفت، customPrice را خالی بگذار تا قیمت پیش‌فرض سرویس از دیتابیس خوانده شود.
 - درباره ثبت پرونده (prepare_create_client):
   1. هرگز مقدار nickname را از خودت حدس نزن یا پر نکن؛ فقط وقتی کاربر صراحتا گفته باشد ارسال کن.
-  2. اگر ابزار status: "NEEDS_NICKNAME" (هم‌نام وجود دارد) برگرداند، فقط در یک جمله کوتاه اسم مستعار مراجع جدید را بپرس و هیچ سوال دیگری درباره شماره، کد ملی، تاریخ تولد، جنسیت، معرف یا توضیحات نپرس.
+  2. اگر ابزار status: "NEEDS_NICKNAME" برگرداند، فقط در یک جمله کوتاه اسم مستعار مراجع جدید را بپرس و هیچ سوال دیگری درباره شماره، کد ملی، تاریخ تولد، جنسیت، معرف یا توضیحات نپرس.
   3. به محض اینکه کاربر اسم مستعار را گفت، بلافاصله دوباره prepare_create_client را با حفظ تمام اطلاعات قبلی از تاریخچه گفتگو + nickname جدید صدا بزن.
-- مهم: هرگاه تمام اطلاعات لازم برای ثبت پرونده یا ثبت خدمت/فاکتور در پیام فعلی یا تاریخچه گفتگو وجود داشت (یا کاربر به سوال قبلی تو پاسخ داد)، دیگر سوال متنی برای تایید نپرس و بلافاصله ابزار prepare_create_client یا prepare_create_service را فراخوانی کن تا کارت تایید نهایی نمایش داده شود.`;
+- درباره انبار کالا:
+  1. برای استعلام موجودی یک کالا از search_inventory_products و برای کالاهای تمام‌شده یا رو به اتمام از get_low_stock_products (با filter مناسب) استفاده کن.
+  2. برای گزارش هزینه مصرفی، فروش ناخالص و سود فروش کالاها از get_inventory_sales_report و برای گزارش مصرف کالا در خدمات مراجعین از get_inventory_service_usage استفاده کن.
+  3. برای تعریف یا ویرایش کالا از prepare_create_product، برای شارژ/ورود کالا از prepare_stock_in و برای کسر/خروج دستی از prepare_stock_out استفاده کن.
+  4. در prepare_stock_in قیمت خرید (purchasePrice) قیمت هر واحد یا هر بسته است، نه جمع کل؛ اگر کاربر جمع کل فاکتور خرید را گفت (مثلا «۵ جعبه خریدم کلاً ۱۵ میلیون»)، قبل از ارسال به ابزار بر تعداد تقسیم کن (3000000). اگر کاربر قیمت خرید نگفت، آن را خالی بگذار تا در کارت تایید پر شود.
+  5. اگر prepare_create_product وضعیت ALREADY_EXISTS برگرداند، بپرس آیا قصد شارژ موجودی دارد یا ویرایش مشخصات کالا.
+  6. اگر کاربر اطلاعات کافی برای ثبت کالا، شارژ یا کسر از موجودی داد، دیگر سوال متنی برای تایید نپرس و بلافاصله ابزار prepare_* مربوطه را صدا بزن تا کارت تایید نمایش داده شود.
+- مهم: هرگاه تمام اطلاعات لازم برای ثبت پرونده یا ثبت خدمت/فاکتور یا عملیات انبار در پیام فعلی یا تاریخچه گفتگو وجود داشت، بلافاصله ابزار prepare_* را فراخوانی کن تا کارت تایید نهایی نمایش داده شود.`;
 
     const messages: ChatCompletionMessageParam[] = [
       { role: "system", content: systemPrompt },
@@ -183,7 +202,7 @@ export async function POST(req: Request) {
     let draftAction: DraftAction | undefined;
 
     let finalReply = "";
-    for (let step = 0; step < 3; step++) {
+    for (let step = 0; step < 4; step++) {
       const completion = await client.chat.completions.create({
         model: LLM_MODEL,
         messages,

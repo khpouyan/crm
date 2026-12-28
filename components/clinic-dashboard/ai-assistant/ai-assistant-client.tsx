@@ -11,12 +11,17 @@ import {
   Sparkles,
   RotateCcw,
   X,
+  Package,
+  ArrowDownLeft,
+  ArrowUpRight,
+  AlertTriangle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { DatePicker } from "@/components/ui/date-picker";
+import { PriceInput } from "@/components/ui/price-input";
 import {
   ParticleAgent,
   PARTICLE_AGENT_STATES,
@@ -26,6 +31,9 @@ import { formatDate } from "@/lib/localization/persian-date";
 import {
   confirmAiCreateClient,
   confirmAiCreateService,
+  confirmAiUpsertProduct,
+  confirmAiStockIn,
+  confirmAiStockOut,
 } from "@/app/clinic-dashboard/(dashboard)/ai-assistant-actions";
 import type { DraftAction, PaymentMethodType } from "@/lib/ai/clinic-tools";
 
@@ -39,9 +47,18 @@ const PAYMENT_METHOD_LABELS: Record<PaymentMethodType, string> = {
 
 const QUICK_PROMPTS = [
   "گزارش درآمد امروز و این هفته را بده",
+  "کدام کالاهای انبار تمام یا رو به اتمام هستند؟",
+  "گزارش هزینه مصرفی و سود فروش کالاهای این ماه",
   "نوبت‌های امروز کلینیک را نشان بده",
-  "کدام کالاهای انبار رو به اتمام هستند؟",
 ];
+
+const EXPIRATION_START_MONTH = new Date(2024, 0, 1);
+const EXPIRATION_END_MONTH = new Date(2040, 11, 29);
+const EXPIRATION_CALENDAR_PROPS = {
+  captionLayout: "dropdown" as const,
+  startMonth: EXPIRATION_START_MONTH,
+  endMonth: EXPIRATION_END_MONTH,
+};
 
 type RecordingMode = "dictate" | "command" | null;
 
@@ -50,7 +67,7 @@ interface ChatMessage {
   content: string;
 }
 
-function parseDraftBirthDate(iso?: string): Date | null {
+function parseDraftDate(iso?: string): Date | null {
   if (!iso) return null;
   const dateOnly = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (dateOnly) {
@@ -124,7 +141,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
       : undefined;
 
   const draftBirthDateValue = useMemo(
-    () => parseDraftBirthDate(draftBirthDateIso),
+    () => parseDraftDate(draftBirthDateIso),
     [draftBirthDateIso]
   );
 
@@ -135,6 +152,16 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
       endMonth: pickerEndMonth,
     }),
     [pickerEndMonth]
+  );
+
+  const draftExpirationIso =
+    draftAction?.type === "STOCK_IN"
+      ? draftAction.payload.expirationDate
+      : undefined;
+
+  const draftExpirationValue = useMemo(
+    () => parseDraftDate(draftExpirationIso),
+    [draftExpirationIso]
   );
 
   useEffect(() => {
@@ -406,6 +433,58 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
         } else {
           toast.error(res.error || "ثبت خدمت انجام نشد.");
         }
+      } else if (draftAction.type === "CREATE_PRODUCT") {
+        const res = await confirmAiUpsertProduct(draftAction.payload);
+        if (res.success) {
+          const isEdit = Boolean(draftAction.payload.id);
+          const msg = isEdit
+            ? `کالای «${draftAction.payload.name}» با موفقیت ویرایش شد.`
+            : `کالای «${draftAction.payload.name}» با موفقیت در انبار تعریف شد.`;
+          toast.success(msg);
+          setDraftAction(null);
+          setMessages((prev) => [...prev, { role: "assistant", content: msg }]);
+        } else {
+          toast.error(res.error || "ثبت کالا انجام نشد.");
+        }
+      } else if (draftAction.type === "STOCK_IN") {
+        const p = draftAction.payload;
+        const res = await confirmAiStockIn({
+          clinicProductId: p.clinicProductId,
+          entryMode: p.entryMode,
+          quantity: p.quantity,
+          purchasePrice: p.purchasePrice,
+          sellingPrice: p.sellingPrice,
+          expirationDate: p.expirationDate,
+          exclusiveSubServiceId: p.exclusiveSubServiceId,
+          exclusiveTherapistId: p.exclusiveTherapistId,
+        });
+        if (res.success) {
+          const msg =
+            res.settledQuantity && res.settledQuantity > 0
+              ? `ورود کالای «${p.productName}» ثبت شد و ${res.settledQuantity.toLocaleString("fa-IR")} ${res.unit || p.unit} از کسری خدمات قبلی (${(res.settledServicesCount ?? 0).toLocaleString("fa-IR")} سرویس) به‌صورت خودکار تسویه شد.`
+              : `ورود کالای «${p.productName}» به انبار با موفقیت ثبت شد.`;
+          toast.success(msg);
+          setDraftAction(null);
+          setMessages((prev) => [...prev, { role: "assistant", content: msg }]);
+        } else {
+          toast.error(res.error || "ثبت ورود کالا انجام نشد.");
+        }
+      } else if (draftAction.type === "STOCK_OUT") {
+        const p = draftAction.payload;
+        const res = await confirmAiStockOut({
+          clinicProductId: p.clinicProductId,
+          quantity: p.quantity,
+          sellingPrice: p.sellingPrice,
+          reason: p.reason,
+        });
+        if (res.success) {
+          const msg = `خروج ${p.quantity.toLocaleString("fa-IR")} ${p.unit} از کالای «${p.productName}» با موفقیت ثبت و از موجودی انبار کسر شد.`;
+          toast.success(msg);
+          setDraftAction(null);
+          setMessages((prev) => [...prev, { role: "assistant", content: msg }]);
+        } else {
+          toast.error(res.error || "ثبت خروج کالا انجام نشد.");
+        }
       }
     } finally {
       setIsConfirming(false);
@@ -450,7 +529,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
               دستیار هوشمند {clinicName}
             </h1>
             <p className="text-xs text-muted-foreground">
-              ثبت پرونده، صدور فاکتور ترکیبی، گزارش‌گیری مالی و انبار با صدا یا متن
+              ثبت پرونده، فاکتور ترکیبی، مدیریت و گزارش انبار با صدا یا متن
             </p>
           </div>
         </div>
@@ -568,13 +647,17 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                       <Input
                         value={draftAction.payload.fullName}
                         onChange={(e) =>
-                          setDraftAction({
-                            ...draftAction,
-                            payload: {
-                              ...draftAction.payload,
-                              fullName: e.target.value,
-                            },
-                          })
+                          setDraftAction((prev) =>
+                            prev?.type === "CREATE_CLIENT"
+                              ? {
+                                  ...prev,
+                                  payload: {
+                                    ...prev.payload,
+                                    fullName: e.target.value,
+                                  },
+                                }
+                              : prev
+                          )
                         }
                       />
                     </Field>
@@ -585,13 +668,17 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                         value={draftAction.payload.nickname || ""}
                         placeholder="برای تفکیک نام‌های مشابه"
                         onChange={(e) =>
-                          setDraftAction({
-                            ...draftAction,
-                            payload: {
-                              ...draftAction.payload,
-                              nickname: e.target.value || undefined,
-                            },
-                          })
+                          setDraftAction((prev) =>
+                            prev?.type === "CREATE_CLIENT"
+                              ? {
+                                  ...prev,
+                                  payload: {
+                                    ...prev.payload,
+                                    nickname: e.target.value || undefined,
+                                  },
+                                }
+                              : prev
+                          )
                         }
                       />
                     </Field>
@@ -609,10 +696,14 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                           }
                           className="flex-1"
                           onClick={() =>
-                            setDraftAction({
-                              ...draftAction,
-                              payload: { ...draftAction.payload, gender: "FEMALE" },
-                            })
+                            setDraftAction((prev) =>
+                              prev?.type === "CREATE_CLIENT"
+                                ? {
+                                    ...prev,
+                                    payload: { ...prev.payload, gender: "FEMALE" },
+                                  }
+                                : prev
+                            )
                           }
                         >
                           خانم
@@ -627,10 +718,14 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                           }
                           className="flex-1"
                           onClick={() =>
-                            setDraftAction({
-                              ...draftAction,
-                              payload: { ...draftAction.payload, gender: "MALE" },
-                            })
+                            setDraftAction((prev) =>
+                              prev?.type === "CREATE_CLIENT"
+                                ? {
+                                    ...prev,
+                                    payload: { ...prev.payload, gender: "MALE" },
+                                  }
+                                : prev
+                            )
                           }
                         >
                           آقا
@@ -649,13 +744,17 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                             : draftAction.payload.phone
                         }
                         onChange={(e) =>
-                          setDraftAction({
-                            ...draftAction,
-                            payload: {
-                              ...draftAction.payload,
-                              phone: e.target.value,
-                            },
-                          })
+                          setDraftAction((prev) =>
+                            prev?.type === "CREATE_CLIENT"
+                              ? {
+                                  ...prev,
+                                  payload: {
+                                    ...prev.payload,
+                                    phone: e.target.value,
+                                  },
+                                }
+                              : prev
+                          )
                         }
                       />
                     </Field>
@@ -668,14 +767,18 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                         value={draftAction.payload.nationalId || ""}
                         onChange={(e) => {
                           const val = e.target.value.trim();
-                          setDraftAction({
-                            ...draftAction,
-                            payload: {
-                              ...draftAction.payload,
-                              nationalId: val || undefined,
-                              noNationalId: !val,
-                            },
-                          });
+                          setDraftAction((prev) =>
+                            prev?.type === "CREATE_CLIENT"
+                              ? {
+                                  ...prev,
+                                  payload: {
+                                    ...prev.payload,
+                                    nationalId: val || undefined,
+                                    noNationalId: !val,
+                                  },
+                                }
+                              : prev
+                          );
                         }}
                       />
                     </Field>
@@ -687,25 +790,28 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                           <DatePicker
                             calendarType="shamsi"
                             value={draftBirthDateValue}
-                            onValueChange={(nextDate) => {
-                              if (draftAction.type !== "CREATE_CLIENT") return;
-                              setDraftAction({
-                                ...draftAction,
-                                payload: {
-                                  ...draftAction.payload,
-                                  birthDate: nextDate
-                                    ? toNoonSafeIso(nextDate)
-                                    : undefined,
-                                  birthDateJalali: nextDate
-                                    ? formatDate(nextDate, "yyyy/MM/dd", {
-                                        calendarType: "shamsi",
-                                        digits: "en",
-                                      })
-                                    : undefined,
-                                  birthDateWarning: undefined,
-                                },
-                              });
-                            }}
+                            onValueChange={(nextDate) =>
+                              setDraftAction((prev) =>
+                                prev?.type === "CREATE_CLIENT"
+                                  ? {
+                                      ...prev,
+                                      payload: {
+                                        ...prev.payload,
+                                        birthDate: nextDate
+                                          ? toNoonSafeIso(nextDate)
+                                          : undefined,
+                                        birthDateJalali: nextDate
+                                          ? formatDate(nextDate, "yyyy/MM/dd", {
+                                              calendarType: "shamsi",
+                                              digits: "en",
+                                            })
+                                          : undefined,
+                                        birthDateWarning: undefined,
+                                      },
+                                    }
+                                  : prev
+                              )
+                            }
                             placeholder="انتخاب تاریخ تولد (اختیاری)"
                             className="w-full"
                             calendarProps={birthDateCalendarProps}
@@ -717,18 +823,21 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                             variant="outline"
                             size="icon"
                             className="size-9 shrink-0 text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
-                            onClick={() => {
-                              if (draftAction.type !== "CREATE_CLIENT") return;
-                              setDraftAction({
-                                ...draftAction,
-                                payload: {
-                                  ...draftAction.payload,
-                                  birthDate: undefined,
-                                  birthDateJalali: undefined,
-                                  birthDateWarning: undefined,
-                                },
-                              });
-                            }}
+                            onClick={() =>
+                              setDraftAction((prev) =>
+                                prev?.type === "CREATE_CLIENT"
+                                  ? {
+                                      ...prev,
+                                      payload: {
+                                        ...prev.payload,
+                                        birthDate: undefined,
+                                        birthDateJalali: undefined,
+                                        birthDateWarning: undefined,
+                                      },
+                                    }
+                                  : prev
+                              )
+                            }
                             title="پاک کردن تاریخ تولد"
                           >
                             <X className="size-4" />
@@ -758,13 +867,17 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                       value={draftAction.payload.notes || ""}
                       placeholder="یادداشت پرونده..."
                       onChange={(e) =>
-                        setDraftAction({
-                          ...draftAction,
-                          payload: {
-                            ...draftAction.payload,
-                            notes: e.target.value || undefined,
-                          },
-                        })
+                        setDraftAction((prev) =>
+                          prev?.type === "CREATE_CLIENT"
+                            ? {
+                                ...prev,
+                                payload: {
+                                  ...prev.payload,
+                                  notes: e.target.value || undefined,
+                                },
+                              }
+                            : prev
+                        )
                       }
                     />
                   </Field>
@@ -887,6 +1000,621 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                   </Button>
                 </div>
               )}
+
+              {/* کارت تایید تعریف / ویرایش کالای انبار */}
+              {draftAction && draftAction.type === "CREATE_PRODUCT" && (
+                <div className="rounded-xl border border-sky-500/40 bg-background/85 p-4 shadow-sm backdrop-blur-md">
+                  <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                    <Package className="size-4 text-sky-600" />
+                    <span>{draftAction.title}</span>
+                  </div>
+                  <p className="mb-3 text-xs text-muted-foreground">
+                    {draftAction.summary}
+                  </p>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel>نام کالا / مصرفی *</FieldLabel>
+                      <Input
+                        value={draftAction.payload.name}
+                        onChange={(e) =>
+                          setDraftAction((prev) =>
+                            prev?.type === "CREATE_PRODUCT"
+                              ? {
+                                  ...prev,
+                                  payload: {
+                                    ...prev.payload,
+                                    name: e.target.value,
+                                  },
+                                }
+                              : prev
+                          )
+                        }
+                      />
+                    </Field>
+
+                    <Field>
+                      <FieldLabel>کد کالا (اختیاری)</FieldLabel>
+                      <Input
+                        dir="ltr"
+                        value={draftAction.payload.code || ""}
+                        placeholder="مثلا PRD-101"
+                        onChange={(e) =>
+                          setDraftAction((prev) =>
+                            prev?.type === "CREATE_PRODUCT"
+                              ? {
+                                  ...prev,
+                                  payload: {
+                                    ...prev.payload,
+                                    code: e.target.value || undefined,
+                                  },
+                                }
+                              : prev
+                          )
+                        }
+                      />
+                    </Field>
+
+                    <Field>
+                      <FieldLabel>واحد مصرف در خدمت (جزء) *</FieldLabel>
+                      <Input
+                        value={draftAction.payload.unit}
+                        placeholder="مثلا سرنگ، عدد، سی‌سی"
+                        onChange={(e) =>
+                          setDraftAction((prev) =>
+                            prev?.type === "CREATE_PRODUCT"
+                              ? {
+                                  ...prev,
+                                  payload: {
+                                    ...prev.payload,
+                                    unit: e.target.value,
+                                  },
+                                }
+                              : prev
+                          )
+                        }
+                      />
+                    </Field>
+
+                    <Field>
+                      <FieldLabel>واحد بسته‌بندی / خرید (اختیاری)</FieldLabel>
+                      <Input
+                        value={draftAction.payload.packageUnit || ""}
+                        placeholder="مثلا جعبه، رول، پک"
+                        onChange={(e) => {
+                          const pkg = e.target.value;
+                          setDraftAction((prev) =>
+                            prev?.type === "CREATE_PRODUCT"
+                              ? {
+                                  ...prev,
+                                  payload: {
+                                    ...prev.payload,
+                                    packageUnit: pkg || undefined,
+                                    unitsPerPackage: pkg.trim()
+                                      ? Math.max(1, prev.payload.unitsPerPackage)
+                                      : 1,
+                                  },
+                                }
+                              : prev
+                          );
+                        }}
+                      />
+                    </Field>
+
+                    {draftAction.payload.packageUnit?.trim() && (
+                      <Field>
+                        <FieldLabel>
+                          تعداد «{draftAction.payload.unit || "واحد مصرف"}» در هر «
+                          {draftAction.payload.packageUnit}»
+                        </FieldLabel>
+                        <Input
+                          type="number"
+                          min="1"
+                          step="any"
+                          dir="ltr"
+                          value={draftAction.payload.unitsPerPackage}
+                          onChange={(e) =>
+                            setDraftAction((prev) =>
+                              prev?.type === "CREATE_PRODUCT"
+                                ? {
+                                    ...prev,
+                                    payload: {
+                                      ...prev.payload,
+                                      unitsPerPackage:
+                                        Number(e.target.value) || 1,
+                                    },
+                                  }
+                                : prev
+                            )
+                          }
+                        />
+                      </Field>
+                    )}
+
+                    <Field>
+                      <FieldLabel>
+                        نقطه هشدار اتمام ({draftAction.payload.unit || "واحد"})
+                      </FieldLabel>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="any"
+                        dir="ltr"
+                        value={draftAction.payload.alertThreshold}
+                        onChange={(e) =>
+                          setDraftAction((prev) =>
+                            prev?.type === "CREATE_PRODUCT"
+                              ? {
+                                  ...prev,
+                                  payload: {
+                                    ...prev.payload,
+                                    alertThreshold: Math.max(
+                                      0,
+                                      Number(e.target.value) || 0
+                                    ),
+                                  },
+                                }
+                              : prev
+                          )
+                        }
+                      />
+                    </Field>
+                  </div>
+
+                  <Button
+                    type="button"
+                    className="mt-3 w-full"
+                    disabled={
+                      isConfirming ||
+                      !draftAction.payload.name.trim() ||
+                      !draftAction.payload.unit.trim()
+                    }
+                    onClick={handleConfirmDraft}
+                  >
+                    {isConfirming && <Loader2 className="size-4 animate-spin" />}
+                    {draftAction.payload.id
+                      ? "تایید و ذخیره تغییرات کالا"
+                      : "تایید و ثبت کالا در انبار"}
+                  </Button>
+                </div>
+              )}
+
+              {/* کارت تایید ورود / شارژ کالا به انبار */}
+              {draftAction &&
+                draftAction.type === "STOCK_IN" &&
+                (() => {
+                  const p = draftAction.payload;
+                  const hasPkg = Boolean(p.packageUnit && p.unitsPerPackage > 1);
+                  const modeLabel =
+                    hasPkg && p.entryMode === "PACKAGE" ? p.packageUnit : p.unit;
+                  const totalUnitsPreview =
+                    hasPkg && p.entryMode === "PACKAGE"
+                      ? Math.round(p.quantity * p.unitsPerPackage * 1000) / 1000
+                      : p.quantity;
+                  const totalBatchPurchase = Math.round(
+                    p.quantity * p.purchasePrice
+                  );
+
+                  return (
+                    <div className="rounded-xl border border-blue-500/40 bg-background/85 p-4 shadow-sm backdrop-blur-md">
+                      <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                        <ArrowDownLeft className="size-4 text-blue-600" />
+                        <span>{draftAction.title}</span>
+                      </div>
+                      <p className="mb-3 text-xs text-muted-foreground">
+                        {draftAction.summary}
+                      </p>
+
+                      {p.unsettledDeficit > 0 && (
+                        <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+                          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
+                          <span>
+                            این کالا دارای{" "}
+                            <strong>
+                              {p.unsettledDeficit.toLocaleString("fa-IR")} {p.unit}
+                            </strong>{" "}
+                            کسری ثبت‌شده از خدمات قبلی است که پس از تایید، به‌صورت
+                            خودکار از این بچ کسر و تسویه می‌شود.
+                          </span>
+                        </div>
+                      )}
+
+                      {hasPkg && (
+                        <div className="mb-3 grid grid-cols-2 gap-2 rounded-xl border bg-muted/20 p-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={
+                              p.entryMode === "PACKAGE" ? "default" : "ghost"
+                            }
+                            onClick={() =>
+                              setDraftAction((prev) =>
+                                prev?.type === "STOCK_IN"
+                                  ? {
+                                      ...prev,
+                                      payload: {
+                                        ...prev.payload,
+                                        entryMode: "PACKAGE",
+                                      },
+                                    }
+                                  : prev
+                              )
+                            }
+                          >
+                            بر اساس {p.packageUnit}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={p.entryMode === "UNIT" ? "default" : "ghost"}
+                            onClick={() =>
+                              setDraftAction((prev) =>
+                                prev?.type === "STOCK_IN"
+                                  ? {
+                                      ...prev,
+                                      payload: {
+                                        ...prev.payload,
+                                        entryMode: "UNIT",
+                                      },
+                                    }
+                                  : prev
+                              )
+                            }
+                          >
+                            بر اساس {p.unit}
+                          </Button>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <Field>
+                          <FieldLabel>تعداد ({modeLabel}) *</FieldLabel>
+                          <Input
+                            type="number"
+                            min="0.1"
+                            step="any"
+                            dir="ltr"
+                            value={p.quantity}
+                            onChange={(e) =>
+                              setDraftAction((prev) =>
+                                prev?.type === "STOCK_IN"
+                                  ? {
+                                      ...prev,
+                                      payload: {
+                                        ...prev.payload,
+                                        quantity: Number(e.target.value) || 0,
+                                      },
+                                    }
+                                  : prev
+                              )
+                            }
+                          />
+                          {hasPkg && p.entryMode === "PACKAGE" && (
+                            <p className="mt-1 text-[11px] text-primary">
+                              معادل {totalUnitsPreview.toLocaleString("fa-IR")}{" "}
+                              {p.unit} ثبت می‌شود.
+                            </p>
+                          )}
+                        </Field>
+
+                        <Field>
+                          <FieldLabel>تاریخ انقضا (شمسی)</FieldLabel>
+                          <div className="flex items-center gap-2">
+                            <div className="min-w-0 flex-1">
+                              <DatePicker
+                                calendarType="shamsi"
+                                value={draftExpirationValue}
+                                onValueChange={(nextDate) =>
+                                  setDraftAction((prev) =>
+                                    prev?.type === "STOCK_IN"
+                                      ? {
+                                          ...prev,
+                                          payload: {
+                                            ...prev.payload,
+                                            expirationDate: nextDate
+                                              ? toNoonSafeIso(nextDate)
+                                              : undefined,
+                                            expirationDateJalali: nextDate
+                                              ? formatDate(
+                                                  nextDate,
+                                                  "yyyy/MM/dd",
+                                                  {
+                                                    calendarType: "shamsi",
+                                                    digits: "en",
+                                                  }
+                                                )
+                                              : undefined,
+                                            expirationDateWarning: undefined,
+                                          },
+                                        }
+                                      : prev
+                                  )
+                                }
+                                placeholder="انتخاب تاریخ انقضا"
+                                className="w-full"
+                                calendarProps={EXPIRATION_CALENDAR_PROPS}
+                              />
+                            </div>
+                            {draftExpirationValue && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                className="size-9 shrink-0 text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                                onClick={() =>
+                                  setDraftAction((prev) =>
+                                    prev?.type === "STOCK_IN"
+                                      ? {
+                                          ...prev,
+                                          payload: {
+                                            ...prev.payload,
+                                            expirationDate: undefined,
+                                            expirationDateJalali: undefined,
+                                            expirationDateWarning: undefined,
+                                          },
+                                        }
+                                      : prev
+                                  )
+                                }
+                                title="پاک کردن تاریخ انقضا"
+                              >
+                                <X className="size-4" />
+                              </Button>
+                            )}
+                          </div>
+                          {p.expirationDateWarning && (
+                            <p className="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-400">
+                              {p.expirationDateWarning}
+                            </p>
+                          )}
+                        </Field>
+
+                        <Field>
+                          <FieldLabel>
+                            قیمت خرید هر {modeLabel} (تومان) *
+                          </FieldLabel>
+                          <PriceInput
+                            locale="fa-IR"
+                            min={0}
+                            value={p.purchasePrice}
+                            onValueChange={(val) =>
+                              setDraftAction((prev) =>
+                                prev?.type === "STOCK_IN"
+                                  ? {
+                                      ...prev,
+                                      payload: {
+                                        ...prev.payload,
+                                        purchasePrice: Number(val) || 0,
+                                        purchasePriceMissing: false,
+                                      },
+                                    }
+                                  : prev
+                              )
+                            }
+                          />
+                          {p.purchasePriceMissing ? (
+                            <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+                              قیمت خرید اعلام نشده؛ در صورت نیاز مقدار را وارد کنید.
+                            </p>
+                          ) : totalBatchPurchase > 0 ? (
+                            <p className="mt-1 text-[11px] text-muted-foreground">
+                              جمع کل خرید:{" "}
+                              {totalBatchPurchase.toLocaleString("fa-IR")} تومان
+                            </p>
+                          ) : null}
+                        </Field>
+
+                        <Field>
+                          <FieldLabel>
+                            قیمت فروش هر {modeLabel} (اختیاری - تومان)
+                          </FieldLabel>
+                          <PriceInput
+                            locale="fa-IR"
+                            min={0}
+                            value={p.sellingPrice ?? null}
+                            placeholder="فقط برای فروش مستقیم"
+                            onValueChange={(val) =>
+                              setDraftAction((prev) =>
+                                prev?.type === "STOCK_IN"
+                                  ? {
+                                      ...prev,
+                                      payload: {
+                                        ...prev.payload,
+                                        sellingPrice:
+                                          val && val > 0 ? val : undefined,
+                                      },
+                                    }
+                                  : prev
+                              )
+                            }
+                          />
+                        </Field>
+                      </div>
+
+                      {(p.exclusiveSubServiceLabel || p.exclusiveTherapistName) && (
+                        <div className="mt-2.5 flex flex-wrap gap-2 text-xs">
+                          {p.exclusiveSubServiceLabel && (
+                            <span className="rounded-md border bg-muted/40 px-2.5 py-1">
+                              اختصاصی زیرسرویس: {p.exclusiveSubServiceLabel}
+                            </span>
+                          )}
+                          {p.exclusiveTherapistName && (
+                            <span className="rounded-md border bg-muted/40 px-2.5 py-1">
+                              اختصاصی درمانگر: {p.exclusiveTherapistName}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <Button
+                        type="button"
+                        className="mt-3 w-full"
+                        disabled={isConfirming || p.quantity <= 0}
+                        onClick={handleConfirmDraft}
+                      >
+                        {isConfirming && (
+                          <Loader2 className="size-4 animate-spin" />
+                        )}
+                        تایید و ثبت ورود کالا به انبار
+                      </Button>
+                    </div>
+                  );
+                })()}
+
+              {/* کارت تایید خروج / کسر دستی کالا از انبار */}
+              {draftAction &&
+                draftAction.type === "STOCK_OUT" &&
+                (() => {
+                  const p = draftAction.payload;
+                  const invalidQty =
+                    p.quantity <= 0 || p.quantity > p.availableStock;
+                  const estTotalCost = Math.round(
+                    p.estimatedUnitCost * p.quantity
+                  );
+                  const estRevenue =
+                    p.sellingPrice && p.sellingPrice > 0
+                      ? Math.round(p.sellingPrice * p.quantity)
+                      : 0;
+
+                  return (
+                    <div className="rounded-xl border border-rose-500/40 bg-background/85 p-4 shadow-sm backdrop-blur-md">
+                      <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                        <ArrowUpRight className="size-4 text-rose-600" />
+                        <span>{draftAction.title}</span>
+                      </div>
+                      <p className="mb-2 text-xs text-muted-foreground">
+                        {draftAction.summary}
+                      </p>
+                      {p.conversionNote && (
+                        <p className="mb-3 text-[11px] text-primary">
+                          تبدیل واحد: {p.conversionNote}
+                        </p>
+                      )}
+
+                      {p.quantity > p.availableStock && (
+                        <div className="mb-3 flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
+                          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                          <span>
+                            موجودی انبار کافی نیست (موجودی فعلی:{" "}
+                            {p.availableStock.toLocaleString("fa-IR")} {p.unit}).
+                            مقدار خروجی را اصلاح کنید.
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <Field>
+                          <FieldLabel>مقدار خروجی ({p.unit}) *</FieldLabel>
+                          <Input
+                            type="number"
+                            min="0.1"
+                            step="any"
+                            dir="ltr"
+                            value={p.quantity}
+                            onChange={(e) =>
+                              setDraftAction((prev) =>
+                                prev?.type === "STOCK_OUT"
+                                  ? {
+                                      ...prev,
+                                      payload: {
+                                        ...prev.payload,
+                                        quantity: Number(e.target.value) || 0,
+                                      },
+                                    }
+                                  : prev
+                              )
+                            }
+                          />
+                        </Field>
+
+                        <Field>
+                          <FieldLabel>
+                            قیمت فروش هر {p.unit} (فقط فروش مستقیم - تومان)
+                          </FieldLabel>
+                          <PriceInput
+                            locale="fa-IR"
+                            min={0}
+                            value={p.sellingPrice ?? null}
+                            placeholder="خالی = مصرف / ضایعات"
+                            onValueChange={(val) =>
+                              setDraftAction((prev) =>
+                                prev?.type === "STOCK_OUT"
+                                  ? {
+                                      ...prev,
+                                      payload: {
+                                        ...prev.payload,
+                                        sellingPrice:
+                                          val && val > 0 ? val : undefined,
+                                      },
+                                    }
+                                  : prev
+                              )
+                            }
+                          />
+                        </Field>
+                      </div>
+
+                      <Field className="mt-2.5">
+                        <FieldLabel>علت خروج</FieldLabel>
+                        <Input
+                          value={p.reason}
+                          placeholder="مثلا ضایعات، مصرف عمومی کلینیک، فروش مستقیم..."
+                          onChange={(e) =>
+                            setDraftAction((prev) =>
+                              prev?.type === "STOCK_OUT"
+                                ? {
+                                    ...prev,
+                                    payload: {
+                                      ...prev.payload,
+                                      reason: e.target.value,
+                                    },
+                                  }
+                                : prev
+                            )
+                          }
+                        />
+                      </Field>
+
+                      {(estTotalCost > 0 || estRevenue > 0) && (
+                        <div className="mt-2.5 rounded-lg border bg-muted/40 px-3 py-2 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="text-muted-foreground">
+                              برآورد بهای تمام‌شده (FEFO):
+                            </span>
+                            <span className="font-medium">
+                              {estTotalCost.toLocaleString("fa-IR")} تومان
+                            </span>
+                          </div>
+                          {estRevenue > 0 && (
+                            <div className="mt-1 flex items-center justify-between text-emerald-600 dark:text-emerald-400">
+                              <span>برآورد فروش / سود:</span>
+                              <span className="font-semibold">
+                                {estRevenue.toLocaleString("fa-IR")} /{" "}
+                                {(estRevenue - estTotalCost).toLocaleString(
+                                  "fa-IR"
+                                )}{" "}
+                                تومان
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        className="mt-3 w-full"
+                        disabled={isConfirming || invalidQty}
+                        onClick={handleConfirmDraft}
+                      >
+                        {isConfirming && (
+                          <Loader2 className="size-4 animate-spin" />
+                        )}
+                        تایید و کسر از موجودی انبار
+                      </Button>
+                    </div>
+                  );
+                })()}
 
               <div ref={messagesEndRef} />
             </div>

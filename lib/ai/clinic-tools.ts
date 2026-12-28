@@ -12,7 +12,7 @@ import {
   isValidIranPhone,
   normalizeIranPhone,
 } from "@/lib/localization/iranian-mobile";
-import { toShamsi } from "@/lib/localization/persian-date";
+import { formatDate, toShamsi } from "@/lib/localization/persian-date";
 
 export interface ClinicToolContext {
   clinicId: string;
@@ -53,7 +53,7 @@ export type DraftAction =
         noNationalId: boolean;
         birthDate?: string; // ISO YYYY-MM-DDTHH:mm:ss.sssZ (midday UTC)
         birthDateJalali?: string; // نمایشی برای کاربر
-        birthDateWarning?: string; // هشدار وقتی تاریخ صوتی مبهم یا نامعتبر بوده است
+        birthDateWarning?: string;
         referralSource?: string;
         referrerType: "CLIENT" | "STAFF" | "NONE";
         referrerId?: string;
@@ -89,6 +89,61 @@ export type DraftAction =
         description?: string;
         payments: DraftPaymentItem[];
       };
+    }
+  | {
+      type: "CREATE_PRODUCT";
+      title: string;
+      summary: string;
+      payload: {
+        id?: string; // در صورت ویرایش کالای موجود
+        name: string;
+        code?: string;
+        unit: string;
+        packageUnit?: string;
+        unitsPerPackage: number;
+        alertThreshold: number;
+      };
+    }
+  | {
+      type: "STOCK_IN";
+      title: string;
+      summary: string;
+      payload: {
+        clinicProductId: string;
+        productName: string;
+        unit: string;
+        packageUnit?: string;
+        unitsPerPackage: number;
+        unsettledDeficit: number;
+        entryMode: "UNIT" | "PACKAGE";
+        quantity: number;
+        purchasePrice: number;
+        purchasePriceMissing?: boolean;
+        sellingPrice?: number;
+        expirationDate?: string; // ISO midday UTC
+        expirationDateJalali?: string;
+        expirationDateWarning?: string;
+        exclusiveSubServiceId?: string;
+        exclusiveSubServiceLabel?: string;
+        exclusiveTherapistId?: string;
+        exclusiveTherapistName?: string;
+      };
+    }
+  | {
+      type: "STOCK_OUT";
+      title: string;
+      summary: string;
+      payload: {
+        clinicProductId: string;
+        productName: string;
+        unit: string;
+        availableStock: number;
+        quantity: number; // همیشه بر حسب واحد مصرف (unit)
+        conversionNote?: string;
+        estimatedUnitCost: number;
+        sellingPrice?: number; // قیمت فروش هر واحد مصرف (اختیاری)
+        reason: string;
+      };
     };
 
 export interface ToolExecutionResult {
@@ -96,9 +151,12 @@ export interface ToolExecutionResult {
   draftAction?: DraftAction;
 }
 
+function roundQty(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
 /**
- * نرمال‌سازی سخت‌گیرانه فقط برای تشخیص هم‌نام واقعی
- * (تفاوت در نیم‌فاصله/فاصله/ي/ك/آ/پیشوندها را حذف می‌کند اما نام‌های متفاوت را ادغام نمی‌کند)
+ * نرمال‌سازی سخت‌گیرانه برای تشخیص هم‌نام واقعی مراجع یا کالای تکراری
  */
 function normalizeForHomonym(input: string): string {
   return normalizePersianText(input)
@@ -106,6 +164,36 @@ function normalizeForHomonym(input: string): string {
     .replace(/^(?:خانم|آقای|اقای|دکتر|مهندس)\s+/i, "")
     .replace(/[آأإ]/g, "ا")
     .replace(/\s+/g, "");
+}
+
+/**
+ * محاسبه بازه زمانی دقیق روزهای اخیر در منطقه زمانی تهران (+03:30 بدون DST)
+ */
+function getTehranDayRange(daysBack: number): { gte: Date; lte: Date } {
+  const tehranOffsetMs = 3.5 * 60 * 60 * 1000;
+  const tehranNow = new Date(Date.now() + tehranOffsetMs);
+  const startTehranMs = Date.UTC(
+    tehranNow.getUTCFullYear(),
+    tehranNow.getUTCMonth(),
+    tehranNow.getUTCDate() - (daysBack - 1),
+    0,
+    0,
+    0,
+    0
+  );
+  const endTehranMs = Date.UTC(
+    tehranNow.getUTCFullYear(),
+    tehranNow.getUTCMonth(),
+    tehranNow.getUTCDate(),
+    23,
+    59,
+    59,
+    999
+  );
+  return {
+    gte: new Date(startTehranMs - tehranOffsetMs),
+    lte: new Date(endTehranMs - tehranOffsetMs),
+  };
 }
 
 /**
@@ -126,11 +214,11 @@ function isValidIranNationalId(raw: string): boolean {
 }
 
 /**
- * تبدیل تاریخ شمسی (مثلا 1375/05/12) یا میلادی به ISO ساعت ۱۲ UTC
- * به همراه اعتبارسنجی بازگشت‌پذیر با toShamsi
+ * تبدیل تاریخ شمسی یا میلادی به ISO ساعت ۱۲ UTC با اعتبارسنجی بازگشت‌پذیر
  */
-function parseJalaliOrIsoBirthDate(
-  raw?: string
+function parseJalaliOrIsoDate(
+  raw?: string,
+  options: { allowFuture?: boolean; minYear?: number; maxYear?: number } = {}
 ): { iso: string; jalali: string } | null {
   if (!raw) return null;
   const clean = normalizePersianDigits(raw).trim();
@@ -144,17 +232,22 @@ function parseJalaliOrIsoBirthDate(
   const d = Number(match[3]);
   if (m < 1 || m > 12 || d < 1 || d > 31) return null;
 
+  const allowFuture = options.allowFuture ?? false;
+  const minYear = options.minYear ?? 1940;
+  const maxYear = options.maxYear ?? 2100;
+
   const endOfToday = new Date();
   endOfToday.setHours(23, 59, 59, 999);
 
-  if (y >= 1940 && y <= 2100) {
+  if (y >= 1900 && y <= 2100) {
+    if (y < minYear || y > maxYear) return null;
     const dateObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
     if (
       Number.isNaN(dateObj.getTime()) ||
       dateObj.getUTCFullYear() !== y ||
       dateObj.getUTCMonth() !== m - 1 ||
       dateObj.getUTCDate() !== d ||
-      dateObj.getTime() > endOfToday.getTime()
+      (!allowFuture && dateObj.getTime() > endOfToday.getTime())
     ) {
       return null;
     }
@@ -219,9 +312,12 @@ function parseJalaliOrIsoBirthDate(
   }
   const gd = gDayNo + 1;
 
-  if (gy < 1940) return null;
+  if (gy < minYear || gy > maxYear) return null;
   const dateObj = new Date(Date.UTC(gy, gm, gd, 12, 0, 0));
-  if (Number.isNaN(dateObj.getTime()) || dateObj.getTime() > endOfToday.getTime()) {
+  if (
+    Number.isNaN(dateObj.getTime()) ||
+    (!allowFuture && dateObj.getTime() > endOfToday.getTime())
+  ) {
     return null;
   }
 
@@ -264,7 +360,26 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
         properties: {
           daysBack: {
             type: "number",
-            description: "تعداد روزهای گذشته (1 برای امروز، 7 هفته، 30 ماه). پیش‌فرض 30.",
+            description:
+              "تعداد روزهای گذشته (1 برای امروز، 7 هفته، 30 ماه). پیش‌فرض 30.",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "search_inventory_products",
+      description:
+        "جستجو و استعلام موجودی کالاهای انبار کلینیک (نام، کد، موجودی به واحد مصرف و بسته، نقطه هشدار، وضعیت، نزدیک‌ترین تاریخ انقضا و کسری تسویه‌نشده).",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description:
+              "نام یا کد کالا. اگر خالی باشد لیست خلاصه کالاهای انبار برگردانده می‌شود.",
           },
         },
       },
@@ -275,8 +390,224 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
     function: {
       name: "get_low_stock_products",
       description:
-        "دریافت لیست کالاهای مصرفی انبار که موجودی آن‌ها کمتر یا مساوی حد هشدار است.",
-      parameters: { type: "object", properties: {} },
+        "دریافت لیست کالاهای تمام‌شده (موجودی صفر) و رو به اتمام (موجودی کمتر یا مساوی نقطه هشدار) در انبار کلینیک.",
+      parameters: {
+        type: "object",
+        properties: {
+          filter: {
+            type: "string",
+            enum: ["ALL", "OUT_OF_STOCK", "LOW_ONLY"],
+            description:
+              "ALL=هر دو دسته (پیش‌فرض)، OUT_OF_STOCK=فقط تمام‌شده‌ها (صفر)، LOW_ONLY=فقط نزدیک به اتمام (بیشتر از صفر).",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_inventory_sales_report",
+      description:
+        "گزارش مالی فروش و مصرف کالاهای انبار (تفکیک هزینه کالاهای مصرفی بدون قیمت فروش، فروش ناخالص و سود خالص فروش کالاها) با قابلیت فیلتر تاریخ، کالا، خدمت و پرسنل.",
+      parameters: {
+        type: "object",
+        properties: {
+          daysBack: {
+            type: "number",
+            description:
+              "تعداد روزهای اخیر (1 برای امروز، 7 برای هفته اخیر، 30 برای ماه اخیر). پیش‌فرض 30.",
+          },
+          fromJalali: {
+            type: "string",
+            description: "تاریخ شروع شمسی (اختیاری) مثل 1405/09/01",
+          },
+          toJalali: {
+            type: "string",
+            description: "تاریخ پایان شمسی (اختیاری) مثل 1405/09/30",
+          },
+          productQuery: {
+            type: "string",
+            description: "فیلتر بر اساس نام یا کد کالا (اختیاری)",
+          },
+          serviceQuery: {
+            type: "string",
+            description: "فیلتر بر اساس دسته‌بندی خدمت مرتبط (اختیاری)",
+          },
+          staffQuery: {
+            type: "string",
+            description: "فیلتر بر اساس نام پرسنل یا درمانگر (اختیاری)",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_inventory_service_usage",
+      description:
+        "گزارش کالاهای مصرفی کسر شده در خدمات مراجعین (مجموع مصرف هر کالا + آخرین ردیف‌های مصرف به تفکیک خدمت، مراجع و درمانگر).",
+      parameters: {
+        type: "object",
+        properties: {
+          daysBack: {
+            type: "number",
+            description: "تعداد روزهای اخیر (پیش‌فرض 30).",
+          },
+          productQuery: {
+            type: "string",
+            description: "نام کالا (اختیاری)",
+          },
+          serviceQuery: {
+            type: "string",
+            description: "نام خدمت یا دسته‌بندی (اختیاری)",
+          },
+          staffQuery: {
+            type: "string",
+            description: "نام درمانگر (اختیاری)",
+          },
+          clientQuery: {
+            type: "string",
+            description: "نام مراجع (اختیاری)",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "prepare_create_product",
+      description:
+        "آماده‌سازی پیش‌نویس تعریف کالای جدید یا ویرایش کالای موجود در انبار کلینیک (با واحد مصرف، واحد بسته‌بندی، تعداد در بسته و نقطه هشدار). فقط کارت تایید می‌سازد.",
+      parameters: {
+        type: "object",
+        properties: {
+          mode: {
+            type: "string",
+            enum: ["CREATE", "UPDATE"],
+            description: "CREATE برای تعریف کالای جدید (پیش‌فرض)، UPDATE برای ویرایش کالای موجود.",
+          },
+          existingProductQuery: {
+            type: "string",
+            description: "در حالت UPDATE، نام یا کد کالایی که باید ویرایش شود.",
+          },
+          name: {
+            type: "string",
+            description: "نام کالا / مصرفی (مثلا ژل eptq، بوتاکس مصپورت، رول روتختی)",
+          },
+          code: {
+            type: "string",
+            description: "کد کالا (اختیاری)",
+          },
+          unit: {
+            type: "string",
+            description: "واحد مصرف در خدمت (مثلا سرنگ، عدد، سی‌سی، برش)",
+          },
+          packageUnit: {
+            type: "string",
+            description: "واحد بسته‌بندی/خرید (اختیاری، مثلا جعبه، رول، پک)",
+          },
+          unitsPerPackage: {
+            type: "number",
+            description: "تعداد واحد مصرف داخل هر بسته (فقط وقتی packageUnit دارد)",
+          },
+          alertThreshold: {
+            type: "number",
+            description: "نقطه هشدار اتمام موجودی بر اساس واحد مصرف (پیش‌فرض 5)",
+          },
+        },
+        required: ["name"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "prepare_stock_in",
+      description:
+        "آماده‌سازی پیش‌نویس ورود / شارژ کالا به انبار (ثبت بچ جدید، پشتیبانی از بسته یا واحد مصرف، قیمت خرید/فروش، تاریخ انقضا و تخصیص اختیاری به زیرسرویس یا درمانگر).",
+      parameters: {
+        type: "object",
+        properties: {
+          productQuery: {
+            type: "string",
+            description: "نام یا کد کالا در انبار",
+          },
+          entryMode: {
+            type: "string",
+            enum: ["PACKAGE", "UNIT"],
+            description:
+              "PACKAGE اگر کاربر بر اساس بسته/جعبه/رول/پک گفت، UNIT اگر بر اساس واحد مصرف (سرنگ/عدد/سی‌سی/برش) گفت.",
+          },
+          quantity: {
+            type: "number",
+            description: "تعداد ورودی بر اساس entryMode",
+          },
+          purchasePrice: {
+            type: "number",
+            description:
+              "قیمت خرید هر واحد یا هر بسته به تومان کامل (نه جمع کل فاکتور! اگر کاربر جمع کل گفت، قبل از ارسال بر تعداد تقسیم کن).",
+          },
+          sellingPrice: {
+            type: "number",
+            description:
+              "قیمت فروش اختیاری هر واحد یا هر بسته به تومان کامل (فقط اگر کالا برای فروش مستقیم هم باشد).",
+          },
+          expirationDateJalali: {
+            type: "string",
+            description:
+              "تاریخ انقضای شمسی با فرمت YYYY/MM/DD مثل 1407/06/30 (اختیاری)",
+          },
+          exclusiveSubServiceQuery: {
+            type: "string",
+            description: "نام زیرسرویس خاص در صورت تخصیص اختصاصی این بچ (اختیاری)",
+          },
+          exclusiveTherapistQuery: {
+            type: "string",
+            description: "نام درمانگر خاص در صورت تخصیص اختصاصی این بچ (اختیاری)",
+          },
+        },
+        required: ["productQuery", "quantity"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "prepare_stock_out",
+      description:
+        "آماده‌سازی پیش‌نویس خروج دستی / کسر از موجودی کالا (مصرف داخلی، ضایعات یا فروش مستقیم) بر اساس نزدیک‌ترین تاریخ انقضا (FEFO/FIFO).",
+      parameters: {
+        type: "object",
+        properties: {
+          productQuery: {
+            type: "string",
+            description: "نام یا کد کالا در انبار",
+          },
+          entryMode: {
+            type: "string",
+            enum: ["UNIT", "PACKAGE"],
+            description:
+              "UNIT برای واحد مصرف (پیش‌فرض)، PACKAGE اگر کاربر مقدار خروج را به تعداد جعبه/رول/بسته گفت.",
+          },
+          quantity: {
+            type: "number",
+            description: "مقدار خروجی",
+          },
+          sellingPrice: {
+            type: "number",
+            description:
+              "قیمت فروش هر واحد (یا هر بسته اگر entryMode برابر PACKAGE باشد) به تومان کامل — فقط در صورت فروش مستقیم.",
+          },
+          reason: {
+            type: "string",
+            description: "علت خروج مثل ضایعات، مصرف عمومی کلینیک، فروش مستقیم...",
+          },
+        },
+        required: ["productQuery", "quantity"],
+      },
     },
   },
   {
@@ -512,6 +843,56 @@ async function fuzzyFindClients(clinicId: string, query: string) {
   );
 }
 
+async function fetchProductsWithBatches(clinicId: string) {
+  const [products, unsettledGrouped] = await Promise.all([
+    prisma.clinicProduct.findMany({
+      where: { clinicId },
+      include: {
+        batches: {
+          where: { quantity: { gt: 0 } },
+          orderBy: [
+            { expirationDate: { sort: "asc", nulls: "last" } },
+            { createdAt: "asc" },
+          ],
+          select: {
+            quantity: true,
+            purchasePrice: true,
+            sellingPrice: true,
+            expirationDate: true,
+          },
+        },
+      },
+      orderBy: { name: "asc" },
+    }),
+    prisma.usedConsumable.groupBy({
+      by: ["clinicProductId"],
+      where: {
+        productBatchId: null,
+        quantity: { gt: 0 },
+        clinicProduct: { clinicId },
+      },
+      _sum: { quantity: true },
+    }),
+  ]);
+
+  const deficitMap = new Map<string, number>(
+    unsettledGrouped.map((g) => [g.clinicProductId, roundQty(g._sum.quantity ?? 0)])
+  );
+
+  return products.map((p) => {
+    const totalStock = roundQty(p.batches.reduce((s, b) => s + b.quantity, 0));
+    const nearestExp = p.batches.find((b) => b.expirationDate)?.expirationDate;
+    return {
+      ...p,
+      totalStock,
+      unsettledDeficit: deficitMap.get(p.id) ?? 0,
+      nearestExpirationJalali: nearestExp
+        ? formatDate(nearestExp, "yyyy/MM/dd", { calendarType: "shamsi" })
+        : null,
+    };
+  });
+}
+
 export async function executeClinicTool(
   name: string,
   args: Record<string, unknown>,
@@ -521,7 +902,9 @@ export async function executeClinicTool(
     case "search_clients": {
       if (!hasPermission(ctx.clinicUser, "patients.view")) {
         return {
-          data: { error: "شما مجوز مشاهده پرونده مراجعین (patients.view) را ندارید." },
+          data: {
+            error: "شما مجوز مشاهده پرونده مراجعین (patients.view) را ندارید.",
+          },
         };
       }
       const query = String(args.query || "").trim();
@@ -549,24 +932,25 @@ export async function executeClinicTool(
       if (!hasPermission(ctx.clinicUser, "finance.visit_report")) {
         return {
           data: {
-            error: "شما مجوز مشاهده گزارش مالی (finance.visit_report) را ندارید.",
+            error:
+              "شما مجوز مشاهده گزارش مالی (finance.visit_report) را ندارید.",
           },
         };
       }
       const daysBack = Math.min(Math.max(Number(args.daysBack || 30), 1), 365);
-      const fromDate = new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000);
+      const range = getTehranDayRange(daysBack);
       const scopeFilter = buildProvidedServiceScopeFilter(ctx.clinicUser);
 
       const [invoiceAgg, serviceAgg] = await Promise.all([
         prisma.invoice.aggregate({
-          where: { clinicId: ctx.clinicId, createdAt: { gte: fromDate } },
+          where: { clinicId: ctx.clinicId, createdAt: range },
           _count: { id: true },
           _sum: { totalAmount: true, paidAmount: true, discountAmount: true },
         }),
         prisma.providedService.aggregate({
           where: {
             client: { clinicId: ctx.clinicId },
-            performedAt: { gte: fromDate },
+            performedAt: range,
             ...scopeFilter,
           },
           _count: { id: true },
@@ -588,6 +972,61 @@ export async function executeClinicTool(
       };
     }
 
+    case "search_inventory_products": {
+      if (
+        !hasPermission(ctx.clinicUser, "tools.inventory_view") &&
+        !hasPermission(ctx.clinicUser, "finance.inventory")
+      ) {
+        return { data: { error: "شما مجوز مشاهده موجودی انبار را ندارید." } };
+      }
+
+      const query = String(args.query || "").trim();
+      const allProducts = await fetchProductsWithBatches(ctx.clinicId);
+
+      const selected = query
+        ? findBestMatches(
+            query,
+            allProducts,
+            (p) => `${p.name} ${p.code || ""}`,
+            0.45,
+            10
+          ).map((m) => m.item)
+        : allProducts.slice(0, 20);
+
+      return {
+        data: {
+          totalClinicProducts: allProducts.length,
+          matchedCount: selected.length,
+          products: selected.map((p) => {
+            const hasPkg = Boolean(p.packageUnit && p.unitsPerPackage > 1);
+            return {
+              id: p.id,
+              name: p.name,
+              code: p.code,
+              unit: p.unit,
+              packageUnit: p.packageUnit,
+              unitsPerPackage: p.unitsPerPackage,
+              totalStock: p.totalStock,
+              fullPackages:
+                hasPkg && p.totalStock > 0
+                  ? Math.floor(p.totalStock / p.unitsPerPackage)
+                  : 0,
+              alertThreshold: p.alertThreshold,
+              status:
+                p.totalStock <= 0
+                  ? "اتمام موجودی"
+                  : p.totalStock <= p.alertThreshold
+                  ? "رو به اتمام"
+                  : "موجود",
+              unsettledDeficit: p.unsettledDeficit,
+              activeBatchesCount: p.batches.length,
+              nearestExpirationJalali: p.nearestExpirationJalali,
+            };
+          }),
+        },
+      };
+    }
+
     case "get_low_stock_products": {
       if (
         !hasPermission(ctx.clinicUser, "tools.inventory_view") &&
@@ -596,32 +1035,962 @@ export async function executeClinicTool(
         return { data: { error: "شما مجوز مشاهده موجودی انبار را ندارید." } };
       }
 
-      const products = await prisma.clinicProduct.findMany({
-        where: { clinicId: ctx.clinicId },
-        include: {
-          batches: { where: { quantity: { gt: 0 } }, select: { quantity: true } },
-        },
-      });
+      const filter =
+        args.filter === "OUT_OF_STOCK" || args.filter === "LOW_ONLY"
+          ? args.filter
+          : "ALL";
 
-      const lowStock = products
-        .map((p) => ({
-          id: p.id,
-          name: p.name,
-          unit: p.unit,
-          currentStock: p.batches.reduce((sum, b) => sum + b.quantity, 0),
-          alertThreshold: p.alertThreshold,
-        }))
-        .filter((p) => p.currentStock <= p.alertThreshold);
+      const products = await fetchProductsWithBatches(ctx.clinicId);
+      const flagged = products
+        .filter((p) => p.totalStock <= p.alertThreshold)
+        .sort((a, b) => a.totalStock - b.totalStock);
+
+      const outOfStockCount = flagged.filter((p) => p.totalStock <= 0).length;
+      const lowOnlyCount = flagged.filter((p) => p.totalStock > 0).length;
+
+      const filtered =
+        filter === "OUT_OF_STOCK"
+          ? flagged.filter((p) => p.totalStock <= 0)
+          : filter === "LOW_ONLY"
+          ? flagged.filter((p) => p.totalStock > 0)
+          : flagged;
 
       return {
-        data: { lowStockCount: lowStock.length, products: lowStock.slice(0, 15) },
+        data: {
+          filter,
+          outOfStockCount,
+          lowOnlyCount,
+          totalFlaggedCount: flagged.length,
+          products: filtered.slice(0, 30).map((p) => ({
+            id: p.id,
+            name: p.name,
+            code: p.code,
+            unit: p.unit,
+            packageUnit: p.packageUnit,
+            unitsPerPackage: p.unitsPerPackage,
+            currentStock: p.totalStock,
+            alertThreshold: p.alertThreshold,
+            status: p.totalStock <= 0 ? "اتمام موجودی" : "نزدیک به اتمام",
+            unsettledDeficit: p.unsettledDeficit,
+          })),
+        },
+      };
+    }
+
+    case "get_inventory_sales_report": {
+      if (
+        !hasPermission(ctx.clinicUser, "finance.inventory") &&
+        !hasPermission(ctx.clinicUser, "finance.accounting")
+      ) {
+        return {
+          data: {
+            error:
+              "شما مجوز مشاهده گزارش فروش و هزینه کالاهای انبار (finance.inventory یا finance.accounting) را ندارید.",
+          },
+        };
+      }
+
+      const daysBack = Math.min(Math.max(Number(args.daysBack || 30), 1), 365);
+      const fromParsed = args.fromJalali
+        ? parseJalaliOrIsoDate(String(args.fromJalali), {
+            allowFuture: true,
+            minYear: 2016,
+            maxYear: 2040,
+          })
+        : null;
+      const toParsed = args.toJalali
+        ? parseJalaliOrIsoDate(String(args.toJalali), {
+            allowFuture: true,
+            minYear: 2016,
+            maxYear: 2040,
+          })
+        : null;
+
+      let dateRange = getTehranDayRange(daysBack);
+      if (fromParsed || toParsed) {
+        const gte = fromParsed
+          ? new Date(new Date(fromParsed.iso).getTime() - 12 * 3600 * 1000)
+          : undefined;
+        const lte = toParsed
+          ? new Date(new Date(toParsed.iso).getTime() + 12 * 3600 * 1000 - 1)
+          : undefined;
+        dateRange = {
+          gte: gte ?? new Date(0),
+          lte: lte ?? new Date(),
+        };
+      }
+
+      const productQuery = args.productQuery
+        ? String(args.productQuery).trim()
+        : "";
+      const serviceQuery = args.serviceQuery
+        ? String(args.serviceQuery).trim()
+        : "";
+      const staffQuery = args.staffQuery ? String(args.staffQuery).trim() : "";
+
+      const [allProducts, allServices, allStaff] = await Promise.all([
+        productQuery
+          ? prisma.clinicProduct.findMany({
+              where: { clinicId: ctx.clinicId },
+              select: { id: true, name: true, code: true },
+            })
+          : Promise.resolve([]),
+        serviceQuery
+          ? prisma.service.findMany({
+              where: { clinicId: ctx.clinicId },
+              select: { id: true, title: true },
+            })
+          : Promise.resolve([]),
+        staffQuery
+          ? prisma.clinicUser.findMany({
+              where: { clinicId: ctx.clinicId, deletedAt: null },
+              select: { id: true, user: { select: { fullName: true } } },
+            })
+          : Promise.resolve([]),
+      ]);
+
+      let matchedProductIds: string[] | undefined;
+      let matchedProductNames: string[] | undefined;
+      if (productQuery) {
+        const pMatches = findBestMatches(
+          productQuery,
+          allProducts,
+          (p) => `${p.name} ${p.code || ""}`,
+          0.5,
+          5
+        );
+        if (pMatches.length === 0) {
+          return {
+            data: { error: `کالایی نزدیک به «${productQuery}» در انبار یافت نشد.` },
+          };
+        }
+        const topOnly = pMatches[0].score >= 0.85 ? [pMatches[0]] : pMatches;
+        matchedProductIds = topOnly.map((m) => m.item.id);
+        matchedProductNames = topOnly.map((m) => m.item.name);
+      }
+
+      let matchedServiceId: string | undefined;
+      let matchedServiceTitle: string | undefined;
+      if (serviceQuery) {
+        const sMatch = findBestMatches(
+          serviceQuery,
+          allServices,
+          (s) => s.title,
+          0.55,
+          1
+        )[0];
+        if (!sMatch) {
+          return {
+            data: { error: `خدمتی نزدیک به «${serviceQuery}» یافت نشد.` },
+          };
+        }
+        matchedServiceId = sMatch.item.id;
+        matchedServiceTitle = sMatch.item.title;
+      }
+
+      let matchedStaffId: string | undefined;
+      let matchedStaffName: string | undefined;
+      if (staffQuery) {
+        const stMatch = findBestMatches(
+          staffQuery,
+          allStaff,
+          (s) => s.user.fullName || "",
+          0.55,
+          1
+        )[0];
+        if (!stMatch) {
+          return {
+            data: { error: `پرسنلی نزدیک به «${staffQuery}» یافت نشد.` },
+          };
+        }
+        matchedStaffId = stMatch.item.id;
+        matchedStaffName = stMatch.item.user.fullName || "پرسنل";
+      }
+
+      const [usages, stockOuts] = await Promise.all([
+        prisma.usedConsumable.findMany({
+          where: {
+            clinicProduct: { clinicId: ctx.clinicId },
+            ...(matchedProductIds
+              ? { clinicProductId: { in: matchedProductIds } }
+              : {}),
+            providedService: {
+              createdAt: dateRange,
+              ...(matchedServiceId
+                ? { subService: { serviceId: matchedServiceId } }
+                : {}),
+              ...(matchedStaffId ? { therapistId: matchedStaffId } : {}),
+            },
+          },
+          include: {
+            clinicProduct: { select: { name: true, unit: true } },
+            providedService: {
+              select: {
+                createdAt: true,
+                therapistNameSnapshot: true,
+                client: {
+                  select: {
+                    fullName: true,
+                    user: { select: { fullName: true } },
+                  },
+                },
+                subService: {
+                  select: { title: true, service: { select: { title: true } } },
+                },
+              },
+            },
+          },
+          orderBy: { providedService: { createdAt: "desc" } },
+        }),
+        matchedServiceId
+          ? Promise.resolve([])
+          : prisma.inventoryStockOut.findMany({
+              where: {
+                clinicId: ctx.clinicId,
+                createdAt: dateRange,
+                ...(matchedProductIds
+                  ? { clinicProductId: { in: matchedProductIds } }
+                  : {}),
+                ...(matchedStaffId ? { createdById: matchedStaffId } : {}),
+              },
+              include: {
+                clinicProduct: { select: { name: true, unit: true } },
+                createdBy: { select: { user: { select: { fullName: true } } } },
+              },
+              orderBy: { createdAt: "desc" },
+            }),
+      ]);
+
+      const combined = [
+        ...usages.map((u) => {
+          const isSale = Boolean(u.sellingPrice && u.sellingPrice > 0);
+          const totalCost = Math.round(u.unitCost * u.quantity);
+          const totalRevenue = isSale
+            ? Math.round((u.sellingPrice || 0) * u.quantity)
+            : 0;
+          return {
+            source: "خدمت" as const,
+            sourceLabel: `${u.providedService.subService.service.title} - ${u.providedService.subService.title}`,
+            clientName:
+              u.providedService.client?.fullName ||
+              u.providedService.client?.user?.fullName ||
+              null,
+            productName: u.clinicProduct.name,
+            unit: u.clinicProduct.unit,
+            quantity: roundQty(u.quantity),
+            isSale,
+            totalCost,
+            totalRevenue,
+            netProfit: isSale ? totalRevenue - totalCost : 0,
+            staffName: u.providedService.therapistNameSnapshot || "—",
+            date: u.providedService.createdAt,
+          };
+        }),
+        ...stockOuts.map((o) => {
+          const isSale = Boolean(o.sellingPrice && o.sellingPrice > 0);
+          const totalCost = Math.round(o.unitCost * o.quantity);
+          const totalRevenue = isSale
+            ? Math.round((o.sellingPrice || 0) * o.quantity)
+            : 0;
+          return {
+            source: "خروج دستی" as const,
+            sourceLabel: o.reason || "خروج دستی",
+            clientName: null,
+            productName: o.clinicProduct.name,
+            unit: o.clinicProduct.unit,
+            quantity: roundQty(o.quantity),
+            isSale,
+            totalCost,
+            totalRevenue,
+            netProfit: isSale ? totalRevenue - totalCost : 0,
+            staffName: o.createdBy?.user.fullName || "—",
+            date: o.createdAt,
+          };
+        }),
+      ].sort((a, b) => b.date.getTime() - a.date.getTime());
+
+      const totalConsumableExpenseToman = combined
+        .filter((i) => !i.isSale)
+        .reduce((sum, i) => sum + i.totalCost, 0);
+      const totalSalesRevenueToman = combined
+        .filter((i) => i.isSale)
+        .reduce((sum, i) => sum + i.totalRevenue, 0);
+      const totalSalesProfitToman = combined
+        .filter((i) => i.isSale)
+        .reduce((sum, i) => sum + i.netProfit, 0);
+
+      return {
+        data: {
+          filters: {
+            daysBack: fromParsed || toParsed ? undefined : daysBack,
+            fromJalali: fromParsed?.jalali,
+            toJalali: toParsed?.jalali,
+            products: matchedProductNames,
+            service: matchedServiceTitle,
+            staff: matchedStaffName,
+          },
+          summary: {
+            totalTransactionsCount: combined.length,
+            serviceUsagesCount: usages.length,
+            manualStockOutsCount: stockOuts.length,
+            totalConsumableExpenseToman,
+            totalSalesRevenueToman,
+            totalSalesProfitToman,
+          },
+          recentRows: combined.slice(0, 15).map((r) => ({
+            source: r.source,
+            sourceLabel: r.sourceLabel,
+            clientName: r.clientName,
+            productName: r.productName,
+            quantity: r.quantity,
+            unit: r.unit,
+            type: r.isSale ? "فروش کالا" : "هزینه مصرفی",
+            totalCostToman: r.totalCost,
+            totalRevenueToman: r.totalRevenue,
+            netProfitToman: r.netProfit,
+            staffName: r.staffName,
+            dateJalali: formatDate(r.date, "yyyy/MM/dd", {
+              calendarType: "shamsi",
+            }),
+          })),
+        },
+      };
+    }
+
+    case "get_inventory_service_usage": {
+      if (
+        !hasPermission(ctx.clinicUser, "finance.inventory") &&
+        !hasPermission(ctx.clinicUser, "tools.inventory_view")
+      ) {
+        return {
+          data: {
+            error: "شما مجوز مشاهده مصرف کالا در خدمات را ندارید.",
+          },
+        };
+      }
+
+      const daysBack = Math.min(Math.max(Number(args.daysBack || 30), 1), 365);
+      const range = getTehranDayRange(daysBack);
+      const productQuery = args.productQuery
+        ? String(args.productQuery).trim()
+        : "";
+      const serviceQuery = args.serviceQuery
+        ? String(args.serviceQuery).trim()
+        : "";
+      const staffQuery = args.staffQuery ? String(args.staffQuery).trim() : "";
+      const clientQuery = args.clientQuery
+        ? String(args.clientQuery).trim()
+        : "";
+
+      const [allProducts, allServices, allStaff, clientMatches] =
+        await Promise.all([
+          productQuery
+            ? prisma.clinicProduct.findMany({
+                where: { clinicId: ctx.clinicId },
+                select: { id: true, name: true, code: true },
+              })
+            : Promise.resolve([]),
+          serviceQuery
+            ? prisma.service.findMany({
+                where: { clinicId: ctx.clinicId },
+                select: { id: true, title: true },
+              })
+            : Promise.resolve([]),
+          staffQuery
+            ? prisma.clinicUser.findMany({
+                where: { clinicId: ctx.clinicId, deletedAt: null },
+                select: { id: true, user: { select: { fullName: true } } },
+              })
+            : Promise.resolve([]),
+          clientQuery
+            ? fuzzyFindClients(ctx.clinicId, clientQuery)
+            : Promise.resolve([]),
+        ]);
+
+      let matchedProductIds: string[] | undefined;
+      if (productQuery) {
+        const pMatches = findBestMatches(
+          productQuery,
+          allProducts,
+          (p) => `${p.name} ${p.code || ""}`,
+          0.5,
+          5
+        );
+        if (pMatches.length === 0) {
+          return {
+            data: { error: `کالایی نزدیک به «${productQuery}» یافت نشد.` },
+          };
+        }
+        matchedProductIds = (
+          pMatches[0].score >= 0.85 ? [pMatches[0]] : pMatches
+        ).map((m) => m.item.id);
+      }
+
+      let matchedServiceId: string | undefined;
+      if (serviceQuery) {
+        const sMatch = findBestMatches(
+          serviceQuery,
+          allServices,
+          (s) => s.title,
+          0.55,
+          1
+        )[0];
+        if (!sMatch) {
+          return {
+            data: { error: `خدمتی نزدیک به «${serviceQuery}» یافت نشد.` },
+          };
+        }
+        matchedServiceId = sMatch.item.id;
+      }
+
+      let matchedStaffId: string | undefined;
+      if (staffQuery) {
+        const stMatch = findBestMatches(
+          staffQuery,
+          allStaff,
+          (s) => s.user.fullName || "",
+          0.55,
+          1
+        )[0];
+        if (!stMatch) {
+          return {
+            data: { error: `درمانگری نزدیک به «${staffQuery}» یافت نشد.` },
+          };
+        }
+        matchedStaffId = stMatch.item.id;
+      }
+
+      let matchedClientId: string | undefined;
+      if (clientQuery) {
+        if (clientMatches.length === 0) {
+          return {
+            data: { error: `مراجعی نزدیک به «${clientQuery}» یافت نشد.` },
+          };
+        }
+        matchedClientId = clientMatches[0].item.id;
+      }
+
+      const usages = await prisma.usedConsumable.findMany({
+        where: {
+          clinicProduct: { clinicId: ctx.clinicId },
+          ...(matchedProductIds
+            ? { clinicProductId: { in: matchedProductIds } }
+            : {}),
+          providedService: {
+            createdAt: range,
+            ...(matchedServiceId
+              ? { subService: { serviceId: matchedServiceId } }
+              : {}),
+            ...(matchedStaffId ? { therapistId: matchedStaffId } : {}),
+            ...(matchedClientId ? { clientId: matchedClientId } : {}),
+          },
+        },
+        include: {
+          clinicProduct: { select: { id: true, name: true, unit: true } },
+          providedService: {
+            select: {
+              createdAt: true,
+              therapistNameSnapshot: true,
+              subService: {
+                select: { title: true, service: { select: { title: true } } },
+              },
+              client: {
+                select: {
+                  fullName: true,
+                  user: { select: { fullName: true } },
+                },
+              },
+            },
+          },
+        },
+        orderBy: { providedService: { createdAt: "desc" } },
+      });
+
+      const totalsMap = new Map<
+        string,
+        { productName: string; unit: string; totalQuantity: number; count: number }
+      >();
+      for (const u of usages) {
+        const current = totalsMap.get(u.clinicProduct.id);
+        if (current) {
+          current.totalQuantity = roundQty(current.totalQuantity + u.quantity);
+          current.count += 1;
+        } else {
+          totalsMap.set(u.clinicProduct.id, {
+            productName: u.clinicProduct.name,
+            unit: u.clinicProduct.unit,
+            totalQuantity: roundQty(u.quantity),
+            count: 1,
+          });
+        }
+      }
+
+      return {
+        data: {
+          daysBack,
+          totalUsagesCount: usages.length,
+          totalsByProduct: Array.from(totalsMap.values()).sort(
+            (a, b) => b.totalQuantity - a.totalQuantity
+          ),
+          recentUsages: usages.slice(0, 15).map((u) => ({
+            dateJalali: formatDate(u.providedService.createdAt, "yyyy/MM/dd", {
+              calendarType: "shamsi",
+            }),
+            productName: u.clinicProduct.name,
+            quantity: roundQty(u.quantity),
+            unit: u.clinicProduct.unit,
+            service: `${u.providedService.subService.service.title} - ${u.providedService.subService.title}`,
+            clientName:
+              u.providedService.client.fullName ||
+              u.providedService.client.user.fullName ||
+              "نامشخص",
+            therapist: u.providedService.therapistNameSnapshot || "—",
+          })),
+        },
+      };
+    }
+
+    case "prepare_create_product": {
+      if (!hasPermission(ctx.clinicUser, "finance.inventory")) {
+        return {
+          data: {
+            error: "شما مجوز تعریف یا ویرایش کالای انبار (finance.inventory) را ندارید.",
+          },
+        };
+      }
+
+      const mode = args.mode === "UPDATE" ? "UPDATE" : "CREATE";
+      const rawName = String(args.name || "").trim();
+      const rawCode = args.code ? String(args.code).trim() : undefined;
+      const rawUnit = args.unit ? String(args.unit).trim() : "";
+      const rawPackageUnit = args.packageUnit
+        ? String(args.packageUnit).trim()
+        : "";
+      const rawUnitsPerPkg =
+        args.unitsPerPackage !== undefined ? Number(args.unitsPerPackage) : undefined;
+      const rawThreshold =
+        args.alertThreshold !== undefined ? Number(args.alertThreshold) : undefined;
+
+      const existingProducts = await fetchProductsWithBatches(ctx.clinicId);
+
+      if (mode === "UPDATE") {
+        const lookup = String(args.existingProductQuery || rawName).trim();
+        const match = findBestMatches(
+          lookup,
+          existingProducts,
+          (p) => `${p.name} ${p.code || ""}`,
+          0.55,
+          1
+        )[0]?.item;
+
+        if (!match) {
+          return {
+            data: { error: `کالایی نزدیک به «${lookup}» برای ویرایش یافت نشد.` },
+          };
+        }
+
+        const nextName = rawName || match.name;
+        const nextUnit = rawUnit || match.unit;
+        const nextPackageUnit =
+          rawPackageUnit || match.packageUnit || undefined;
+        const nextUnitsPerPackage = nextPackageUnit
+          ? rawUnitsPerPkg && rawUnitsPerPkg > 1
+            ? roundQty(rawUnitsPerPkg)
+            : match.unitsPerPackage > 1
+            ? match.unitsPerPackage
+            : 1
+          : 1;
+        const nextThreshold =
+          rawThreshold !== undefined && Number.isFinite(rawThreshold)
+            ? Math.max(0, roundQty(rawThreshold))
+            : match.alertThreshold;
+
+        const draftAction: DraftAction = {
+          type: "CREATE_PRODUCT",
+          title: `تایید ویرایش کالا: ${match.name}`,
+          summary: `مشخصات کالای «${nextName}» آماده به‌روزرسانی است.`,
+          payload: {
+            id: match.id,
+            name: nextName,
+            code: rawCode ?? (match.code || undefined),
+            unit: nextUnit,
+            packageUnit: nextPackageUnit,
+            unitsPerPackage: nextUnitsPerPackage,
+            alertThreshold: nextThreshold,
+          },
+        };
+
+        return {
+          data: { status: "DRAFT_READY", mode: "UPDATE", productName: nextName },
+          draftAction,
+        };
+      }
+
+      if (!rawName) {
+        return { data: { error: "نام کالا برای ثبت در انبار الزامی است." } };
+      }
+
+      // بررسی وجود کالای مشابه/تکراری در انبار
+      const targetKey = normalizeForHomonym(rawName);
+      const duplicate = existingProducts.find(
+        (p) => normalizeForHomonym(p.name) === targetKey
+      );
+      if (duplicate) {
+        return {
+          data: {
+            status: "ALREADY_EXISTS",
+            existingProduct: {
+              id: duplicate.id,
+              name: duplicate.name,
+              unit: duplicate.unit,
+              packageUnit: duplicate.packageUnit,
+              unitsPerPackage: duplicate.unitsPerPackage,
+              totalStock: duplicate.totalStock,
+              alertThreshold: duplicate.alertThreshold,
+            },
+            instruction:
+              "این کالا قبلاً در انبار تعریف شده است. از کاربر بپرسید آیا قصد شارژ موجودی (ورود به انبار) آن را دارد یا می‌خواهد مشخصات آن را ویرایش کند.",
+          },
+        };
+      }
+
+      const unit = rawUnit || "عدد";
+      const packageUnit = rawPackageUnit || undefined;
+      const unitsPerPackage =
+        packageUnit && rawUnitsPerPkg && rawUnitsPerPkg > 1
+          ? roundQty(rawUnitsPerPkg)
+          : 1;
+      const alertThreshold =
+        rawThreshold !== undefined && Number.isFinite(rawThreshold)
+          ? Math.max(0, roundQty(rawThreshold))
+          : 5;
+
+      const draftAction: DraftAction = {
+        type: "CREATE_PRODUCT",
+        title: "تایید تعریف کالای جدید در انبار",
+        summary: `کالای «${rawName}» با واحد مصرف «${unit}»${
+          packageUnit && unitsPerPackage > 1
+            ? ` (هر ${packageUnit} = ${unitsPerPackage.toLocaleString("fa-IR")} ${unit})`
+            : ""
+        } آماده ثبت است.`,
+        payload: {
+          name: rawName,
+          code: rawCode,
+          unit,
+          packageUnit,
+          unitsPerPackage,
+          alertThreshold,
+        },
+      };
+
+      return {
+        data: { status: "DRAFT_READY", mode: "CREATE", productName: rawName },
+        draftAction,
+      };
+    }
+
+    case "prepare_stock_in": {
+      if (!hasPermission(ctx.clinicUser, "finance.inventory")) {
+        return {
+          data: {
+            error: "شما مجوز ثبت ورود/شارژ کالا در انبار (finance.inventory) را ندارید.",
+          },
+        };
+      }
+
+      const productQuery = String(args.productQuery || "").trim();
+      const rawQty = Number(args.quantity);
+      if (!productQuery) {
+        return { data: { error: "نام کالا برای ثبت ورود الزامی است." } };
+      }
+      if (!Number.isFinite(rawQty) || rawQty <= 0) {
+        return { data: { error: "تعداد ورودی باید عددی بزرگ‌تر از صفر باشد." } };
+      }
+
+      const exclusiveSubQuery = args.exclusiveSubServiceQuery
+        ? String(args.exclusiveSubServiceQuery).trim()
+        : "";
+      const exclusiveTherapistQuery = args.exclusiveTherapistQuery
+        ? String(args.exclusiveTherapistQuery).trim()
+        : "";
+
+      const [products, subServices, therapists] = await Promise.all([
+        fetchProductsWithBatches(ctx.clinicId),
+        exclusiveSubQuery
+          ? prisma.subService.findMany({
+              where: { service: { clinicId: ctx.clinicId } },
+              select: {
+                id: true,
+                title: true,
+                service: { select: { title: true } },
+              },
+            })
+          : Promise.resolve([]),
+        exclusiveTherapistQuery
+          ? prisma.clinicUser.findMany({
+              where: {
+                clinicId: ctx.clinicId,
+                isActive: true,
+                deletedAt: null,
+                canBeTherapist: true,
+              },
+              select: { id: true, user: { select: { fullName: true } } },
+            })
+          : Promise.resolve([]),
+      ]);
+
+      const matchedProduct = findBestMatches(
+        productQuery,
+        products,
+        (p) => `${p.name} ${p.code || ""}`,
+        0.48,
+        1
+      )[0]?.item;
+
+      if (!matchedProduct) {
+        return {
+          data: {
+            error: `کالایی نزدیک به «${productQuery}» در انبار یافت نشد. ابتدا با prepare_create_product آن را تعریف کنید.`,
+          },
+        };
+      }
+
+      const hasPkg = Boolean(
+        matchedProduct.packageUnit && matchedProduct.unitsPerPackage > 1
+      );
+      const entryMode: "UNIT" | "PACKAGE" = hasPkg
+        ? args.entryMode === "UNIT"
+          ? "UNIT"
+          : "PACKAGE"
+        : "UNIT";
+
+      const purchasePriceMissing =
+        args.purchasePrice === undefined || args.purchasePrice === null;
+      const purchasePrice = purchasePriceMissing
+        ? 0
+        : Math.max(0, Math.round(Number(args.purchasePrice) || 0));
+
+      const rawSellingPrice =
+        args.sellingPrice !== undefined && args.sellingPrice !== null
+          ? Math.round(Number(args.sellingPrice) || 0)
+          : 0;
+      const sellingPrice = rawSellingPrice > 0 ? rawSellingPrice : undefined;
+
+      let expirationDateIso: string | undefined;
+      let expirationDateJalali: string | undefined;
+      let expirationDateWarning: string | undefined;
+      if (args.expirationDateJalali) {
+        const rawExp = String(args.expirationDateJalali).trim();
+        const parsed = parseJalaliOrIsoDate(rawExp, {
+          allowFuture: true,
+          minYear: 2020,
+          maxYear: 2045,
+        });
+        if (parsed) {
+          expirationDateIso = parsed.iso;
+          expirationDateJalali = parsed.jalali;
+        } else {
+          expirationDateWarning = `تاریخ انقضای دریافت‌شده («${rawExp}») معتبر نبود؛ لطفاً از تقویم زیر اصلاح کنید.`;
+        }
+      }
+
+      let exclusiveSubServiceId: string | undefined;
+      let exclusiveSubServiceLabel: string | undefined;
+      if (exclusiveSubQuery && subServices.length > 0) {
+        const sMatch = findBestMatches(
+          exclusiveSubQuery,
+          subServices,
+          (s) => `${s.service.title} ${s.title}`,
+          0.5,
+          1
+        )[0]?.item;
+        if (sMatch) {
+          exclusiveSubServiceId = sMatch.id;
+          exclusiveSubServiceLabel = `${sMatch.service.title} - ${sMatch.title}`;
+        }
+      }
+
+      let exclusiveTherapistId: string | undefined;
+      let exclusiveTherapistName: string | undefined;
+      if (exclusiveTherapistQuery && therapists.length > 0) {
+        const tMatch = findBestMatches(
+          exclusiveTherapistQuery,
+          therapists,
+          (t) => t.user.fullName || "",
+          0.55,
+          1
+        )[0]?.item;
+        if (tMatch) {
+          exclusiveTherapistId = tMatch.id;
+          exclusiveTherapistName = tMatch.user.fullName || "درمانگر";
+        }
+      }
+
+      const modeLabel =
+        entryMode === "PACKAGE" && matchedProduct.packageUnit
+          ? matchedProduct.packageUnit
+          : matchedProduct.unit;
+      const finalUnits =
+        entryMode === "PACKAGE"
+          ? roundQty(rawQty * matchedProduct.unitsPerPackage)
+          : roundQty(rawQty);
+
+      const draftAction: DraftAction = {
+        type: "STOCK_IN",
+        title: "تایید ورود / شارژ کالا به انبار",
+        summary: `ورود ${roundQty(rawQty).toLocaleString("fa-IR")} ${modeLabel} «${matchedProduct.name}»${
+          entryMode === "PACKAGE"
+            ? ` (معادل ${finalUnits.toLocaleString("fa-IR")} ${matchedProduct.unit})`
+            : ""
+        } آماده ثبت است.`,
+        payload: {
+          clinicProductId: matchedProduct.id,
+          productName: matchedProduct.name,
+          unit: matchedProduct.unit,
+          packageUnit: matchedProduct.packageUnit || undefined,
+          unitsPerPackage: matchedProduct.unitsPerPackage,
+          unsettledDeficit: matchedProduct.unsettledDeficit,
+          entryMode,
+          quantity: roundQty(rawQty),
+          purchasePrice,
+          purchasePriceMissing,
+          sellingPrice,
+          expirationDate: expirationDateIso,
+          expirationDateJalali,
+          expirationDateWarning,
+          exclusiveSubServiceId,
+          exclusiveSubServiceLabel,
+          exclusiveTherapistId,
+          exclusiveTherapistName,
+        },
+      };
+
+      return {
+        data: {
+          status: "DRAFT_READY",
+          productName: matchedProduct.name,
+          entryMode,
+          quantity: roundQty(rawQty),
+          finalConsumptionUnits: finalUnits,
+          unit: matchedProduct.unit,
+          unsettledDeficit: matchedProduct.unsettledDeficit,
+          purchasePriceMissing,
+          ...(expirationDateWarning ? { expirationDateWarning } : {}),
+        },
+        draftAction,
+      };
+    }
+
+    case "prepare_stock_out": {
+      if (!hasPermission(ctx.clinicUser, "finance.inventory")) {
+        return {
+          data: {
+            error:
+              "شما مجوز ثبت خروج/کسر کالا از انبار (finance.inventory) را ندارید.",
+          },
+        };
+      }
+
+      const productQuery = String(args.productQuery || "").trim();
+      const rawQty = Number(args.quantity);
+      if (!productQuery) {
+        return { data: { error: "نام کالا برای کسر از موجودی الزامی است." } };
+      }
+      if (!Number.isFinite(rawQty) || rawQty <= 0) {
+        return { data: { error: "مقدار خروجی باید عددی بزرگ‌تر از صفر باشد." } };
+      }
+
+      const products = await fetchProductsWithBatches(ctx.clinicId);
+      const matchedProduct = findBestMatches(
+        productQuery,
+        products,
+        (p) => `${p.name} ${p.code || ""}`,
+        0.48,
+        1
+      )[0]?.item;
+
+      if (!matchedProduct) {
+        return {
+          data: {
+            error: `کالایی نزدیک به «${productQuery}» در انبار یافت نشد.`,
+          },
+        };
+      }
+
+      const hasPkg = Boolean(
+        matchedProduct.packageUnit && matchedProduct.unitsPerPackage > 1
+      );
+      const usePackage = args.entryMode === "PACKAGE" && hasPkg;
+      const finalUnitQty = usePackage
+        ? roundQty(rawQty * matchedProduct.unitsPerPackage)
+        : roundQty(rawQty);
+
+      const conversionNote = usePackage
+        ? `${roundQty(rawQty).toLocaleString("fa-IR")} ${matchedProduct.packageUnit} × ${matchedProduct.unitsPerPackage.toLocaleString("fa-IR")} = ${finalUnitQty.toLocaleString("fa-IR")} ${matchedProduct.unit}`
+        : undefined;
+
+      const rawSellingPrice =
+        args.sellingPrice !== undefined && args.sellingPrice !== null
+          ? Math.round(Number(args.sellingPrice) || 0)
+          : 0;
+      const unitSellingPrice =
+        rawSellingPrice > 0
+          ? usePackage
+            ? Math.round(rawSellingPrice / matchedProduct.unitsPerPackage)
+            : rawSellingPrice
+          : undefined;
+
+      // محاسبه برآورد بهای تمام‌شده بر اساس ترتیب FEFO/FIFO همانند اکشن اصلی
+      let rem = finalUnitQty;
+      let estCost = 0;
+      for (const b of matchedProduct.batches) {
+        if (rem <= 0) break;
+        const take = Math.min(b.quantity, rem);
+        estCost += take * b.purchasePrice;
+        rem -= take;
+      }
+      const estimatedUnitCost =
+        finalUnitQty > 0 && rem === 0 ? Math.round(estCost / finalUnitQty) : 0;
+
+      const reason = String(args.reason || "").trim() || "خروج دستی از انبار";
+
+      const draftAction: DraftAction = {
+        type: "STOCK_OUT",
+        title: "تایید خروج / کسر کالا از انبار",
+        summary: `کسر ${finalUnitQty.toLocaleString("fa-IR")} ${matchedProduct.unit} از «${matchedProduct.name}» (موجودی فعلی: ${matchedProduct.totalStock.toLocaleString("fa-IR")} ${matchedProduct.unit})`,
+        payload: {
+          clinicProductId: matchedProduct.id,
+          productName: matchedProduct.name,
+          unit: matchedProduct.unit,
+          availableStock: matchedProduct.totalStock,
+          quantity: finalUnitQty,
+          conversionNote,
+          estimatedUnitCost,
+          sellingPrice: unitSellingPrice,
+          reason,
+        },
+      };
+
+      return {
+        data: {
+          status: "DRAFT_READY",
+          productName: matchedProduct.name,
+          requestedQuantity: finalUnitQty,
+          availableStock: matchedProduct.totalStock,
+          insufficientStock: finalUnitQty > matchedProduct.totalStock,
+          unit: matchedProduct.unit,
+          estimatedUnitCostToman: estimatedUnitCost,
+        },
+        draftAction,
       };
     }
 
     case "get_today_appointments": {
       if (!hasPermission(ctx.clinicUser, "appointments.view")) {
         return {
-          data: { error: "شما مجوز مشاهده نوبت‌ها (appointments.view) را ندارید." },
+          data: {
+            error: "شما مجوز مشاهده نوبت‌ها (appointments.view) را ندارید.",
+          },
         };
       }
       const dayOffset = Math.min(Math.max(Number(args.dayOffset || 0), 0), 7);
@@ -669,7 +2038,9 @@ export async function executeClinicTool(
     case "prepare_create_client": {
       if (!hasPermission(ctx.clinicUser, "patients.create")) {
         return {
-          data: { error: "شما مجوز ثبت پرونده جدید (patients.create) را ندارید." },
+          data: {
+            error: "شما مجوز ثبت پرونده جدید (patients.create) را ندارید.",
+          },
         };
       }
 
@@ -697,7 +2068,6 @@ export async function executeClinicTool(
         return { data: { error: "نام و نام خانوادگی مراجع الزامی است." } };
       }
 
-      // ۱. اگر شماره موبایل وارد شده باشد، اعتبارسنجی و بررسی تکراری بودن انجام می‌شود
       let cleanPhone = "";
       if (!noPhone && rawPhone) {
         if (!isValidIranPhone(rawPhone)) {
@@ -730,7 +2100,6 @@ export async function executeClinicTool(
         }
       }
 
-      // ۲. اعتبارسنجی کد ملی (رقم کنترل) و بررسی تکراری بودن
       if (!noNationalId && rawNationalId) {
         if (!isValidIranNationalId(rawNationalId)) {
           return {
@@ -759,7 +2128,6 @@ export async function executeClinicTool(
         }
       }
 
-      // ۳. بررسی دقیق هم‌نام در کلینیک -> فقط دریافت اسم مستعار
       if (!nickname) {
         const homonyms = await findHomonymClients(ctx.clinicId, fullName);
         if (homonyms.length > 0) {
@@ -779,7 +2147,6 @@ export async function executeClinicTool(
         }
       }
 
-      // ۴. الزام به داشتن شماره موبایل (مگر اینکه کاربر صراحتا گفته باشد شماره ندارد)
       if (!noPhone && !cleanPhone) {
         return {
           data: {
@@ -791,12 +2158,15 @@ export async function executeClinicTool(
         };
       }
 
-      // ۵. تبدیل تاریخ تولد شمسی — در صورت نامعتبر بودن، کارت مسدود نمی‌شود و کاربر در تقویم اصلاح می‌کند
       let birthDateIso: string | undefined;
       let birthDateJalali: string | undefined;
       let birthDateWarning: string | undefined;
       if (rawBirthDate) {
-        const parsed = parseJalaliOrIsoBirthDate(rawBirthDate);
+        const parsed = parseJalaliOrIsoDate(rawBirthDate, {
+          allowFuture: false,
+          minYear: 1940,
+          maxYear: 2100,
+        });
         if (parsed) {
           birthDateIso = parsed.iso;
           birthDateJalali = parsed.jalali;
@@ -805,7 +2175,6 @@ export async function executeClinicTool(
         }
       }
 
-      // ۶. تشخیص معرف (پرسنل، مراجع موجود یا نحوه آشنایی مثل اینستاگرام)
       let referrerType: "CLIENT" | "STAFF" | "NONE" = "NONE";
       let referrerId: string | undefined;
       let referrerLabel: string | undefined;
