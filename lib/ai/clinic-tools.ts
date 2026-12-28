@@ -6,6 +6,7 @@ import {
   type StaffAccessProfile,
 } from "@/lib/permissions";
 import { findBestMatches, normalizePersianText } from "@/lib/ai/fuzzy-match";
+import { calculateInvoiceFinancials } from "@/lib/domain/accounting/invoice-calculator";
 
 export interface ClinicToolContext {
   clinicId: string;
@@ -22,11 +23,13 @@ export type PaymentMethodType =
 
 export interface DraftPaymentItem {
   paymentMethod: PaymentMethodType;
-  amount: number;
+  amount: number; // برای CREDIT: اصل مبلغ (principal) بدون کارمزد
   terminalId?: string;
   terminalName?: string;
   creditProviderId?: string;
   creditProviderTitle?: string;
+  creditClientFee?: number;
+  creditTotalCharge?: number;
 }
 
 export type DraftAction =
@@ -48,11 +51,24 @@ export type DraftAction =
       payload: {
         clientId: string;
         clientName: string;
+        serviceId: string;
         subServiceId: string;
         subServiceTitle: string;
         therapistId?: string;
         therapistName?: string;
         finalPrice: number;
+        discountAmount: number;
+        discountReason?: string;
+        extraChargeAmount: number;
+        extraChargeReason?: string;
+        depositAmount: number;
+        depositServiceTitle?: string;
+        applyTax: boolean;
+        taxAmount: number;
+        creditFeeTotal: number;
+        invoiceFinalTotal: number;
+        paidSum: number;
+        remaining: number;
         description?: string;
         payments: DraftPaymentItem[];
       };
@@ -147,7 +163,7 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
     function: {
       name: "prepare_create_service",
       description:
-        "آماده‌سازی پیش‌نویس ثبت خدمت انجام‌شده، فاکتور و پرداخت‌های تک‌مرحله‌ای یا ترکیبی (نقد، کارتخوان، کارت‌به‌کارت، کیف پول، اعتباری/اسنپ‌پی) برای یک مراجع.",
+        "آماده‌سازی پیش‌نویس ثبت خدمت، فاکتور، تخفیف، اضافه‌دریافتی، بیعانه و پرداخت‌های تک‌مرحله‌ای یا ترکیبی (نقد، کارتخوان، کارت‌به‌کارت، کیف پول، اعتباری/اسنپ‌پی) با محاسبه خودکار کارمزد اعتباری و مالیات.",
       parameters: {
         type: "object",
         properties: {
@@ -166,12 +182,31 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
           customPrice: {
             type: "number",
             description:
-              "مبلغ کل دلخواه به تومان (فقط اگر کاربر قیمت خاصی برای کل خدمت گفت؛ در غیر این صورت خالی بگذار تا قیمت پیش‌فرض سرویس خوانده شود)",
+              "مبلغ کل دلخواه خدمت به تومان کامل (فقط اگر کاربر قیمت خاصی گفت؛ در غیر این صورت خالی بگذار تا قیمت پیش‌فرض سرویس خوانده شود)",
+          },
+          discountAmount: {
+            type: "number",
+            description: "مبلغ تخفیف به تومان کامل در صورت ذکر شدن",
+          },
+          discountReason: { type: "string", description: "دلیل تخفیف" },
+          extraChargeAmount: {
+            type: "number",
+            description: "مبلغ اضافه‌دریافتی / هزینه جانبی به تومان کامل",
+          },
+          extraChargeReason: { type: "string", description: "دلیل اضافه‌دریافتی" },
+          depositAmount: {
+            type: "number",
+            description:
+              "مبلغ بیعانه برای شارژ کیف پول مراجع به تومان کامل در صورت ذکر شدن",
+          },
+          applyTax: {
+            type: "boolean",
+            description: "آیا مالیات بر ارزش افزوده اعمال شود؟",
           },
           description: { type: "string", description: "توضیحات تکمیلی" },
           payments: {
             type: "array",
-            description: "لیست پرداخت‌های انجام‌شده توسط مراجع (پشتیبانی از پرداخت ترکیبی)",
+            description: "لیست پرداخت‌های انجام‌شده توسط مراجع",
             items: {
               type: "object",
               properties: {
@@ -184,7 +219,7 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
                 amount: {
                   type: "number",
                   description:
-                    "مبلغ این بخش به تومان کامل (مثلا 500000 برای ۵۰۰ هزار تومان). اگر کاربر گفت 'بقیه'، 0 بگذار و isRemainder را true کن.",
+                    "مبلغ این بخش به تومان کامل. اگر کاربر گفت 'بقیه'، 0 بگذار و isRemainder را true کن.",
                 },
                 isRemainder: {
                   type: "boolean",
@@ -445,10 +480,10 @@ export async function executeClinicTool(
     }
 
     case "prepare_create_service": {
-      if (!hasPermission(ctx.clinicUser, "finance.accounting")) {
+      if (!hasPermission(ctx.clinicUser, "services.create")) {
         return {
           data: {
-            error: "شما مجوز ثبت خدمت و فاکتور (finance.accounting) را ندارید.",
+            error: "شما مجوز ثبت خدمت و فاکتور (services.create) را ندارید.",
           },
         };
       }
@@ -462,6 +497,19 @@ export async function executeClinicTool(
         typeof args.customPrice === "number" && args.customPrice > 0
           ? Math.round(args.customPrice)
           : undefined;
+      const discountAmount = Math.max(0, Math.round(Number(args.discountAmount) || 0));
+      const discountReason = args.discountReason
+        ? String(args.discountReason).trim()
+        : undefined;
+      const extraChargeAmount = Math.max(
+        0,
+        Math.round(Number(args.extraChargeAmount) || 0)
+      );
+      const extraChargeReason = args.extraChargeReason
+        ? String(args.extraChargeReason).trim()
+        : undefined;
+      let depositAmount = Math.max(0, Math.round(Number(args.depositAmount) || 0));
+      const applyTax = Boolean(args.applyTax);
       const description = args.description
         ? String(args.description).trim()
         : undefined;
@@ -475,52 +523,64 @@ export async function executeClinicTool(
           }>)
         : [];
 
-      const [clientMatches, allSubServices, therapists, terminals, creditProviders] =
-        await Promise.all([
-          fuzzyFindClients(ctx.clinicId, clientQuery),
-          prisma.subService.findMany({
-            where: { service: { clinicId: ctx.clinicId } },
-            select: {
-              id: true,
-              title: true,
-              price: true,
-              service: { select: { title: true } },
-            },
-          }),
-          therapistQuery
-            ? prisma.clinicUser.findMany({
-                where: {
-                  clinicId: ctx.clinicId,
-                  isActive: true,
-                  deletedAt: null,
-                  canBeTherapist: true,
-                },
-                select: { id: true, user: { select: { fullName: true } } },
-              })
-            : Promise.resolve([]),
-          rawPayments.some((p) => p.method === "POS")
-            ? prisma.paymentTerminal.findMany({
-                where: { clinicId: ctx.clinicId, isActive: true },
-                select: {
-                  id: true,
-                  name: true,
-                  bankAccount: { select: { bankName: true } },
-                },
-              })
-            : Promise.resolve([]),
-          rawPayments.some((p) => p.method === "CREDIT")
-            ? prisma.clinicCreditProvider.findMany({
-                where: { clinicId: ctx.clinicId, isActive: true },
-                select: { id: true, title: true },
-              })
-            : Promise.resolve([]),
-        ]);
+      const [
+        clinic,
+        clientMatches,
+        allSubServices,
+        therapists,
+        terminals,
+        creditProviders,
+      ] = await Promise.all([
+        prisma.clinic.findUnique({
+          where: { id: ctx.clinicId },
+          select: { vatPercent: true },
+        }),
+        fuzzyFindClients(ctx.clinicId, clientQuery),
+        prisma.subService.findMany({
+          where: { service: { clinicId: ctx.clinicId } },
+          select: {
+            id: true,
+            serviceId: true,
+            title: true,
+            price: true,
+            service: { select: { title: true, taxEnabled: true } },
+          },
+        }),
+        therapistQuery
+          ? prisma.clinicUser.findMany({
+              where: {
+                clinicId: ctx.clinicId,
+                isActive: true,
+                deletedAt: null,
+                canBeTherapist: true,
+              },
+              select: { id: true, user: { select: { fullName: true } } },
+            })
+          : Promise.resolve([]),
+        prisma.paymentTerminal.findMany({
+          where: { clinicId: ctx.clinicId, isActive: true },
+          select: {
+            id: true,
+            name: true,
+            bankAccount: { select: { bankName: true } },
+          },
+        }),
+        prisma.clinicCreditProvider.findMany({
+          where: { clinicId: ctx.clinicId, isActive: true },
+          select: {
+            id: true,
+            title: true,
+            commissionPercent: true,
+            clientFeePercent: true,
+          },
+        }),
+      ]);
 
       const bestClient = clientMatches[0]?.item;
       if (!bestClient) {
         return {
           data: {
-            error: `مراجعی نزدیک به «${clientQuery}» در کلینیک پیدا نشد. ابتدا پرونده او را ثبت کنید.`,
+            error: `مراجعی نزدیک به «${clientQuery}» در کلینیک پیدا نشد.`,
           },
         };
       }
@@ -559,15 +619,48 @@ export async function executeClinicTool(
       }
 
       const finalPrice = customPrice ?? bestSubService.price;
+      const subServiceTitle = `${bestSubService.service.title} - ${bestSubService.title}`;
 
-      // محاسبه پرداخت‌های ترکیبی و تخصیص خودکار «بقیه مبلغ»
+      // ۱. محاسبه اولیه بدون پرداخت برای دانستن مبلغ پایه فاکتور (شامل تخفیف، اضافه‌دریافتی، بیعانه و مالیات)
+      const preCalc = calculateInvoiceFinancials({
+        services: [
+          {
+            finalPrice,
+            taxEnabled: bestSubService.service.taxEnabled,
+            consumables: [],
+          },
+        ],
+        discountAmount,
+        extraChargeAmount,
+        depositAmount,
+        depositServiceSelected: depositAmount > 0,
+        vatPercent: clinic?.vatPercent ?? 0,
+        applyTax,
+        payments: [],
+        remainingMode: "DEBT",
+        installments: [],
+        creditProviders,
+        clientWalletBalance: bestClient.walletBalance,
+        hasActiveTerminals: terminals.length > 0,
+      });
+
       const fixedSum = rawPayments.reduce((sum, p) => {
         if (p.isRemainder) return sum;
         const amt = Number(p.amount) || 0;
         return sum + (amt > 0 ? Math.round(amt) : 0);
       }, 0);
 
-      let remaining = Math.max(0, finalPrice - fixedSum);
+      // اگر کاربر اضافه پرداخت کرده باشد و بیعانه نگفته باشد، مابه‌التفاوت خودکار به عنوان بیعانه (شارژ کیف پول) لحاظ می‌شود
+      if (
+        !rawPayments.some((p) => p.isRemainder) &&
+        fixedSum > preCalc.baseTotalBeforeCreditFee &&
+        depositAmount === 0
+      ) {
+        depositAmount = fixedSum - preCalc.baseTotalBeforeCreditFee;
+      }
+
+      const baseTotal = preCalc.baseTotalBeforeCreditFee + (depositAmount > 0 && preCalc.depositAmount === 0 ? depositAmount : 0);
+      let remainingPrincipal = Math.max(0, baseTotal - fixedSum);
       const resolvedPayments: DraftPaymentItem[] = [];
 
       for (const p of rawPayments) {
@@ -577,10 +670,10 @@ export async function executeClinicTool(
             ? p.method
             : "CASH";
 
-        let amount = p.isRemainder ? remaining : Math.round(Number(p.amount) || 0);
-        if (p.isRemainder) {
-          remaining = 0;
-        }
+        const amount = p.isRemainder
+          ? remainingPrincipal
+          : Math.round(Number(p.amount) || 0);
+        if (p.isRemainder) remainingPrincipal = 0;
         if (amount <= 0) continue;
 
         const item: DraftPaymentItem = {
@@ -620,34 +713,96 @@ export async function executeClinicTool(
         resolvedPayments.push(item);
       }
 
+      // ۲. محاسبه دقیق نهایی با موتور رسمی پروژه (شامل کارمزد سرویس اعتباری مثل اسنپ‌پی)
+      const finalCalc = calculateInvoiceFinancials({
+        services: [
+          {
+            finalPrice,
+            taxEnabled: bestSubService.service.taxEnabled,
+            consumables: [],
+          },
+        ],
+        discountAmount,
+        extraChargeAmount,
+        depositAmount,
+        depositServiceSelected: depositAmount > 0,
+        vatPercent: clinic?.vatPercent ?? 0,
+        applyTax,
+        payments: resolvedPayments.map((p) => ({
+          paymentMethod: p.paymentMethod,
+          amount: p.amount,
+          terminalId: p.terminalId ?? null,
+          creditProviderId: p.creditProviderId ?? null,
+        })),
+        remainingMode: "DEBT",
+        installments: [],
+        creditProviders,
+        clientWalletBalance: bestClient.walletBalance,
+        hasActiveTerminals: terminals.length > 0,
+      });
+
+      const enrichedPayments: DraftPaymentItem[] = resolvedPayments.map(
+        (p, idx) => {
+          const cb = finalCalc.creditBreakdown[idx];
+          return cb
+            ? {
+                ...p,
+                creditClientFee: cb.clientFee,
+                creditTotalCharge: cb.totalCharge,
+              }
+            : p;
+        }
+      );
+
       const clientName =
         bestClient.fullName || bestClient.user.fullName || "بدون نام";
-      const subServiceTitle = `${bestSubService.service.title} - ${bestSubService.title}`;
 
       const draftAction: DraftAction = {
         type: "CREATE_SERVICE",
-        title: "تایید ثبت خدمت و پرداخت‌ها",
-        summary: `خدمت «${subServiceTitle}» برای «${clientName}» به مبلغ ${finalPrice.toLocaleString("fa-IR")} تومان آماده ثبت است.`,
+        title: "تایید ثبت خدمت و فاکتور",
+        summary: `خدمت «${subServiceTitle}» برای «${clientName}» — جمع کل با احتساب کارمزد/تخفیف: ${finalCalc.finalTotal.toLocaleString("fa-IR")} تومان`,
         payload: {
           clientId: bestClient.id,
           clientName,
+          serviceId: bestSubService.serviceId,
           subServiceId: bestSubService.id,
           subServiceTitle,
           therapistId: bestTherapist?.id,
           therapistName: bestTherapist?.name,
           finalPrice,
+          discountAmount: finalCalc.discountAmount,
+          discountReason,
+          extraChargeAmount: finalCalc.extraChargeAmount,
+          extraChargeReason,
+          depositAmount: finalCalc.depositAmount,
+          depositServiceTitle:
+            finalCalc.depositAmount > 0 ? subServiceTitle : undefined,
+          applyTax,
+          taxAmount: finalCalc.taxAmount,
+          creditFeeTotal: finalCalc.creditFeeTotal,
+          invoiceFinalTotal: finalCalc.finalTotal,
+          paidSum: finalCalc.paidSum,
+          remaining: finalCalc.remaining,
           description,
-          payments: resolvedPayments,
+          payments: enrichedPayments,
         },
       };
 
       return {
         data: {
           status: "DRAFT_READY",
+          validationError: finalCalc.validationError,
           matchedClient: clientName,
           matchedService: subServiceTitle,
-          finalPrice,
-          payments: resolvedPayments,
+          baseServicePrice: finalPrice,
+          discountAmount: finalCalc.discountAmount,
+          extraChargeAmount: finalCalc.extraChargeAmount,
+          depositAmount: finalCalc.depositAmount,
+          creditFeeTotal: finalCalc.creditFeeTotal,
+          invoiceFinalTotal: finalCalc.finalTotal,
+          paidSum: finalCalc.paidSum,
+          remaining: finalCalc.remaining,
+          payments: enrichedPayments,
         },
         draftAction,
       };

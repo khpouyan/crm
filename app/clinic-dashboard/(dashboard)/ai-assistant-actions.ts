@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
+import { saveMultiServiceInvoiceAction } from "@/app/clinic-dashboard/(dashboard)/clients/actions";
 import type { DraftPaymentItem } from "@/lib/ai/clinic-tools";
 
 export async function confirmAiCreateClient(input: {
@@ -100,164 +101,70 @@ export async function confirmAiCreateClient(input: {
   }
 }
 
+/**
+ * اتصال مستقیم به هسته رسمی saveMultiServiceInvoiceAction
+ * (شامل کارمزد اسنپ‌پی/اعتباری، بیعانه کیف پول، تخفیف، اضافه‌دریافتی، مالیات، کش‌بک، انبار و اعلان‌ها)
+ */
 export async function confirmAiCreateService(input: {
   clientId: string;
+  serviceId: string;
   subServiceId: string;
+  subServiceTitle: string;
   therapistId?: string;
-  therapistName?: string;
   finalPrice: number;
+  discountAmount?: number;
+  discountReason?: string;
+  extraChargeAmount?: number;
+  extraChargeReason?: string;
+  depositAmount?: number;
+  depositServiceTitle?: string;
+  applyTax?: boolean;
   description?: string;
   payments?: DraftPaymentItem[];
 }) {
-  try {
-    const ctx = await getCurrentClinicContext();
-    if (!ctx) return { success: false, error: "دسترسی غیرمجاز" };
-    if (!hasPermission(ctx.clinicUser, "finance.accounting")) {
-      return { success: false, error: "مجوز ثبت خدمت و فاکتور ندارید." };
-    }
+  const nowIso = new Date().toISOString();
 
-    const price = Math.max(0, Math.round(Number(input.finalPrice) || 0));
-    const validPayments = (input.payments || [])
-      .map((p) => ({
-        ...p,
-        amount: Math.max(0, Math.round(Number(p.amount) || 0)),
-      }))
-      .filter((p) => p.amount > 0);
-
-    const paidAmount = validPayments.reduce((sum, p) => sum + p.amount, 0);
-    const invoiceStatus =
-      paidAmount >= price && price > 0
-        ? "PAID"
-        : paidAmount > 0
-        ? "PARTIAL"
-        : "UNPAID";
-
-    const result = await prisma.$transaction(async (tx) => {
-      const [client, subService] = await Promise.all([
-        tx.client.findFirst({
-          where: { id: input.clientId, clinicId: ctx.clinicId },
-          select: { id: true, walletBalance: true },
-        }),
-        tx.subService.findFirst({
-          where: {
-            id: input.subServiceId,
-            service: { clinicId: ctx.clinicId },
-          },
-          select: { id: true },
-        }),
-      ]);
-
-      if (!client) throw new Error("مراجع یافت نشد.");
-      if (!subService) throw new Error("خدمت انتخاب‌شده یافت نشد.");
-
-      const walletDeduction = validPayments
-        .filter((p) => p.paymentMethod === "WALLET")
-        .reduce((sum, p) => sum + p.amount, 0);
-
-      if (walletDeduction > client.walletBalance) {
-        throw new Error(
-          `موجودی کیف پول مراجع (${client.walletBalance.toLocaleString("fa-IR")} تومان) کافی نیست.`
-        );
-      }
-
-      let nextInvoiceNumber: number | null = null;
-      if (ctx.clinic.invoiceNumberAutoEnabled) {
-        const lastInv = await tx.invoice.findFirst({
-          where: { clinicId: ctx.clinicId, invoiceNumber: { not: null } },
-          orderBy: { invoiceNumber: { sort: "desc", nulls: "last" } },
-          select: { invoiceNumber: true },
-        });
-        nextInvoiceNumber = Math.max(
-          (lastInv?.invoiceNumber ?? 0) + 1,
-          ctx.clinic.invoiceNumberStartFrom
-        );
-      }
-
-      const invoice = await tx.invoice.create({
-        data: {
-          clinicId: ctx.clinicId,
-          clientId: client.id,
-          invoiceNumber: nextInvoiceNumber,
-          subTotalAmount: price,
-          totalAmount: price,
-          status: invoiceStatus,
-          paidAmount,
-        },
-      });
-
-      const providedService = await tx.providedService.create({
-        data: {
-          invoiceId: invoice.id,
-          clientId: client.id,
-          subServiceId: subService.id,
-          therapistId: input.therapistId || null,
-          therapistNameSnapshot: input.therapistName || null,
-          createdById: ctx.clinicUserId,
-          finalPrice: price,
-          clinicNetProfit: price,
-          description: input.description || null,
-        },
-      });
-
-      for (const p of validPayments) {
-        await tx.payment.create({
-          data: {
-            invoiceId: invoice.id,
-            amount: p.amount,
-            paymentMethod: p.paymentMethod,
-            terminalId: p.paymentMethod === "POS" ? p.terminalId || null : null,
-            creditProviderId:
-              p.paymentMethod === "CREDIT" ? p.creditProviderId || null : null,
-            creditProvider:
-              p.paymentMethod === "CREDIT"
-                ? p.creditProviderTitle || null
-                : null,
-            creditPrincipal: p.paymentMethod === "CREDIT" ? p.amount : 0,
-            status: "COMPLETED",
-          },
-        });
-      }
-
-      if (walletDeduction > 0) {
-        await tx.client.update({
-          where: { id: client.id },
-          data: { walletBalance: { decrement: walletDeduction } },
-        });
-        await tx.walletTransaction.create({
-          data: {
-            clientId: client.id,
-            type: "DEBIT",
-            source: "INVOICE_PAYMENT",
-            amount: walletDeduction,
-            paymentMethod: "WALLET",
-            invoiceId: invoice.id,
-            description: `پرداخت فاکتور شماره ${nextInvoiceNumber ?? invoice.id}`,
-            createdById: ctx.clinicUserId,
-          },
-        });
-      }
-
-      return {
-        invoiceId: invoice.id,
-        invoiceNumber: nextInvoiceNumber,
-        providedServiceId: providedService.id,
-      };
-    });
-
-    revalidatePath("/clinic-dashboard/accounting");
-    revalidatePath("/clinic-dashboard/clients");
-
-    return {
-      success: true,
-      invoiceId: result.invoiceId,
-      invoiceNumber: result.invoiceNumber,
-    };
-  } catch (error) {
-    console.error("confirmAiCreateService error:", error);
-    return {
-      success: false,
-      error:
-        error instanceof Error ? error.message : "خطا در ثبت نهایی خدمت و فاکتور",
-    };
-  }
+  return saveMultiServiceInvoiceAction({
+    clientId: input.clientId,
+    services: [
+      {
+        serviceId: input.serviceId,
+        subServiceId: input.subServiceId,
+        performedAt: nowIso,
+        finalPrice: Math.max(0, Math.round(Number(input.finalPrice) || 0)),
+        attributes: [],
+        therapistId: input.therapistId || null,
+        assistantIds: [],
+        referrerType: "NONE",
+        referrerId: null,
+        description: input.description,
+        consumables: [],
+      },
+    ],
+    discountAmount: Math.max(0, Math.round(Number(input.discountAmount) || 0)),
+    discountReason: input.discountReason,
+    discountCodeId: null,
+    extraChargeAmount: Math.max(
+      0,
+      Math.round(Number(input.extraChargeAmount) || 0)
+    ),
+    extraChargeReason: input.extraChargeReason,
+    applyTax: Boolean(input.applyTax),
+    depositAmount: Math.max(0, Math.round(Number(input.depositAmount) || 0)),
+    depositServiceTitle:
+      (input.depositAmount || 0) > 0
+        ? input.depositServiceTitle || input.subServiceTitle
+        : undefined,
+    paidAt: nowIso,
+    payments: (input.payments || []).map((p) => ({
+      paymentMethod: p.paymentMethod,
+      amount: Math.max(0, Math.round(Number(p.amount) || 0)),
+      terminalId: p.terminalId || null,
+      creditProviderId: p.creditProviderId || null,
+      creditProvider: p.creditProviderTitle || null,
+      trackingCode: null,
+    })),
+    remainingMode: "DEBT",
+    installments: [],
+  });
 }

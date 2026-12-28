@@ -144,7 +144,7 @@ export function VoiceAssistantTrigger() {
         if (res.success) {
           toast.success(
             res.invoiceNumber
-              ? `خدمت و فاکتور شماره ${res.invoiceNumber} ثبت شد.`
+              ? `خدمت و فاکتور شماره ${res.invoiceNumber} با موفقیت ثبت شد.`
               : "خدمت و فاکتور با موفقیت ثبت شد."
           );
           setDraftAction(null);
@@ -303,9 +303,6 @@ export function VoiceAssistantTrigger() {
                     <CheckCircle2 className="size-4 text-emerald-600" />
                     <span>{draftAction.title}</span>
                   </div>
-                  <p className="mb-3 text-xs text-muted-foreground">
-                    {draftAction.summary}
-                  </p>
                   <div className="space-y-1.5 text-xs">
                     <div>
                       <span className="text-muted-foreground">مراجع: </span>
@@ -319,38 +316,56 @@ export function VoiceAssistantTrigger() {
                         {draftAction.payload.subServiceTitle}
                       </span>
                     </div>
-                    {draftAction.payload.therapistName && (
-                      <div>
-                        <span className="text-muted-foreground">انجام‌دهنده: </span>
-                        <span className="font-medium">
-                          {draftAction.payload.therapistName}
+                    <div>
+                      <span className="text-muted-foreground">مبلغ پایه خدمت: </span>
+                      <span className="font-medium">
+                        {draftAction.payload.finalPrice.toLocaleString("fa-IR")} تومان
+                      </span>
+                    </div>
+                    {draftAction.payload.discountAmount > 0 && (
+                      <div className="text-rose-600">
+                        <span>تخفیف: </span>
+                        <span>
+                          -{draftAction.payload.discountAmount.toLocaleString("fa-IR")} تومان
                         </span>
                       </div>
                     )}
+                    {draftAction.payload.extraChargeAmount > 0 && (
+                      <div>
+                        <span className="text-muted-foreground">اضافه‌دریافتی: </span>
+                        <span>
+                          +{draftAction.payload.extraChargeAmount.toLocaleString("fa-IR")} تومان
+                        </span>
+                      </div>
+                    )}
+                    {draftAction.payload.depositAmount > 0 && (
+                      <div className="text-blue-600">
+                        <span>بیعانه (شارژ کیف پول): </span>
+                        <span>
+                          +{draftAction.payload.depositAmount.toLocaleString("fa-IR")} تومان
+                        </span>
+                      </div>
+                    )}
+                    {draftAction.payload.creditFeeTotal > 0 && (
+                      <div className="text-amber-700">
+                        <span>کارمزد سرویس اعتباری (سهم مراجع): </span>
+                        <span>
+                          +{draftAction.payload.creditFeeTotal.toLocaleString("fa-IR")} تومان
+                        </span>
+                      </div>
+                    )}
+                    <div className="border-t pt-1.5 font-semibold">
+                      <span>جمع کل فاکتور: </span>
+                      <span>
+                        {draftAction.payload.invoiceFinalTotal.toLocaleString("fa-IR")} تومان
+                      </span>
+                    </div>
                   </div>
-
-                  <Field className="mt-3">
-                    <FieldLabel>مبلغ کل فاکتور (تومان)</FieldLabel>
-                    <Input
-                      type="number"
-                      dir="ltr"
-                      value={draftAction.payload.finalPrice}
-                      onChange={(e) =>
-                        setDraftAction({
-                          ...draftAction,
-                          payload: {
-                            ...draftAction.payload,
-                            finalPrice: Number(e.target.value) || 0,
-                          },
-                        })
-                      }
-                    />
-                  </Field>
 
                   {draftAction.payload.payments.length > 0 && (
                     <div className="mt-3 space-y-2 rounded-lg border bg-background/80 p-3">
                       <div className="text-xs font-semibold">
-                        جزئیات پرداخت‌های ترکیبی:
+                        جزئیات پرداخت‌ها:
                       </div>
                       {draftAction.payload.payments.map((p, idx) => (
                         <div
@@ -364,31 +379,15 @@ export function VoiceAssistantTrigger() {
                             {(p.terminalName || p.creditProviderTitle) && (
                               <span className="text-[11px] text-muted-foreground">
                                 {p.terminalName || p.creditProviderTitle}
+                                {p.creditClientFee
+                                  ? ` (+${p.creditClientFee.toLocaleString("fa-IR")} کارمزد)`
+                                  : ""}
                               </span>
                             )}
                           </div>
-                          <Input
-                            type="number"
-                            dir="ltr"
-                            className="h-8 w-32 text-xs"
-                            value={p.amount}
-                            onChange={(e) => {
-                              const nextPayments = [
-                                ...draftAction.payload.payments,
-                              ];
-                              nextPayments[idx] = {
-                                ...nextPayments[idx],
-                                amount: Number(e.target.value) || 0,
-                              };
-                              setDraftAction({
-                                ...draftAction,
-                                payload: {
-                                  ...draftAction.payload,
-                                  payments: nextPayments,
-                                },
-                              });
-                            }}
-                          />
+                          <span className="font-medium" dir="ltr">
+                            {(p.creditTotalCharge ?? p.amount).toLocaleString("fa-IR")} ت
+                          </span>
                         </div>
                       ))}
                     </div>
@@ -401,7 +400,7 @@ export function VoiceAssistantTrigger() {
                     onClick={handleConfirmDraft}
                   >
                     {isConfirming && <Loader2 className="size-4 animate-spin" />}
-                    تایید و ثبت نهایی خدمت و پرداخت‌ها
+                    تایید و ثبت نهایی خدمت و فاکتور
                   </Button>
                 </div>
               )}
