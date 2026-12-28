@@ -1,0 +1,1560 @@
+<files>
+
+<file path="lib/ai/clinic-tools.ts">
+import type { ChatCompletionTool } from "openai/resources/chat/completions";
+import { prisma } from "@/lib/core/prisma";
+import {
+  hasPermission,
+  buildProvidedServiceScopeFilter,
+  type StaffAccessProfile,
+} from "@/lib/permissions";
+import { findBestMatches, normalizePersianText } from "@/lib/ai/fuzzy-match";
+
+export interface ClinicToolContext {
+  clinicId: string;
+  clinicUserId: string;
+  clinicUser: StaffAccessProfile;
+}
+
+export type PaymentMethodType =
+  | "CASH"
+  | "POS"
+  | "CARD_TO_CARD"
+  | "WALLET"
+  | "CREDIT";
+
+export interface DraftPaymentItem {
+  paymentMethod: PaymentMethodType;
+  amount: number;
+  terminalId?: string;
+  terminalName?: string;
+  creditProviderId?: string;
+  creditProviderTitle?: string;
+}
+
+export type DraftAction =
+  | {
+      type: "CREATE_CLIENT";
+      title: string;
+      summary: string;
+      payload: {
+        fullName: string;
+        phone: string;
+        gender?: "MALE" | "FEMALE" | "NONE";
+        notes?: string;
+      };
+    }
+  | {
+      type: "CREATE_SERVICE";
+      title: string;
+      summary: string;
+      payload: {
+        clientId: string;
+        clientName: string;
+        subServiceId: string;
+        subServiceTitle: string;
+        therapistId?: string;
+        therapistName?: string;
+        finalPrice: number;
+        description?: string;
+        payments: DraftPaymentItem[];
+      };
+    };
+
+export interface ToolExecutionResult {
+  data: unknown;
+  draftAction?: DraftAction;
+}
+
+export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
+  {
+    type: "function",
+    function: {
+      name: "search_clients",
+      description:
+        "جستجوی هوشمند (حتی با غلط املایی صوتی) در مراجعین کلینیک بر اساس نام، شماره موبایل یا شماره پرونده.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "نام، نام خانوادگی، شماره موبایل یا شماره پرونده",
+          },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_financial_summary",
+      description:
+        "دریافت گزارش مالی شامل تعداد فاکتورها، مجموع درآمد، مبلغ پرداخت‌شده و سود خالص کلینیک در یک بازه زمانی.",
+      parameters: {
+        type: "object",
+        properties: {
+          daysBack: {
+            type: "number",
+            description: "تعداد روزهای گذشته (1 برای امروز، 7 هفته، 30 ماه). پیش‌فرض 30.",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_low_stock_products",
+      description:
+        "دریافت لیست کالاهای مصرفی انبار که موجودی آن‌ها کمتر یا مساوی حد هشدار است.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_today_appointments",
+      description: "دریافت لیست نوبت‌های ثبت‌شده برای امروز یا فردا در کلینیک.",
+      parameters: {
+        type: "object",
+        properties: {
+          dayOffset: {
+            type: "number",
+            description: "0 برای امروز، 1 برای فردا. پیش‌فرض 0.",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "prepare_create_client",
+      description:
+        "آماده‌سازی پیش‌نویس ثبت پرونده جدید برای یک مراجع (فقط کارت تایید می‌سازد).",
+      parameters: {
+        type: "object",
+        properties: {
+          fullName: { type: "string", description: "نام و نام خانوادگی مراجع" },
+          phone: { type: "string", description: "شماره موبایل ۱۱ رقمی" },
+          gender: { type: "string", enum: ["MALE", "FEMALE", "NONE"] },
+          notes: { type: "string" },
+        },
+        required: ["fullName", "phone"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "prepare_create_service",
+      description:
+        "آماده‌سازی پیش‌نویس ثبت خدمت انجام‌شده، فاکتور و پرداخت‌های تک‌مرحله‌ای یا ترکیبی (نقد، کارتخوان، کارت‌به‌کارت، کیف پول، اعتباری/اسنپ‌پی) برای یک مراجع.",
+      parameters: {
+        type: "object",
+        properties: {
+          clientQuery: {
+            type: "string",
+            description: "نام، شماره موبایل یا شماره پرونده مراجع",
+          },
+          serviceQuery: {
+            type: "string",
+            description: "نام خدمت یا زیرسرویس انجام‌شده (مثلا بوتاکس)",
+          },
+          therapistQuery: {
+            type: "string",
+            description: "نام پزشک یا اپراتور انجام‌دهنده در صورت ذکر شدن",
+          },
+          customPrice: {
+            type: "number",
+            description:
+              "مبلغ کل دلخواه به تومان (فقط اگر کاربر قیمت خاصی برای کل خدمت گفت؛ در غیر این صورت خالی بگذار تا قیمت پیش‌فرض سرویس خوانده شود)",
+          },
+          description: { type: "string", description: "توضیحات تکمیلی" },
+          payments: {
+            type: "array",
+            description: "لیست پرداخت‌های انجام‌شده توسط مراجع (پشتیبانی از پرداخت ترکیبی)",
+            items: {
+              type: "object",
+              properties: {
+                method: {
+                  type: "string",
+                  enum: ["CASH", "POS", "CARD_TO_CARD", "WALLET", "CREDIT"],
+                  description:
+                    "CASH=نقد، POS=کارتخوان، CARD_TO_CARD=کارت به کارت، WALLET=کیف پول، CREDIT=اعتباری/اسنپ‌پی/ازکی‌وام/تارا",
+                },
+                amount: {
+                  type: "number",
+                  description:
+                    "مبلغ این بخش به تومان کامل (مثلا 500000 برای ۵۰۰ هزار تومان). اگر کاربر گفت 'بقیه'، 0 بگذار و isRemainder را true کن.",
+                },
+                isRemainder: {
+                  type: "boolean",
+                  description:
+                    "اگر کاربر گفت 'بقیه رو با ... داد' این فیلد true باشد تا سیستم خودکار باقی‌مانده را محاسبه کند.",
+                },
+                providerOrTerminalQuery: {
+                  type: "string",
+                  description:
+                    "نام دستگاه کارتخوان/بانک (مثل ملت، سامان) برای POS یا نام سرویس اعتباری (مثل اسنپ پی، تارا) برای CREDIT",
+                },
+              },
+              required: ["method"],
+            },
+          },
+        },
+        required: ["clientQuery", "serviceQuery"],
+      },
+    },
+  },
+];
+
+async function fuzzyFindClients(clinicId: string, query: string) {
+  const normalized = normalizePersianText(query);
+  const numericFileNumber = /^\d+$/.test(normalized)
+    ? Number(normalized)
+    : undefined;
+
+  const exactMatches = await prisma.client.findMany({
+    where: {
+      clinicId,
+      OR: [
+        { fullName: { contains: normalized, mode: "insensitive" } },
+        { user: { fullName: { contains: normalized, mode: "insensitive" } } },
+        { user: { phone: { contains: normalized } } },
+        ...(numericFileNumber ? [{ fileNumber: numericFileNumber }] : []),
+      ],
+    },
+    take: 5,
+    select: {
+      id: true,
+      fullName: true,
+      fileNumber: true,
+      walletBalance: true,
+      user: { select: { fullName: true, phone: true } },
+      _count: { select: { providedServices: true, appointments: true } },
+    },
+  });
+
+  if (exactMatches.length > 0) {
+    return exactMatches.map((c) => ({ item: c, score: 1 }));
+  }
+
+  const allClients = await prisma.client.findMany({
+    where: { clinicId },
+    orderBy: { updatedAt: "desc" },
+    take: 1500,
+    select: {
+      id: true,
+      fullName: true,
+      fileNumber: true,
+      walletBalance: true,
+      user: { select: { fullName: true, phone: true } },
+      _count: { select: { providedServices: true, appointments: true } },
+    },
+  });
+
+  return findBestMatches(
+    query,
+    allClients,
+    (c) => `${c.fullName || c.user.fullName || ""} ${c.user.phone}`,
+    0.58,
+    5
+  );
+}
+
+export async function executeClinicTool(
+  name: string,
+  args: Record<string, unknown>,
+  ctx: ClinicToolContext
+): Promise<ToolExecutionResult> {
+  switch (name) {
+    case "search_clients": {
+      if (!hasPermission(ctx.clinicUser, "patients.view")) {
+        return {
+          data: { error: "شما مجوز مشاهده پرونده مراجعین (patients.view) را ندارید." },
+        };
+      }
+      const query = String(args.query || "").trim();
+      if (!query) return { data: { clients: [] } };
+
+      const matched = await fuzzyFindClients(ctx.clinicId, query);
+
+      return {
+        data: {
+          clients: matched.map(({ item: c, score }) => ({
+            id: c.id,
+            fullName: c.fullName || c.user.fullName || "بدون نام",
+            phone: c.user.phone,
+            fileNumber: c.fileNumber,
+            walletBalanceToman: c.walletBalance,
+            totalServices: c._count.providedServices,
+            totalAppointments: c._count.appointments,
+            matchConfidence: Math.round(score * 100),
+          })),
+        },
+      };
+    }
+
+    case "get_financial_summary": {
+      if (!hasPermission(ctx.clinicUser, "finance.visit_report")) {
+        return {
+          data: {
+            error: "شما مجوز مشاهده گزارش مالی (finance.visit_report) را ندارید.",
+          },
+        };
+      }
+      const daysBack = Math.min(Math.max(Number(args.daysBack || 30), 1), 365);
+      const fromDate = new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000);
+      const scopeFilter = buildProvidedServiceScopeFilter(ctx.clinicUser);
+
+      const [invoiceAgg, serviceAgg] = await Promise.all([
+        prisma.invoice.aggregate({
+          where: { clinicId: ctx.clinicId, createdAt: { gte: fromDate } },
+          _count: { id: true },
+          _sum: { totalAmount: true, paidAmount: true, discountAmount: true },
+        }),
+        prisma.providedService.aggregate({
+          where: {
+            client: { clinicId: ctx.clinicId },
+            performedAt: { gte: fromDate },
+            ...scopeFilter,
+          },
+          _count: { id: true },
+          _sum: { finalPrice: true, clinicNetProfit: true },
+        }),
+      ]);
+
+      return {
+        data: {
+          daysBack,
+          invoicesCount: invoiceAgg._count.id,
+          totalInvoicedToman: invoiceAgg._sum.totalAmount || 0,
+          totalPaidToman: invoiceAgg._sum.paidAmount || 0,
+          totalDiscountToman: invoiceAgg._sum.discountAmount || 0,
+          providedServicesCount: serviceAgg._count.id,
+          servicesRevenueToman: serviceAgg._sum.finalPrice || 0,
+          clinicNetProfitToman: serviceAgg._sum.clinicNetProfit || 0,
+        },
+      };
+    }
+
+    case "get_low_stock_products": {
+      if (
+        !hasPermission(ctx.clinicUser, "tools.inventory_view") &&
+        !hasPermission(ctx.clinicUser, "finance.inventory")
+      ) {
+        return { data: { error: "شما مجوز مشاهده موجودی انبار را ندارید." } };
+      }
+
+      const products = await prisma.clinicProduct.findMany({
+        where: { clinicId: ctx.clinicId },
+        include: {
+          batches: { where: { quantity: { gt: 0 } }, select: { quantity: true } },
+        },
+      });
+
+      const lowStock = products
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          unit: p.unit,
+          currentStock: p.batches.reduce((sum, b) => sum + b.quantity, 0),
+          alertThreshold: p.alertThreshold,
+        }))
+        .filter((p) => p.currentStock <= p.alertThreshold);
+
+      return {
+        data: { lowStockCount: lowStock.length, products: lowStock.slice(0, 15) },
+      };
+    }
+
+    case "get_today_appointments": {
+      if (!hasPermission(ctx.clinicUser, "appointments.view")) {
+        return {
+          data: { error: "شما مجوز مشاهده نوبت‌ها (appointments.view) را ندارید." },
+        };
+      }
+      const dayOffset = Math.min(Math.max(Number(args.dayOffset || 0), 0), 7);
+      const start = new Date();
+      start.setDate(start.getDate() + dayOffset);
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(start);
+      end.setHours(23, 59, 59, 999);
+
+      const appointments = await prisma.appointment.findMany({
+        where: {
+          clinicId: ctx.clinicId,
+          date: { gte: start, lte: end },
+          status: { notIn: ["CANCELED"] },
+        },
+        orderBy: { startTime: "asc" },
+        take: 15,
+        select: {
+          startTime: true,
+          status: true,
+          client: {
+            select: { fullName: true, user: { select: { fullName: true } } },
+          },
+          service: { select: { title: true } },
+          subService: { select: { title: true } },
+          therapist: { select: { user: { select: { fullName: true } } } },
+        },
+      });
+
+      return {
+        data: {
+          dayOffset,
+          count: appointments.length,
+          appointments: appointments.map((a) => ({
+            time: a.startTime,
+            status: a.status,
+            clientName: a.client.fullName || a.client.user.fullName || "نامشخص",
+            service: a.subService?.title || a.service.title,
+            therapist: a.therapist?.user.fullName || "تعیین‌نشده",
+          })),
+        },
+      };
+    }
+
+    case "prepare_create_client": {
+      if (!hasPermission(ctx.clinicUser, "patients.create")) {
+        return {
+          data: { error: "شما مجوز ثبت پرونده جدید (patients.create) را ندارید." },
+        };
+      }
+      const fullName = String(args.fullName || "").trim();
+      const phone = String(args.phone || "").trim();
+      const gender =
+        args.gender === "MALE" || args.gender === "FEMALE" ? args.gender : "NONE";
+      const notes = args.notes ? String(args.notes).trim() : undefined;
+
+      if (!fullName || !phone) {
+        return { data: { error: "نام کامل و شماره موبایل الزامی است." } };
+      }
+
+      const draftAction: DraftAction = {
+        type: "CREATE_CLIENT",
+        title: "تایید ثبت پرونده مراجع جدید",
+        summary: `پرونده برای «${fullName}» با شماره موبایل ${phone} آماده ثبت است.`,
+        payload: { fullName, phone, gender, notes },
+      };
+
+      return {
+        data: { status: "DRAFT_READY", message: "پیش‌نویس ثبت پرونده آماده شد." },
+        draftAction,
+      };
+    }
+
+    case "prepare_create_service": {
+      if (!hasPermission(ctx.clinicUser, "finance.accounting")) {
+        return {
+          data: {
+            error: "شما مجوز ثبت خدمت و فاکتور (finance.accounting) را ندارید.",
+          },
+        };
+      }
+
+      const clientQuery = String(args.clientQuery || "").trim();
+      const serviceQuery = String(args.serviceQuery || "").trim();
+      const therapistQuery = args.therapistQuery
+        ? String(args.therapistQuery).trim()
+        : "";
+      const customPrice =
+        typeof args.customPrice === "number" && args.customPrice > 0
+          ? Math.round(args.customPrice)
+          : undefined;
+      const description = args.description
+        ? String(args.description).trim()
+        : undefined;
+
+      const rawPayments = Array.isArray(args.payments)
+        ? (args.payments as Array<{
+            method?: PaymentMethodType;
+            amount?: number;
+            isRemainder?: boolean;
+            providerOrTerminalQuery?: string;
+          }>)
+        : [];
+
+      const [clientMatches, allSubServices, therapists, terminals, creditProviders] =
+        await Promise.all([
+          fuzzyFindClients(ctx.clinicId, clientQuery),
+          prisma.subService.findMany({
+            where: { service: { clinicId: ctx.clinicId } },
+            select: {
+              id: true,
+              title: true,
+              price: true,
+              service: { select: { title: true } },
+            },
+          }),
+          therapistQuery
+            ? prisma.clinicUser.findMany({
+                where: {
+                  clinicId: ctx.clinicId,
+                  isActive: true,
+                  deletedAt: null,
+                  canBeTherapist: true,
+                },
+                select: { id: true, user: { select: { fullName: true } } },
+              })
+            : Promise.resolve([]),
+          rawPayments.some((p) => p.method === "POS")
+            ? prisma.paymentTerminal.findMany({
+                where: { clinicId: ctx.clinicId, isActive: true },
+                select: {
+                  id: true,
+                  name: true,
+                  bankAccount: { select: { bankName: true } },
+                },
+              })
+            : Promise.resolve([]),
+          rawPayments.some((p) => p.method === "CREDIT")
+            ? prisma.clinicCreditProvider.findMany({
+                where: { clinicId: ctx.clinicId, isActive: true },
+                select: { id: true, title: true },
+              })
+            : Promise.resolve([]),
+        ]);
+
+      const bestClient = clientMatches[0]?.item;
+      if (!bestClient) {
+        return {
+          data: {
+            error: `مراجعی نزدیک به «${clientQuery}» در کلینیک پیدا نشد. ابتدا پرونده او را ثبت کنید.`,
+          },
+        };
+      }
+
+      const subServiceMatches = findBestMatches(
+        serviceQuery,
+        allSubServices,
+        (s) => `${s.service.title} ${s.title}`,
+        0.5,
+        3
+      );
+      const bestSubService = subServiceMatches[0]?.item;
+      if (!bestSubService) {
+        return {
+          data: {
+            error: `خدمتی نزدیک به «${serviceQuery}» در کاتالوگ کلینیک یافت نشد.`,
+          },
+        };
+      }
+
+      let bestTherapist: { id: string; name: string } | undefined;
+      if (therapistQuery && therapists.length > 0) {
+        const tMatch = findBestMatches(
+          therapistQuery,
+          therapists,
+          (t) => t.user.fullName || "",
+          0.55,
+          1
+        )[0];
+        if (tMatch) {
+          bestTherapist = {
+            id: tMatch.item.id,
+            name: tMatch.item.user.fullName || "پرسنل",
+          };
+        }
+      }
+
+      const finalPrice = customPrice ?? bestSubService.price;
+
+      // محاسبه پرداخت‌های ترکیبی و تخصیص خودکار «بقیه مبلغ»
+      const fixedSum = rawPayments.reduce((sum, p) => {
+        if (p.isRemainder) return sum;
+        const amt = Number(p.amount) || 0;
+        return sum + (amt > 0 ? Math.round(amt) : 0);
+      }, 0);
+
+      let remaining = Math.max(0, finalPrice - fixedSum);
+      const resolvedPayments: DraftPaymentItem[] = [];
+
+      for (const p of rawPayments) {
+        const method: PaymentMethodType =
+          p.method &&
+          ["CASH", "POS", "CARD_TO_CARD", "WALLET", "CREDIT"].includes(p.method)
+            ? p.method
+            : "CASH";
+
+        let amount = p.isRemainder ? remaining : Math.round(Number(p.amount) || 0);
+        if (p.isRemainder) {
+          remaining = 0;
+        }
+        if (amount <= 0) continue;
+
+        const item: DraftPaymentItem = {
+          paymentMethod: method,
+          amount,
+        };
+
+        if (method === "POS" && terminals.length > 0) {
+          const q = (p.providerOrTerminalQuery || "").trim();
+          const matchedTerminal = q
+            ? findBestMatches(
+                q,
+                terminals,
+                (t) => `${t.name} ${t.bankAccount.bankName}`,
+                0.45,
+                1
+              )[0]?.item
+            : terminals[0];
+          if (matchedTerminal) {
+            item.terminalId = matchedTerminal.id;
+            item.terminalName = `${matchedTerminal.name} (${matchedTerminal.bankAccount.bankName})`;
+          }
+        }
+
+        if (method === "CREDIT" && creditProviders.length > 0) {
+          const q = (p.providerOrTerminalQuery || "").trim();
+          const matchedProvider = q
+            ? findBestMatches(q, creditProviders, (c) => c.title, 0.45, 1)[0]
+                ?.item
+            : creditProviders[0];
+          if (matchedProvider) {
+            item.creditProviderId = matchedProvider.id;
+            item.creditProviderTitle = matchedProvider.title;
+          }
+        }
+
+        resolvedPayments.push(item);
+      }
+
+      const clientName =
+        bestClient.fullName || bestClient.user.fullName || "بدون نام";
+      const subServiceTitle = `${bestSubService.service.title} - ${bestSubService.title}`;
+
+      const draftAction: DraftAction = {
+        type: "CREATE_SERVICE",
+        title: "تایید ثبت خدمت و پرداخت‌ها",
+        summary: `خدمت «${subServiceTitle}» برای «${clientName}» به مبلغ ${finalPrice.toLocaleString("fa-IR")} تومان آماده ثبت است.`,
+        payload: {
+          clientId: bestClient.id,
+          clientName,
+          subServiceId: bestSubService.id,
+          subServiceTitle,
+          therapistId: bestTherapist?.id,
+          therapistName: bestTherapist?.name,
+          finalPrice,
+          description,
+          payments: resolvedPayments,
+        },
+      };
+
+      return {
+        data: {
+          status: "DRAFT_READY",
+          matchedClient: clientName,
+          matchedService: subServiceTitle,
+          finalPrice,
+          payments: resolvedPayments,
+        },
+        draftAction,
+      };
+    }
+
+    default:
+      return { data: { error: `ابزار ${name} یافت نشد.` } };
+  }
+}
+</file>
+
+<file path="app/api/clinic-dashboard/ai-assistant/route.ts">
+import { NextResponse } from "next/server";
+import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
+import { getCurrentClinicContext } from "@/lib/auth/session";
+import { prisma } from "@/lib/core/prisma";
+import {
+  getLiaraAiClient,
+  LLM_MODEL,
+  transcribePersianAudio,
+} from "@/lib/ai/client";
+import {
+  CLINIC_INTERNAL_TOOLS,
+  executeClinicTool,
+  type DraftAction,
+} from "@/lib/ai/clinic-tools";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+export async function POST(req: Request) {
+  try {
+    const ctx = await getCurrentClinicContext();
+    if (!ctx) {
+      return NextResponse.json({ error: "دسترسی غیرمجاز" }, { status: 401 });
+    }
+
+    const contentType = req.headers.get("content-type") || "";
+    let userText = "";
+
+    if (contentType.includes("multipart/form-data")) {
+      const formData = await req.formData();
+      const audio = formData.get("audio");
+      const textOverride = formData.get("text");
+
+      if (audio instanceof File && audio.size > 0) {
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+        const todayEnd = new Date();
+        todayEnd.setHours(23, 59, 59, 999);
+
+        const [services, staff, todayAppointments, terminals, creditProviders] =
+          await Promise.all([
+            prisma.service.findMany({
+              where: { clinicId: ctx.clinicId },
+              select: { title: true },
+              take: 12,
+            }),
+            prisma.clinicUser.findMany({
+              where: { clinicId: ctx.clinicId, isActive: true, deletedAt: null },
+              select: { user: { select: { fullName: true } } },
+              take: 10,
+            }),
+            prisma.appointment.findMany({
+              where: {
+                clinicId: ctx.clinicId,
+                date: { gte: todayStart, lte: todayEnd },
+              },
+              select: {
+                client: {
+                  select: {
+                    fullName: true,
+                    user: { select: { fullName: true } },
+                  },
+                },
+              },
+              take: 12,
+            }),
+            prisma.paymentTerminal.findMany({
+              where: { clinicId: ctx.clinicId, isActive: true },
+              select: { name: true, bankAccount: { select: { bankName: true } } },
+              take: 6,
+            }),
+            prisma.clinicCreditProvider.findMany({
+              where: { clinicId: ctx.clinicId, isActive: true },
+              select: { title: true },
+              take: 6,
+            }),
+          ]);
+
+        const hintTokens = [
+          ...services.map((s) => s.title),
+          ...staff.map((st) => st.user.fullName).filter(Boolean),
+          ...todayAppointments
+            .map((a) => a.client.fullName || a.client.user.fullName)
+            .filter(Boolean),
+          ...terminals.flatMap((t) => [t.name, t.bankAccount.bankName]),
+          ...creditProviders.map((c) => c.title),
+        ];
+
+        const hints = Array.from(new Set(hintTokens)).join("، ");
+        userText = await transcribePersianAudio(audio, hints);
+      } else if (typeof textOverride === "string") {
+        userText = textOverride.trim();
+      }
+    } else {
+      const body = (await req.json().catch(() => ({}))) as { text?: string };
+      userText = body.text?.trim() || "";
+    }
+
+    if (!userText) {
+      return NextResponse.json(
+        { error: "متن یا فایل صوتی معتبری دریافت نشد." },
+        { status: 400 }
+      );
+    }
+
+    const todayFa = new Intl.DateTimeFormat("fa-IR", {
+      dateStyle: "full",
+      timeZone: "Asia/Tehran",
+    }).format(new Date());
+
+    const systemPrompt = `تو دستیار هوشمند داخلی کلینیک «${ctx.clinic.name}» هستی.
+امروز: ${todayFa}
+کاربر فعلی: ${ctx.fullName || "پرسنل"} (${ctx.clinicUser.isOwner ? "مدیر کلینیک" : ctx.clinicUser.jobTitle})
+قوانین:
+- پاسخ‌ها را کوتاه، دقیق، حرفه‌ای و به زبان فارسی روان بنویس.
+- مبالغ را با جداکننده سه‌رقمی و واحد «تومان» نمایش بده.
+- ورودی ممکن است از تبدیل صدا به متن آمده باشد و غلط املایی جزئی در اسامی داشته باشد؛ ابزارهای search_clients و prepare_create_service جستجوی فازی دارند.
+- در مکالمه فارسی کلینیک، وقتی کاربر می‌گوید «۵۰۰ تومن» یا «۱۰۰ تومن» یا «۱۸۰۰»، منظورش «۵۰۰ هزار تومان (500000)»، «۱۰۰ هزار تومان (100000)» و «۱ میلیون و ۸۰۰ هزار تومان (1800000)» است. مبالغ را همیشه به تومان کامل (مثلا 500000) به ابزار بفرست.
+- اگر کاربر پرداخت ترکیبی گفت (مثلا ۵۰۰ نقد، ۱۰۰ کارتخوان ملت و بقیه با اسنپ‌پی)، همه را در آرایه payments ابزار prepare_create_service بفرست و برای بخش «بقیه» مقدار isRemainder: true بگذار. اگر قیمت کل سرویس را نگفت، customPrice را خالی بگذار تا قیمت پیش‌فرض سرویس از دیتابیس خوانده شود.`;
+
+    const messages: ChatCompletionMessageParam[] = [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userText },
+    ];
+
+    const client = getLiaraAiClient();
+    let draftAction: DraftAction | undefined;
+
+    let finalReply = "";
+    for (let step = 0; step < 3; step++) {
+      const completion = await client.chat.completions.create({
+        model: LLM_MODEL,
+        messages,
+        tools: CLINIC_INTERNAL_TOOLS,
+        tool_choice: "auto",
+        temperature: 0.2,
+      });
+
+      const assistantMessage = completion.choices[0]?.message;
+      if (!assistantMessage) break;
+
+      if (
+        !assistantMessage.tool_calls ||
+        assistantMessage.tool_calls.length === 0
+      ) {
+        finalReply = assistantMessage.content || "";
+        break;
+      }
+
+      messages.push(assistantMessage);
+
+      for (const toolCall of assistantMessage.tool_calls) {
+        if (toolCall.type !== "function") continue;
+        let parsedArgs: Record<string, unknown> = {};
+        try {
+          parsedArgs = JSON.parse(toolCall.function.arguments || "{}");
+        } catch {
+          parsedArgs = {};
+        }
+
+        const result = await executeClinicTool(
+          toolCall.function.name,
+          parsedArgs,
+          {
+            clinicId: ctx.clinicId,
+            clinicUserId: ctx.clinicUserId,
+            clinicUser: ctx.clinicUser,
+          }
+        );
+
+        if (result.draftAction) {
+          draftAction = result.draftAction;
+        }
+
+        messages.push({
+          role: "tool",
+          tool_call_id: toolCall.id,
+          content: JSON.stringify(result.data),
+        });
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      transcript: userText,
+      reply: finalReply || "درخواست پردازش شد.",
+      draftAction: draftAction ?? null,
+    });
+  } catch (error) {
+    console.error("AI Assistant Error:", error);
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "خطا در ارتباط با دستیار هوشمند",
+      },
+      { status: 500 }
+    );
+  }
+}
+</file>
+
+<file path="app/clinic-dashboard/(dashboard)/ai-assistant-actions.ts">
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClinicContext } from "@/lib/auth/session";
+import { hasPermission } from "@/lib/permissions";
+import type { DraftPaymentItem } from "@/lib/ai/clinic-tools";
+
+export async function confirmAiCreateClient(input: {
+  fullName: string;
+  phone: string;
+  gender?: "MALE" | "FEMALE" | "NONE";
+  notes?: string;
+}) {
+  try {
+    const ctx = await getCurrentClinicContext();
+    if (!ctx) return { success: false, error: "دسترسی غیرمجاز" };
+    if (!hasPermission(ctx.clinicUser, "patients.create")) {
+      return { success: false, error: "مجوز ثبت پرونده جدید ندارید." };
+    }
+
+    const cleanName = input.fullName.trim();
+    const cleanPhone = input.phone
+      .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+      .replace(/\D/g, "");
+
+    if (!cleanName || cleanPhone.length < 10) {
+      return { success: false, error: "نام و شماره موبایل معتبر الزامی است." };
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      let user = await tx.user.findUnique({ where: { phone: cleanPhone } });
+      if (!user) {
+        user = await tx.user.create({
+          data: {
+            phone: cleanPhone,
+            fullName: cleanName,
+            gender:
+              input.gender && input.gender !== "NONE" ? input.gender : null,
+          },
+        });
+      }
+
+      const existingClient = await tx.client.findUnique({
+        where: { userId_clinicId: { userId: user.id, clinicId: ctx.clinicId } },
+      });
+
+      if (existingClient) {
+        return { alreadyExists: true, clientId: existingClient.id };
+      }
+
+      let nextFileNumber: number | null = null;
+      if (ctx.clinic.fileNumberAutoEnabled) {
+        const last = await tx.client.findFirst({
+          where: { clinicId: ctx.clinicId, fileNumber: { not: null } },
+          orderBy: { fileNumber: { sort: "desc", nulls: "last" } },
+          select: { fileNumber: true },
+        });
+        nextFileNumber = Math.max(
+          (last?.fileNumber ?? 0) + 1,
+          ctx.clinic.fileNumberStartFrom
+        );
+      }
+
+      const client = await tx.client.create({
+        data: {
+          userId: user.id,
+          clinicId: ctx.clinicId,
+          fullName: cleanName,
+          fileNumber: nextFileNumber,
+          gender: input.gender && input.gender !== "NONE" ? input.gender : null,
+          notes: input.notes || null,
+        },
+      });
+
+      return {
+        alreadyExists: false,
+        clientId: client.id,
+        fileNumber: nextFileNumber,
+      };
+    });
+
+    revalidatePath("/clinic-dashboard/clients");
+
+    if (result.alreadyExists) {
+      return {
+        success: false,
+        error: "پرونده‌ای با این شماره موبایل قبلا در این کلینیک ثبت شده است.",
+      };
+    }
+
+    return {
+      success: true,
+      clientId: result.clientId,
+      fileNumber: result.fileNumber,
+    };
+  } catch (error) {
+    console.error("confirmAiCreateClient error:", error);
+    return { success: false, error: "خطا در ثبت نهایی پرونده مراجع" };
+  }
+}
+
+export async function confirmAiCreateService(input: {
+  clientId: string;
+  subServiceId: string;
+  therapistId?: string;
+  therapistName?: string;
+  finalPrice: number;
+  description?: string;
+  payments?: DraftPaymentItem[];
+}) {
+  try {
+    const ctx = await getCurrentClinicContext();
+    if (!ctx) return { success: false, error: "دسترسی غیرمجاز" };
+    if (!hasPermission(ctx.clinicUser, "finance.accounting")) {
+      return { success: false, error: "مجوز ثبت خدمت و فاکتور ندارید." };
+    }
+
+    const price = Math.max(0, Math.round(Number(input.finalPrice) || 0));
+    const validPayments = (input.payments || [])
+      .map((p) => ({
+        ...p,
+        amount: Math.max(0, Math.round(Number(p.amount) || 0)),
+      }))
+      .filter((p) => p.amount > 0);
+
+    const paidAmount = validPayments.reduce((sum, p) => sum + p.amount, 0);
+    const invoiceStatus =
+      paidAmount >= price && price > 0
+        ? "PAID"
+        : paidAmount > 0
+        ? "PARTIAL"
+        : "UNPAID";
+
+    const result = await prisma.$transaction(async (tx) => {
+      const [client, subService] = await Promise.all([
+        tx.client.findFirst({
+          where: { id: input.clientId, clinicId: ctx.clinicId },
+          select: { id: true, walletBalance: true },
+        }),
+        tx.subService.findFirst({
+          where: {
+            id: input.subServiceId,
+            service: { clinicId: ctx.clinicId },
+          },
+          select: { id: true },
+        }),
+      ]);
+
+      if (!client) throw new Error("مراجع یافت نشد.");
+      if (!subService) throw new Error("خدمت انتخاب‌شده یافت نشد.");
+
+      const walletDeduction = validPayments
+        .filter((p) => p.paymentMethod === "WALLET")
+        .reduce((sum, p) => sum + p.amount, 0);
+
+      if (walletDeduction > client.walletBalance) {
+        throw new Error(
+          `موجودی کیف پول مراجع (${client.walletBalance.toLocaleString("fa-IR")} تومان) کافی نیست.`
+        );
+      }
+
+      let nextInvoiceNumber: number | null = null;
+      if (ctx.clinic.invoiceNumberAutoEnabled) {
+        const lastInv = await tx.invoice.findFirst({
+          where: { clinicId: ctx.clinicId, invoiceNumber: { not: null } },
+          orderBy: { invoiceNumber: { sort: "desc", nulls: "last" } },
+          select: { invoiceNumber: true },
+        });
+        nextInvoiceNumber = Math.max(
+          (lastInv?.invoiceNumber ?? 0) + 1,
+          ctx.clinic.invoiceNumberStartFrom
+        );
+      }
+
+      const invoice = await tx.invoice.create({
+        data: {
+          clinicId: ctx.clinicId,
+          clientId: client.id,
+          invoiceNumber: nextInvoiceNumber,
+          subTotalAmount: price,
+          totalAmount: price,
+          status: invoiceStatus,
+          paidAmount,
+        },
+      });
+
+      const providedService = await tx.providedService.create({
+        data: {
+          invoiceId: invoice.id,
+          clientId: client.id,
+          subServiceId: subService.id,
+          therapistId: input.therapistId || null,
+          therapistNameSnapshot: input.therapistName || null,
+          createdById: ctx.clinicUserId,
+          finalPrice: price,
+          clinicNetProfit: price,
+          description: input.description || null,
+        },
+      });
+
+      for (const p of validPayments) {
+        await tx.payment.create({
+          data: {
+            invoiceId: invoice.id,
+            amount: p.amount,
+            paymentMethod: p.paymentMethod,
+            terminalId: p.paymentMethod === "POS" ? p.terminalId || null : null,
+            creditProviderId:
+              p.paymentMethod === "CREDIT" ? p.creditProviderId || null : null,
+            creditProvider:
+              p.paymentMethod === "CREDIT"
+                ? p.creditProviderTitle || null
+                : null,
+            creditPrincipal: p.paymentMethod === "CREDIT" ? p.amount : 0,
+            status: "COMPLETED",
+          },
+        });
+      }
+
+      if (walletDeduction > 0) {
+        await tx.client.update({
+          where: { id: client.id },
+          data: { walletBalance: { decrement: walletDeduction } },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            clientId: client.id,
+            type: "DEBIT",
+            source: "INVOICE_PAYMENT",
+            amount: walletDeduction,
+            paymentMethod: "WALLET",
+            invoiceId: invoice.id,
+            description: `پرداخت فاکتور شماره ${nextInvoiceNumber ?? invoice.id}`,
+            createdById: ctx.clinicUserId,
+          },
+        });
+      }
+
+      return {
+        invoiceId: invoice.id,
+        invoiceNumber: nextInvoiceNumber,
+        providedServiceId: providedService.id,
+      };
+    });
+
+    revalidatePath("/clinic-dashboard/accounting");
+    revalidatePath("/clinic-dashboard/clients");
+
+    return {
+      success: true,
+      invoiceId: result.invoiceId,
+      invoiceNumber: result.invoiceNumber,
+    };
+  } catch (error) {
+    console.error("confirmAiCreateService error:", error);
+    return {
+      success: false,
+      error:
+        error instanceof Error ? error.message : "خطا در ثبت نهایی خدمت و فاکتور",
+    };
+  }
+}
+</file>
+
+<file path="components/clinic-dashboard/common/voice-assistant-dialog.tsx">
+"use client";
+
+import { useRef, useState } from "react";
+import {
+  Mic,
+  Square,
+  Send,
+  Loader2,
+  CheckCircle2,
+  Sparkles,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  ResponsiveDialog,
+  ResponsiveDialogContent,
+  ResponsiveDialogDescription,
+  ResponsiveDialogFooter,
+  ResponsiveDialogHeader,
+  ResponsiveDialogPanel,
+  ResponsiveDialogTitle,
+  ResponsiveDialogDesktopOnly,
+} from "@/components/ui/responsive-dialog";
+import {
+  confirmAiCreateClient,
+  confirmAiCreateService,
+} from "@/app/clinic-dashboard/(dashboard)/ai-assistant-actions";
+import type { DraftAction, PaymentMethodType } from "@/lib/ai/clinic-tools";
+
+const PAYMENT_METHOD_LABELS: Record<PaymentMethodType, string> = {
+  CASH: "نقدی",
+  POS: "کارتخوان",
+  CARD_TO_CARD: "کارت‌به‌کارت",
+  WALLET: "کیف پول",
+  CREDIT: "اعتباری / اقساطی",
+};
+
+export function VoiceAssistantTrigger() {
+  const [open, setOpen] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [isConfirming, setIsConfirming] = useState(false);
+
+  const [textInput, setTextInput] = useState("");
+  const [transcript, setTranscript] = useState("");
+  const [reply, setReply] = useState("");
+  const [draftAction, setDraftAction] = useState<DraftAction | null>(null);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+
+  async function sendToAssistant(formData: FormData) {
+    setIsProcessing(true);
+    setDraftAction(null);
+    try {
+      const res = await fetch("/api/clinic-dashboard/ai-assistant", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || "خطا در پردازش درخواست");
+        return;
+      }
+      setTranscript(data.transcript || "");
+      setReply(data.reply || "");
+      if (data.draftAction) {
+        setDraftAction(data.draftAction);
+      }
+    } catch {
+      toast.error("ارتباط با سرور برقرار نشد.");
+    } finally {
+      setIsProcessing(false);
+    }
+  }
+
+  async function startRecording() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : "audio/mp4";
+      const recorder = new MediaRecorder(stream, { mimeType });
+      chunksRef.current = [];
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunksRef.current, { type: mimeType });
+        const ext = mimeType.includes("mp4") ? "m4a" : "webm";
+        const file = new File([blob], `voice.${ext}`, { type: mimeType });
+        const formData = new FormData();
+        formData.append("audio", file);
+        await sendToAssistant(formData);
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecording(true);
+    } catch {
+      toast.error("دسترسی به میکروفون داده نشد.");
+    }
+  }
+
+  function stopRecording() {
+    if (mediaRecorderRef.current && isRecording) {
+      mediaRecorderRef.current.stop();
+      setIsRecording(false);
+    }
+  }
+
+  async function handleTextSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!textInput.trim() || isProcessing) return;
+    const formData = new FormData();
+    formData.append("text", textInput.trim());
+    setTextInput("");
+    await sendToAssistant(formData);
+  }
+
+  async function handleConfirmDraft() {
+    if (!draftAction) return;
+    setIsConfirming(true);
+    try {
+      if (draftAction.type === "CREATE_CLIENT") {
+        const res = await confirmAiCreateClient(draftAction.payload);
+        if (res.success) {
+          toast.success(
+            res.fileNumber
+              ? `پرونده با شماره ${res.fileNumber} ثبت شد.`
+              : "پرونده با موفقیت ثبت شد."
+          );
+          setDraftAction(null);
+        } else {
+          toast.error(res.error || "ثبت پرونده انجام نشد.");
+        }
+      } else if (draftAction.type === "CREATE_SERVICE") {
+        const res = await confirmAiCreateService(draftAction.payload);
+        if (res.success) {
+          toast.success(
+            res.invoiceNumber
+              ? `خدمت و فاکتور شماره ${res.invoiceNumber} ثبت شد.`
+              : "خدمت و فاکتور با موفقیت ثبت شد."
+          );
+          setDraftAction(null);
+        } else {
+          toast.error(res.error || "ثبت خدمت انجام نشد.");
+        }
+      }
+    } finally {
+      setIsConfirming(false);
+    }
+  }
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => setOpen(true)}
+        className="gap-1.5"
+      >
+        <Sparkles className="size-4 text-primary" />
+        <span className="hidden sm:inline">دستیار هوشمند</span>
+      </Button>
+
+      <ResponsiveDialog open={open} onOpenChange={setOpen} drawerPosition="bottom">
+        <ResponsiveDialogContent>
+          <ResponsiveDialogHeader>
+            <ResponsiveDialogTitle>دستیار صوتی کلینیک</ResponsiveDialogTitle>
+            <ResponsiveDialogDescription>
+              فرمان صوتی یا متنی خود را بگویید (مثلا: «برای پویان خیراندیش بوتاکس ثبت کن ۵۰۰ نقد، ۱۰۰ کارتخوان ملت و بقیه اسنپ‌پی»)
+            </ResponsiveDialogDescription>
+          </ResponsiveDialogHeader>
+
+          <ResponsiveDialogPanel className="no-scrollbar max-h-[70vh] overflow-y-auto">
+            <FieldGroup className="gap-4">
+              <div className="flex flex-col items-center gap-3 rounded-xl border bg-muted/30 p-4">
+                <Button
+                  type="button"
+                  size="lg"
+                  variant={isRecording ? "destructive" : "default"}
+                  className="size-16 rounded-full"
+                  disabled={isProcessing}
+                  onClick={isRecording ? stopRecording : startRecording}
+                >
+                  {isProcessing ? (
+                    <Loader2 className="size-6 animate-spin" />
+                  ) : isRecording ? (
+                    <Square className="size-5" />
+                  ) : (
+                    <Mic className="size-6" />
+                  )}
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  {isProcessing
+                    ? "در حال تبدیل صدا و پردازش..."
+                    : isRecording
+                    ? "در حال ضبط... برای پایان دوباره کلیک کنید"
+                    : "برای شروع ضبط صدا کلیک کنید"}
+                </p>
+              </div>
+
+              <form
+                onSubmit={handleTextSubmit}
+                className="flex flex-col gap-2 sm:flex-row"
+              >
+                <Input
+                  value={textInput}
+                  onChange={(e) => setTextInput(e.target.value)}
+                  placeholder="یا دستور را اینجا تایپ کنید..."
+                  disabled={isProcessing}
+                />
+                <Button
+                  type="submit"
+                  className="w-full sm:w-auto"
+                  disabled={isProcessing || !textInput.trim()}
+                >
+                  <Send className="size-4" />
+                  <span>ارسال</span>
+                </Button>
+              </form>
+
+              {transcript && (
+                <div className="rounded-lg border bg-background p-3 text-sm">
+                  <div className="mb-1 text-xs font-medium text-muted-foreground">
+                    شما گفتید:
+                  </div>
+                  <p>{transcript}</p>
+                </div>
+              )}
+
+              {reply && (
+                <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm whitespace-pre-line">
+                  <div className="mb-1 text-xs font-semibold text-primary">
+                    پاسخ دستیار:
+                  </div>
+                  <p>{reply}</p>
+                </div>
+              )}
+
+              {draftAction && draftAction.type === "CREATE_CLIENT" && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4">
+                  <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                    <CheckCircle2 className="size-4 text-amber-600" />
+                    <span>{draftAction.title}</span>
+                  </div>
+                  <p className="mb-3 text-xs text-muted-foreground">
+                    {draftAction.summary}
+                  </p>
+                  <Field>
+                    <FieldLabel>نام کامل</FieldLabel>
+                    <Input
+                      value={draftAction.payload.fullName}
+                      onChange={(e) =>
+                        setDraftAction({
+                          ...draftAction,
+                          payload: {
+                            ...draftAction.payload,
+                            fullName: e.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </Field>
+                  <Field className="mt-2">
+                    <FieldLabel>شماره موبایل</FieldLabel>
+                    <Input
+                      dir="ltr"
+                      value={draftAction.payload.phone}
+                      onChange={(e) =>
+                        setDraftAction({
+                          ...draftAction,
+                          payload: {
+                            ...draftAction.payload,
+                            phone: e.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </Field>
+                  <Button
+                    type="button"
+                    className="mt-3 w-full"
+                    disabled={isConfirming}
+                    onClick={handleConfirmDraft}
+                  >
+                    {isConfirming && <Loader2 className="size-4 animate-spin" />}
+                    تایید و ثبت نهایی پرونده
+                  </Button>
+                </div>
+              )}
+
+              {draftAction && draftAction.type === "CREATE_SERVICE" && (
+                <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4">
+                  <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                    <CheckCircle2 className="size-4 text-emerald-600" />
+                    <span>{draftAction.title}</span>
+                  </div>
+                  <p className="mb-3 text-xs text-muted-foreground">
+                    {draftAction.summary}
+                  </p>
+                  <div className="space-y-1.5 text-xs">
+                    <div>
+                      <span className="text-muted-foreground">مراجع: </span>
+                      <span className="font-medium">
+                        {draftAction.payload.clientName}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground">خدمت: </span>
+                      <span className="font-medium">
+                        {draftAction.payload.subServiceTitle}
+                      </span>
+                    </div>
+                    {draftAction.payload.therapistName && (
+                      <div>
+                        <span className="text-muted-foreground">انجام‌دهنده: </span>
+                        <span className="font-medium">
+                          {draftAction.payload.therapistName}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <Field className="mt-3">
+                    <FieldLabel>مبلغ کل فاکتور (تومان)</FieldLabel>
+                    <Input
+                      type="number"
+                      dir="ltr"
+                      value={draftAction.payload.finalPrice}
+                      onChange={(e) =>
+                        setDraftAction({
+                          ...draftAction,
+                          payload: {
+                            ...draftAction.payload,
+                            finalPrice: Number(e.target.value) || 0,
+                          },
+                        })
+                      }
+                    />
+                  </Field>
+
+                  {draftAction.payload.payments.length > 0 && (
+                    <div className="mt-3 space-y-2 rounded-lg border bg-background/80 p-3">
+                      <div className="text-xs font-semibold">
+                        جزئیات پرداخت‌های ترکیبی:
+                      </div>
+                      {draftAction.payload.payments.map((p, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="flex flex-col">
+                            <span className="font-medium">
+                              {PAYMENT_METHOD_LABELS[p.paymentMethod]}
+                            </span>
+                            {(p.terminalName || p.creditProviderTitle) && (
+                              <span className="text-[11px] text-muted-foreground">
+                                {p.terminalName || p.creditProviderTitle}
+                              </span>
+                            )}
+                          </div>
+                          <Input
+                            type="number"
+                            dir="ltr"
+                            className="h-8 w-32 text-xs"
+                            value={p.amount}
+                            onChange={(e) => {
+                              const nextPayments = [
+                                ...draftAction.payload.payments,
+                              ];
+                              nextPayments[idx] = {
+                                ...nextPayments[idx],
+                                amount: Number(e.target.value) || 0,
+                              };
+                              setDraftAction({
+                                ...draftAction,
+                                payload: {
+                                  ...draftAction.payload,
+                                  payments: nextPayments,
+                                },
+                              });
+                            }}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <Button
+                    type="button"
+                    className="mt-3 w-full"
+                    disabled={isConfirming}
+                    onClick={handleConfirmDraft}
+                  >
+                    {isConfirming && <Loader2 className="size-4 animate-spin" />}
+                    تایید و ثبت نهایی خدمت و پرداخت‌ها
+                  </Button>
+                </div>
+              )}
+            </FieldGroup>
+          </ResponsiveDialogPanel>
+
+          <ResponsiveDialogFooter>
+            <ResponsiveDialogDesktopOnly>
+              <Button variant="outline" onClick={() => setOpen(false)}>
+                بستن
+              </Button>
+            </ResponsiveDialogDesktopOnly>
+          </ResponsiveDialogFooter>
+        </ResponsiveDialogContent>
+      </ResponsiveDialog>
+    </>
+  );
+}
+</file>
+
+</files>

@@ -13,6 +13,22 @@ export interface ClinicToolContext {
   clinicUser: StaffAccessProfile;
 }
 
+export type PaymentMethodType =
+  | "CASH"
+  | "POS"
+  | "CARD_TO_CARD"
+  | "WALLET"
+  | "CREDIT";
+
+export interface DraftPaymentItem {
+  paymentMethod: PaymentMethodType;
+  amount: number;
+  terminalId?: string;
+  terminalName?: string;
+  creditProviderId?: string;
+  creditProviderTitle?: string;
+}
+
 export type DraftAction =
   | {
       type: "CREATE_CLIENT";
@@ -38,6 +54,7 @@ export type DraftAction =
         therapistName?: string;
         finalPrice: number;
         description?: string;
+        payments: DraftPaymentItem[];
       };
     };
 
@@ -130,7 +147,7 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
     function: {
       name: "prepare_create_service",
       description:
-        "آماده‌سازی پیش‌نویس ثبت خدمت انجام‌شده و فاکتور برای یک مراجع موجود (با جستجوی فازی نام مراجع و خدمت).",
+        "آماده‌سازی پیش‌نویس ثبت خدمت انجام‌شده، فاکتور و پرداخت‌های تک‌مرحله‌ای یا ترکیبی (نقد، کارتخوان، کارت‌به‌کارت، کیف پول، اعتباری/اسنپ‌پی) برای یک مراجع.",
       parameters: {
         type: "object",
         properties: {
@@ -140,7 +157,7 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
           },
           serviceQuery: {
             type: "string",
-            description: "نام خدمت یا زیرسرویس انجام‌شده (مثلا بوتاکس پیشانی)",
+            description: "نام خدمت یا زیرسرویس انجام‌شده (مثلا بوتاکس)",
           },
           therapistQuery: {
             type: "string",
@@ -148,9 +165,41 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
           },
           customPrice: {
             type: "number",
-            description: "مبلغ دلخواه به تومان در صورتی که کاربر مبلغ خاصی گفته باشد",
+            description:
+              "مبلغ کل دلخواه به تومان (فقط اگر کاربر قیمت خاصی برای کل خدمت گفت؛ در غیر این صورت خالی بگذار تا قیمت پیش‌فرض سرویس خوانده شود)",
           },
           description: { type: "string", description: "توضیحات تکمیلی" },
+          payments: {
+            type: "array",
+            description: "لیست پرداخت‌های انجام‌شده توسط مراجع (پشتیبانی از پرداخت ترکیبی)",
+            items: {
+              type: "object",
+              properties: {
+                method: {
+                  type: "string",
+                  enum: ["CASH", "POS", "CARD_TO_CARD", "WALLET", "CREDIT"],
+                  description:
+                    "CASH=نقد، POS=کارتخوان، CARD_TO_CARD=کارت به کارت، WALLET=کیف پول، CREDIT=اعتباری/اسنپ‌پی/ازکی‌وام/تارا",
+                },
+                amount: {
+                  type: "number",
+                  description:
+                    "مبلغ این بخش به تومان کامل (مثلا 500000 برای ۵۰۰ هزار تومان). اگر کاربر گفت 'بقیه'، 0 بگذار و isRemainder را true کن.",
+                },
+                isRemainder: {
+                  type: "boolean",
+                  description:
+                    "اگر کاربر گفت 'بقیه رو با ... داد' این فیلد true باشد تا سیستم خودکار باقی‌مانده را محاسبه کند.",
+                },
+                providerOrTerminalQuery: {
+                  type: "string",
+                  description:
+                    "نام دستگاه کارتخوان/بانک (مثل ملت، سامان) برای POS یا نام سرویس اعتباری (مثل اسنپ پی، تارا) برای CREDIT",
+                },
+              },
+              required: ["method"],
+            },
+          },
         },
         required: ["clientQuery", "serviceQuery"],
       },
@@ -189,7 +238,6 @@ async function fuzzyFindClients(clinicId: string, query: string) {
     return exactMatches.map((c) => ({ item: c, score: 1 }));
   }
 
-  // Fallback: جستجوی فازی روی مراجعین کلینیک برای جبران خطای شنیداری Whisper
   const allClients = await prisma.client.findMany({
     where: { clinicId },
     orderBy: { updatedAt: "desc" },
@@ -418,29 +466,55 @@ export async function executeClinicTool(
         ? String(args.description).trim()
         : undefined;
 
-      const [clientMatches, allSubServices, therapists] = await Promise.all([
-        fuzzyFindClients(ctx.clinicId, clientQuery),
-        prisma.subService.findMany({
-          where: { service: { clinicId: ctx.clinicId } },
-          select: {
-            id: true,
-            title: true,
-            price: true,
-            service: { select: { title: true } },
-          },
-        }),
-        therapistQuery
-          ? prisma.clinicUser.findMany({
-              where: {
-                clinicId: ctx.clinicId,
-                isActive: true,
-                deletedAt: null,
-                canBeTherapist: true,
-              },
-              select: { id: true, user: { select: { fullName: true } } },
-            })
-          : Promise.resolve([]),
-      ]);
+      const rawPayments = Array.isArray(args.payments)
+        ? (args.payments as Array<{
+            method?: PaymentMethodType;
+            amount?: number;
+            isRemainder?: boolean;
+            providerOrTerminalQuery?: string;
+          }>)
+        : [];
+
+      const [clientMatches, allSubServices, therapists, terminals, creditProviders] =
+        await Promise.all([
+          fuzzyFindClients(ctx.clinicId, clientQuery),
+          prisma.subService.findMany({
+            where: { service: { clinicId: ctx.clinicId } },
+            select: {
+              id: true,
+              title: true,
+              price: true,
+              service: { select: { title: true } },
+            },
+          }),
+          therapistQuery
+            ? prisma.clinicUser.findMany({
+                where: {
+                  clinicId: ctx.clinicId,
+                  isActive: true,
+                  deletedAt: null,
+                  canBeTherapist: true,
+                },
+                select: { id: true, user: { select: { fullName: true } } },
+              })
+            : Promise.resolve([]),
+          rawPayments.some((p) => p.method === "POS")
+            ? prisma.paymentTerminal.findMany({
+                where: { clinicId: ctx.clinicId, isActive: true },
+                select: {
+                  id: true,
+                  name: true,
+                  bankAccount: { select: { bankName: true } },
+                },
+              })
+            : Promise.resolve([]),
+          rawPayments.some((p) => p.method === "CREDIT")
+            ? prisma.clinicCreditProvider.findMany({
+                where: { clinicId: ctx.clinicId, isActive: true },
+                select: { id: true, title: true },
+              })
+            : Promise.resolve([]),
+        ]);
 
       const bestClient = clientMatches[0]?.item;
       if (!bestClient) {
@@ -484,14 +558,75 @@ export async function executeClinicTool(
         }
       }
 
+      const finalPrice = customPrice ?? bestSubService.price;
+
+      // محاسبه پرداخت‌های ترکیبی و تخصیص خودکار «بقیه مبلغ»
+      const fixedSum = rawPayments.reduce((sum, p) => {
+        if (p.isRemainder) return sum;
+        const amt = Number(p.amount) || 0;
+        return sum + (amt > 0 ? Math.round(amt) : 0);
+      }, 0);
+
+      let remaining = Math.max(0, finalPrice - fixedSum);
+      const resolvedPayments: DraftPaymentItem[] = [];
+
+      for (const p of rawPayments) {
+        const method: PaymentMethodType =
+          p.method &&
+          ["CASH", "POS", "CARD_TO_CARD", "WALLET", "CREDIT"].includes(p.method)
+            ? p.method
+            : "CASH";
+
+        let amount = p.isRemainder ? remaining : Math.round(Number(p.amount) || 0);
+        if (p.isRemainder) {
+          remaining = 0;
+        }
+        if (amount <= 0) continue;
+
+        const item: DraftPaymentItem = {
+          paymentMethod: method,
+          amount,
+        };
+
+        if (method === "POS" && terminals.length > 0) {
+          const q = (p.providerOrTerminalQuery || "").trim();
+          const matchedTerminal = q
+            ? findBestMatches(
+                q,
+                terminals,
+                (t) => `${t.name} ${t.bankAccount.bankName}`,
+                0.45,
+                1
+              )[0]?.item
+            : terminals[0];
+          if (matchedTerminal) {
+            item.terminalId = matchedTerminal.id;
+            item.terminalName = `${matchedTerminal.name} (${matchedTerminal.bankAccount.bankName})`;
+          }
+        }
+
+        if (method === "CREDIT" && creditProviders.length > 0) {
+          const q = (p.providerOrTerminalQuery || "").trim();
+          const matchedProvider = q
+            ? findBestMatches(q, creditProviders, (c) => c.title, 0.45, 1)[0]
+                ?.item
+            : creditProviders[0];
+          if (matchedProvider) {
+            item.creditProviderId = matchedProvider.id;
+            item.creditProviderTitle = matchedProvider.title;
+          }
+        }
+
+        resolvedPayments.push(item);
+      }
+
       const clientName =
         bestClient.fullName || bestClient.user.fullName || "بدون نام";
       const subServiceTitle = `${bestSubService.service.title} - ${bestSubService.title}`;
-      const finalPrice = customPrice ?? bestSubService.price;
 
       const draftAction: DraftAction = {
         type: "CREATE_SERVICE",
-        title: "تایید ثبت خدمت و صدور فاکتور",
+        title: "تایید ثبت خدمت و پرداخت‌ها",
         summary: `خدمت «${subServiceTitle}» برای «${clientName}» به مبلغ ${finalPrice.toLocaleString("fa-IR")} تومان آماده ثبت است.`,
         payload: {
           clientId: bestClient.id,
@@ -502,6 +637,7 @@ export async function executeClinicTool(
           therapistName: bestTherapist?.name,
           finalPrice,
           description,
+          payments: resolvedPayments,
         },
       };
 
@@ -511,6 +647,7 @@ export async function executeClinicTool(
           matchedClient: clientName,
           matchedService: subServiceTitle,
           finalPrice,
+          payments: resolvedPayments,
         },
         draftAction,
       };

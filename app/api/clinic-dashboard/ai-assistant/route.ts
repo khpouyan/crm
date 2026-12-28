@@ -37,31 +37,44 @@ export async function POST(req: Request) {
         const todayEnd = new Date();
         todayEnd.setHours(23, 59, 59, 999);
 
-        // تزریق هوشمند اسامی خدمات، پرسنل و مراجعین امروز به Whisper برای دقت بالا
-        const [services, staff, todayAppointments] = await Promise.all([
-          prisma.service.findMany({
-            where: { clinicId: ctx.clinicId },
-            select: { title: true },
-            take: 12,
-          }),
-          prisma.clinicUser.findMany({
-            where: { clinicId: ctx.clinicId, isActive: true, deletedAt: null },
-            select: { user: { select: { fullName: true } } },
-            take: 10,
-          }),
-          prisma.appointment.findMany({
-            where: {
-              clinicId: ctx.clinicId,
-              date: { gte: todayStart, lte: todayEnd },
-            },
-            select: {
-              client: {
-                select: { fullName: true, user: { select: { fullName: true } } },
+        const [services, staff, todayAppointments, terminals, creditProviders] =
+          await Promise.all([
+            prisma.service.findMany({
+              where: { clinicId: ctx.clinicId },
+              select: { title: true },
+              take: 12,
+            }),
+            prisma.clinicUser.findMany({
+              where: { clinicId: ctx.clinicId, isActive: true, deletedAt: null },
+              select: { user: { select: { fullName: true } } },
+              take: 10,
+            }),
+            prisma.appointment.findMany({
+              where: {
+                clinicId: ctx.clinicId,
+                date: { gte: todayStart, lte: todayEnd },
               },
-            },
-            take: 12,
-          }),
-        ]);
+              select: {
+                client: {
+                  select: {
+                    fullName: true,
+                    user: { select: { fullName: true } },
+                  },
+                },
+              },
+              take: 12,
+            }),
+            prisma.paymentTerminal.findMany({
+              where: { clinicId: ctx.clinicId, isActive: true },
+              select: { name: true, bankAccount: { select: { bankName: true } } },
+              take: 6,
+            }),
+            prisma.clinicCreditProvider.findMany({
+              where: { clinicId: ctx.clinicId, isActive: true },
+              select: { title: true },
+              take: 6,
+            }),
+          ]);
 
         const hintTokens = [
           ...services.map((s) => s.title),
@@ -69,6 +82,8 @@ export async function POST(req: Request) {
           ...todayAppointments
             .map((a) => a.client.fullName || a.client.user.fullName)
             .filter(Boolean),
+          ...terminals.flatMap((t) => [t.name, t.bankAccount.bankName]),
+          ...creditProviders.map((c) => c.title),
         ];
 
         const hints = Array.from(new Set(hintTokens)).join("، ");
@@ -99,8 +114,9 @@ export async function POST(req: Request) {
 قوانین:
 - پاسخ‌ها را کوتاه، دقیق، حرفه‌ای و به زبان فارسی روان بنویس.
 - مبالغ را با جداکننده سه‌رقمی و واحد «تومان» نمایش بده.
-- ورودی ممکن است از تبدیل صدا به متن آمده باشد و غلط املایی جزئی در اسامی داشته باشد؛ ابزار search_clients و prepare_create_service جستجوی فازی دارند، پس اسم شنیده‌شده را مستقیما به ابزار بده.
-- برای ثبت پرونده جدید از prepare_create_client و برای ثبت خدمت/فاکتور از prepare_create_service استفاده کن.`;
+- ورودی ممکن است از تبدیل صدا به متن آمده باشد و غلط املایی جزئی در اسامی داشته باشد؛ ابزارهای search_clients و prepare_create_service جستجوی فازی دارند.
+- در مکالمه فارسی کلینیک، وقتی کاربر می‌گوید «۵۰۰ تومن» یا «۱۰۰ تومن» یا «۱۸۰۰»، منظورش «۵۰۰ هزار تومان (500000)»، «۱۰۰ هزار تومان (100000)» و «۱ میلیون و ۸۰۰ هزار تومان (1800000)» است. مبالغ را همیشه به تومان کامل (مثلا 500000) به ابزار بفرست.
+- اگر کاربر پرداخت ترکیبی گفت (مثلا ۵۰۰ نقد، ۱۰۰ کارتخوان ملت و بقیه با اسنپ‌پی)، همه را در آرایه payments ابزار prepare_create_service بفرست و برای بخش «بقیه» مقدار isRemainder: true بگذار. اگر قیمت کل سرویس را نگفت، customPrice را خالی بگذار تا قیمت پیش‌فرض سرویس از دیتابیس خوانده شود.`;
 
     const messages: ChatCompletionMessageParam[] = [
       { role: "system", content: systemPrompt },

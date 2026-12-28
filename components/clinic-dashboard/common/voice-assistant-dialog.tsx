@@ -27,7 +27,15 @@ import {
   confirmAiCreateClient,
   confirmAiCreateService,
 } from "@/app/clinic-dashboard/(dashboard)/ai-assistant-actions";
-import type { DraftAction } from "@/lib/ai/clinic-tools";
+import type { DraftAction, PaymentMethodType } from "@/lib/ai/clinic-tools";
+
+const PAYMENT_METHOD_LABELS: Record<PaymentMethodType, string> = {
+  CASH: "نقدی",
+  POS: "کارتخوان",
+  CARD_TO_CARD: "کارت‌به‌کارت",
+  WALLET: "کیف پول",
+  CREDIT: "اعتباری / اقساطی",
+};
 
 export function VoiceAssistantTrigger() {
   const [open, setOpen] = useState(false);
@@ -167,7 +175,7 @@ export function VoiceAssistantTrigger() {
           <ResponsiveDialogHeader>
             <ResponsiveDialogTitle>دستیار صوتی کلینیک</ResponsiveDialogTitle>
             <ResponsiveDialogDescription>
-              فرمان صوتی یا متنی خود را بگویید (مثلا: «برای سارا احمدی بوتاکس ثبت کن» یا «گزارش درآمد این هفته»)
+              فرمان صوتی یا متنی خود را بگویید (مثلا: «برای پویان خیراندیش بوتاکس ثبت کن ۵۰۰ نقد، ۱۰۰ کارتخوان ملت و بقیه اسنپ‌پی»)
             </ResponsiveDialogDescription>
           </ResponsiveDialogHeader>
 
@@ -320,8 +328,9 @@ export function VoiceAssistantTrigger() {
                       </div>
                     )}
                   </div>
+
                   <Field className="mt-3">
-                    <FieldLabel>مبلغ نهایی (تومان)</FieldLabel>
+                    <FieldLabel>مبلغ کل فاکتور (تومان)</FieldLabel>
                     <Input
                       type="number"
                       dir="ltr"
@@ -337,6 +346,54 @@ export function VoiceAssistantTrigger() {
                       }
                     />
                   </Field>
+
+                  {draftAction.payload.payments.length > 0 && (
+                    <div className="mt-3 space-y-2 rounded-lg border bg-background/80 p-3">
+                      <div className="text-xs font-semibold">
+                        جزئیات پرداخت‌های ترکیبی:
+                      </div>
+                      {draftAction.payload.payments.map((p, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="flex flex-col">
+                            <span className="font-medium">
+                              {PAYMENT_METHOD_LABELS[p.paymentMethod]}
+                            </span>
+                            {(p.terminalName || p.creditProviderTitle) && (
+                              <span className="text-[11px] text-muted-foreground">
+                                {p.terminalName || p.creditProviderTitle}
+                              </span>
+                            )}
+                          </div>
+                          <Input
+                            type="number"
+                            dir="ltr"
+                            className="h-8 w-32 text-xs"
+                            value={p.amount}
+                            onChange={(e) => {
+                              const nextPayments = [
+                                ...draftAction.payload.payments,
+                              ];
+                              nextPayments[idx] = {
+                                ...nextPayments[idx],
+                                amount: Number(e.target.value) || 0,
+                              };
+                              setDraftAction({
+                                ...draftAction,
+                                payload: {
+                                  ...draftAction.payload,
+                                  payments: nextPayments,
+                                },
+                              });
+                            }}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   <Button
                     type="button"
                     className="mt-3 w-full"
@@ -344,7 +401,7 @@ export function VoiceAssistantTrigger() {
                     onClick={handleConfirmDraft}
                   >
                     {isConfirming && <Loader2 className="size-4 animate-spin" />}
-                    تایید و ثبت نهایی خدمت و فاکتور
+                    تایید و ثبت نهایی خدمت و پرداخت‌ها
                   </Button>
                 </div>
               )}

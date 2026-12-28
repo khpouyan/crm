@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
+import type { DraftPaymentItem } from "@/lib/ai/clinic-tools";
 
 export async function confirmAiCreateClient(input: {
   fullName: string;
@@ -106,6 +107,7 @@ export async function confirmAiCreateService(input: {
   therapistName?: string;
   finalPrice: number;
   description?: string;
+  payments?: DraftPaymentItem[];
 }) {
   try {
     const ctx = await getCurrentClinicContext();
@@ -115,12 +117,26 @@ export async function confirmAiCreateService(input: {
     }
 
     const price = Math.max(0, Math.round(Number(input.finalPrice) || 0));
+    const validPayments = (input.payments || [])
+      .map((p) => ({
+        ...p,
+        amount: Math.max(0, Math.round(Number(p.amount) || 0)),
+      }))
+      .filter((p) => p.amount > 0);
+
+    const paidAmount = validPayments.reduce((sum, p) => sum + p.amount, 0);
+    const invoiceStatus =
+      paidAmount >= price && price > 0
+        ? "PAID"
+        : paidAmount > 0
+        ? "PARTIAL"
+        : "UNPAID";
 
     const result = await prisma.$transaction(async (tx) => {
       const [client, subService] = await Promise.all([
         tx.client.findFirst({
           where: { id: input.clientId, clinicId: ctx.clinicId },
-          select: { id: true },
+          select: { id: true, walletBalance: true },
         }),
         tx.subService.findFirst({
           where: {
@@ -133,6 +149,16 @@ export async function confirmAiCreateService(input: {
 
       if (!client) throw new Error("مراجع یافت نشد.");
       if (!subService) throw new Error("خدمت انتخاب‌شده یافت نشد.");
+
+      const walletDeduction = validPayments
+        .filter((p) => p.paymentMethod === "WALLET")
+        .reduce((sum, p) => sum + p.amount, 0);
+
+      if (walletDeduction > client.walletBalance) {
+        throw new Error(
+          `موجودی کیف پول مراجع (${client.walletBalance.toLocaleString("fa-IR")} تومان) کافی نیست.`
+        );
+      }
 
       let nextInvoiceNumber: number | null = null;
       if (ctx.clinic.invoiceNumberAutoEnabled) {
@@ -154,8 +180,8 @@ export async function confirmAiCreateService(input: {
           invoiceNumber: nextInvoiceNumber,
           subTotalAmount: price,
           totalAmount: price,
-          status: "UNPAID",
-          paidAmount: 0,
+          status: invoiceStatus,
+          paidAmount,
         },
       });
 
@@ -172,6 +198,44 @@ export async function confirmAiCreateService(input: {
           description: input.description || null,
         },
       });
+
+      for (const p of validPayments) {
+        await tx.payment.create({
+          data: {
+            invoiceId: invoice.id,
+            amount: p.amount,
+            paymentMethod: p.paymentMethod,
+            terminalId: p.paymentMethod === "POS" ? p.terminalId || null : null,
+            creditProviderId:
+              p.paymentMethod === "CREDIT" ? p.creditProviderId || null : null,
+            creditProvider:
+              p.paymentMethod === "CREDIT"
+                ? p.creditProviderTitle || null
+                : null,
+            creditPrincipal: p.paymentMethod === "CREDIT" ? p.amount : 0,
+            status: "COMPLETED",
+          },
+        });
+      }
+
+      if (walletDeduction > 0) {
+        await tx.client.update({
+          where: { id: client.id },
+          data: { walletBalance: { decrement: walletDeduction } },
+        });
+        await tx.walletTransaction.create({
+          data: {
+            clientId: client.id,
+            type: "DEBIT",
+            source: "INVOICE_PAYMENT",
+            amount: walletDeduction,
+            paymentMethod: "WALLET",
+            invoiceId: invoice.id,
+            description: `پرداخت فاکتور شماره ${nextInvoiceNumber ?? invoice.id}`,
+            createdById: ctx.clinicUserId,
+          },
+        });
+      }
 
       return {
         invoiceId: invoice.id,
