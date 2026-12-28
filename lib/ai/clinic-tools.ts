@@ -7,6 +7,11 @@ import {
 } from "@/lib/permissions";
 import { findBestMatches, normalizePersianText } from "@/lib/ai/fuzzy-match";
 import { calculateInvoiceFinancials } from "@/lib/domain/accounting/invoice-calculator";
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+import {
+  isValidIranPhone,
+  normalizeIranPhone,
+} from "@/lib/localization/iranian-mobile";
 
 export interface ClinicToolContext {
   clinicId: string;
@@ -23,7 +28,7 @@ export type PaymentMethodType =
 
 export interface DraftPaymentItem {
   paymentMethod: PaymentMethodType;
-  amount: number; // برای CREDIT: اصل مبلغ (principal) بدون کارمزد
+  amount: number;
   terminalId?: string;
   terminalName?: string;
   creditProviderId?: string;
@@ -39,8 +44,18 @@ export type DraftAction =
       summary: string;
       payload: {
         fullName: string;
+        nickname?: string;
+        gender: "FEMALE" | "MALE";
         phone: string;
-        gender?: "MALE" | "FEMALE" | "NONE";
+        noPhone: boolean;
+        nationalId?: string;
+        noNationalId: boolean;
+        birthDate?: string; // ISO YYYY-MM-DD
+        birthDateJalali?: string; // نمایشی برای کاربر
+        referralSource?: string;
+        referrerType: "CLIENT" | "STAFF" | "NONE";
+        referrerId?: string;
+        referrerLabel?: string;
         notes?: string;
       };
     }
@@ -77,6 +92,109 @@ export type DraftAction =
 export interface ToolExecutionResult {
   data: unknown;
   draftAction?: DraftAction;
+}
+
+/**
+ * اعتبارسنجی استاندارد کد ملی ۱۰ رقمی ایران (بررسی رقم کنترل)
+ */
+function isValidIranNationalId(raw: string): boolean {
+  const code = normalizePersianDigits(raw).replace(/\D/g, "");
+  if (!/^\d{10}$/.test(code)) return false;
+  if (/^(\d)\1{9}$/.test(code)) return false;
+
+  const check = Number(code[9]);
+  let sum = 0;
+  for (let i = 0; i < 9; i++) {
+    sum += Number(code[i]) * (10 - i);
+  }
+  const rem = sum % 11;
+  return rem < 2 ? check === rem : check === 11 - rem;
+}
+
+/**
+ * تبدیل تاریخ شمسی (مثلا 1375/05/12) به تاریخ میلادی ISO (YYYY-MM-DD)
+ */
+function parseJalaliOrIsoBirthDate(
+  raw?: string
+): { iso: string; jalali: string } | null {
+  if (!raw) return null;
+  const clean = normalizePersianDigits(raw).trim();
+  if (!clean) return null;
+
+  const match = clean.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+  if (!match) return null;
+
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+
+  // اگر تاریخ میلادی بود (مثلا 1996-08-02)
+  if (y >= 1900 && y <= 2100) {
+    const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    return { iso, jalali: clean };
+  }
+
+  // تبدیل تاریخ شمسی به میلادی (الگوریتم استاندارد Jalaali)
+  if (y < 1300 || y > 1450) return null;
+  let jy = y - 979;
+  const jm = m - 1;
+  const jd = d - 1;
+
+  let jDayNo =
+    365 * jy + Math.floor(jy / 33) * 8 + Math.floor(((jy % 33) + 3) / 4);
+  for (let i = 0; i < jm; ++i) {
+    jDayNo += i < 6 ? 31 : 30;
+  }
+  jDayNo += jd;
+
+  let gDayNo = jDayNo + 79;
+  let gy = 1600 + 400 * Math.floor(gDayNo / 146097);
+  gDayNo %= 146097;
+
+  let leap = true;
+  if (gDayNo >= 36525) {
+    gDayNo--;
+    gy += 100 * Math.floor(gDayNo / 36524);
+    gDayNo %= 36524;
+    if (gDayNo >= 365) gDayNo++;
+    else leap = false;
+  }
+
+  gy += 4 * Math.floor(gDayNo / 1461);
+  gDayNo %= 1461;
+
+  if (gDayNo >= 366) {
+    leap = false;
+    gDayNo--;
+    gy += Math.floor(gDayNo / 365);
+    gDayNo %= 365;
+  }
+
+  const gDaysInMonth = [
+    31,
+    leap ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ];
+  let gm = 0;
+  while (gm < 12 && gDayNo >= gDaysInMonth[gm]) {
+    gDayNo -= gDaysInMonth[gm];
+    gm++;
+  }
+  const gd = gDayNo + 1;
+
+  const iso = `${gy}-${String(gm + 1).padStart(2, "0")}-${String(gd).padStart(2, "0")}`;
+  const jalali = `${y}/${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}`;
+  return { iso, jalali };
 }
 
 export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
@@ -145,16 +263,54 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
     function: {
       name: "prepare_create_client",
       description:
-        "آماده‌سازی پیش‌نویس ثبت پرونده جدید برای یک مراجع (فقط کارت تایید می‌سازد).",
+        "آماده‌سازی پیش‌نویس ثبت پرونده جدید مراجع با بررسی تشابه نام (برای دریافت اسم مستعار)، اعتبارسنجی موبایل و کد ملی، تاریخ تولد، معرف و توضیحات.",
       parameters: {
         type: "object",
         properties: {
-          fullName: { type: "string", description: "نام و نام خانوادگی مراجع" },
-          phone: { type: "string", description: "شماره موبایل ۱۱ رقمی" },
-          gender: { type: "string", enum: ["MALE", "FEMALE", "NONE"] },
-          notes: { type: "string" },
+          fullName: {
+            type: "string",
+            description: "نام و نام خانوادگی کامل مراجع",
+          },
+          nickname: {
+            type: "string",
+            description: "اسم مستعار (الزامی در صورت وجود مراجع هم‌نام در کلینیک)",
+          },
+          gender: {
+            type: "string",
+            enum: ["FEMALE", "MALE"],
+            description: "جنسیت مراجع (FEMALE یا MALE)",
+          },
+          phone: {
+            type: "string",
+            description: "شماره موبایل ۱۱ رقمی ایران (مثلا 09121234567)",
+          },
+          noPhone: {
+            type: "boolean",
+            description: "اگر کاربر صراحتا گفت شماره موبایل ندارد true بگذار",
+          },
+          nationalId: {
+            type: "string",
+            description: "کد ملی ۱۰ رقمی ایران",
+          },
+          noNationalId: {
+            type: "boolean",
+            description: "اگر کاربر کد ملی نداد یا گفت فاقد کد ملی است true بگذار",
+          },
+          birthDateJalali: {
+            type: "string",
+            description: "تاریخ تولد شمسی با فرمت YYYY/MM/DD مثل 1375/05/12",
+          },
+          referrerQuery: {
+            type: "string",
+            description:
+              "نام شخص معرف (پرسنل یا مراجع دیگر) یا نحوه آشنایی (مثلا اینستاگرام، گوگل)",
+          },
+          notes: {
+            type: "string",
+            description: "توضیحات یا یادداشت پرونده",
+          },
         },
-        required: ["fullName", "phone"],
+        required: ["fullName"],
       },
     },
   },
@@ -456,25 +612,203 @@ export async function executeClinicTool(
           data: { error: "شما مجوز ثبت پرونده جدید (patients.create) را ندارید." },
         };
       }
+
       const fullName = String(args.fullName || "").trim();
-      const phone = String(args.phone || "").trim();
-      const gender =
-        args.gender === "MALE" || args.gender === "FEMALE" ? args.gender : "NONE";
+      const nickname = args.nickname ? String(args.nickname).trim() : "";
+      const gender: "FEMALE" | "MALE" =
+        args.gender === "MALE" ? "MALE" : "FEMALE";
+      const noPhone = Boolean(args.noPhone);
+      const rawPhone = normalizePersianDigits(String(args.phone || "")).trim();
+      const rawNationalId = normalizePersianDigits(
+        String(args.nationalId || "")
+      )
+        .replace(/\D/g, "")
+        .trim();
+      const noNationalId = Boolean(args.noNationalId) || !rawNationalId;
+      const rawBirthDate = args.birthDateJalali
+        ? String(args.birthDateJalali).trim()
+        : "";
+      const referrerQuery = args.referrerQuery
+        ? String(args.referrerQuery).trim()
+        : "";
       const notes = args.notes ? String(args.notes).trim() : undefined;
 
-      if (!fullName || !phone) {
-        return { data: { error: "نام کامل و شماره موبایل الزامی است." } };
+      if (!fullName) {
+        return { data: { error: "نام و نام خانوادگی مراجع الزامی است." } };
+      }
+
+      // ۱. اعتبارسنجی شماره موبایل و بررسی تکراری بودن در کلینیک
+      let cleanPhone = "";
+      if (!noPhone) {
+        if (!rawPhone || !isValidIranPhone(rawPhone)) {
+          return {
+            data: {
+              error:
+                "شماره موبایل معتبر نیست. لطفاً شماره موبایل ۱۱ رقمی (مثلاً ۰۹۱۲...) را بفرمایید یا اعلام کنید که فاقد شماره است.",
+            },
+          };
+        }
+        cleanPhone = normalizeIranPhone(rawPhone);
+        const dupPhone = await prisma.client.findFirst({
+          where: { clinicId: ctx.clinicId, user: { phone: cleanPhone } },
+          select: {
+            fullName: true,
+            fileNumber: true,
+            user: { select: { fullName: true } },
+          },
+        });
+        if (dupPhone) {
+          const dupName =
+            dupPhone.fullName || dupPhone.user.fullName || "بدون نام";
+          return {
+            data: {
+              error: `این شماره موبایل قبلاً در پرونده «${dupName}»${
+                dupPhone.fileNumber ? ` (شماره پرونده ${dupPhone.fileNumber})` : ""
+              } ثبت شده است.`,
+            },
+          };
+        }
+      }
+
+      // ۲. اعتبارسنجی کد ملی (رقم کنترل) و بررسی تکراری بودن
+      if (!noNationalId && rawNationalId) {
+        if (!isValidIranNationalId(rawNationalId)) {
+          return {
+            data: {
+              error: `کد ملی «${rawNationalId}» معتبر نیست. لطفاً کد ملی ۱۰ رقمی صحیح را وارد کنید.`,
+            },
+          };
+        }
+        const dupNat = await prisma.client.findFirst({
+          where: { clinicId: ctx.clinicId, user: { nationalId: rawNationalId } },
+          select: {
+            fullName: true,
+            fileNumber: true,
+            user: { select: { fullName: true } },
+          },
+        });
+        if (dupNat) {
+          const dupName = dupNat.fullName || dupNat.user.fullName || "بدون نام";
+          return {
+            data: {
+              error: `این کد ملی قبلاً در پرونده «${dupName}»${
+                dupNat.fileNumber ? ` (شماره پرونده ${dupNat.fileNumber})` : ""
+              } ثبت شده است.`,
+            },
+          };
+        }
+      }
+
+      // ۳. بررسی تشابه نام در کلینیک -> الزام به دریافت اسم مستعار
+      if (!nickname) {
+        const similarMatches = await fuzzyFindClients(ctx.clinicId, fullName);
+        const highSimilar = similarMatches.filter((m) => m.score >= 0.85);
+        if (highSimilar.length > 0) {
+          return {
+            data: {
+              needsNickname: true,
+              similarClients: highSimilar.map(({ item }) => ({
+                fullName: item.fullName || item.user.fullName,
+                fileNumber: item.fileNumber,
+              })),
+              message: `مراجعی با نام مشابه «${
+                highSimilar[0].item.fullName || highSimilar[0].item.user.fullName
+              }» در کلینیک وجود دارد. لطفاً برای جلوگیری از اشتباه، یک «اسم مستعار» از کاربر بپرسید و سپس دوباره این ابزار را صدا بزنید.`,
+            },
+          };
+        }
+      }
+
+      // ۴. تبدیل تاریخ تولد شمسی
+      let birthDateIso: string | undefined;
+      let birthDateJalali: string | undefined;
+      if (rawBirthDate) {
+        const parsed = parseJalaliOrIsoBirthDate(rawBirthDate);
+        if (!parsed) {
+          return {
+            data: {
+              error: `فرمت تاریخ تولد «${rawBirthDate}» معتبر نیست. لطفاً به صورت شمسی مثل ۱۳۷۵/۰۵/۱۲ وارد کنید.`,
+            },
+          };
+        }
+        birthDateIso = parsed.iso;
+        birthDateJalali = parsed.jalali;
+      }
+
+      // ۵. تشخیص معرف (پرسنل، مراجع موجود یا نحوه آشنایی مثل اینستاگرام)
+      let referrerType: "CLIENT" | "STAFF" | "NONE" = "NONE";
+      let referrerId: string | undefined;
+      let referrerLabel: string | undefined;
+      let referralSource: string | undefined;
+
+      if (referrerQuery) {
+        const [staffList, clientMatches] = await Promise.all([
+          prisma.clinicUser.findMany({
+            where: {
+              clinicId: ctx.clinicId,
+              isActive: true,
+              deletedAt: null,
+              canBeReferrer: true,
+            },
+            select: { id: true, user: { select: { fullName: true } } },
+          }),
+          fuzzyFindClients(ctx.clinicId, referrerQuery),
+        ]);
+
+        const staffMatch = findBestMatches(
+          referrerQuery,
+          staffList,
+          (s) => s.user.fullName || "",
+          0.7,
+          1
+        )[0];
+        const clientMatch = clientMatches.find((c) => c.score >= 0.72);
+
+        if (staffMatch && (!clientMatch || staffMatch.score >= clientMatch.score)) {
+          referrerType = "STAFF";
+          referrerId = staffMatch.item.id;
+          referrerLabel = `پرسنل: ${staffMatch.item.user.fullName || "نامشخص"}`;
+        } else if (clientMatch) {
+          referrerType = "CLIENT";
+          referrerId = clientMatch.item.id;
+          referrerLabel = `مراجع: ${
+            clientMatch.item.fullName || clientMatch.item.user.fullName || "نامشخص"
+          }`;
+        } else {
+          referralSource = referrerQuery;
+          referrerLabel = `نحوه آشنایی: ${referrerQuery}`;
+        }
       }
 
       const draftAction: DraftAction = {
         type: "CREATE_CLIENT",
         title: "تایید ثبت پرونده مراجع جدید",
-        summary: `پرونده برای «${fullName}» با شماره موبایل ${phone} آماده ثبت است.`,
-        payload: { fullName, phone, gender, notes },
+        summary: `پرونده برای «${fullName}»${
+          nickname ? ` (${nickname})` : ""
+        } آماده ثبت نهایی است.`,
+        payload: {
+          fullName,
+          nickname: nickname || undefined,
+          gender,
+          phone: cleanPhone,
+          noPhone,
+          nationalId: noNationalId ? undefined : rawNationalId,
+          noNationalId,
+          birthDate: birthDateIso,
+          birthDateJalali,
+          referralSource,
+          referrerType,
+          referrerId,
+          referrerLabel,
+          notes,
+        },
       };
 
       return {
-        data: { status: "DRAFT_READY", message: "پیش‌نویس ثبت پرونده آماده شد." },
+        data: {
+          status: "DRAFT_READY",
+          message: "پیش‌نویس ثبت پرونده با تمام اعتبارسنجی‌ها آماده تایید است.",
+        },
         draftAction,
       };
     }
@@ -497,7 +831,10 @@ export async function executeClinicTool(
         typeof args.customPrice === "number" && args.customPrice > 0
           ? Math.round(args.customPrice)
           : undefined;
-      const discountAmount = Math.max(0, Math.round(Number(args.discountAmount) || 0));
+      const discountAmount = Math.max(
+        0,
+        Math.round(Number(args.discountAmount) || 0)
+      );
       const discountReason = args.discountReason
         ? String(args.discountReason).trim()
         : undefined;
@@ -508,7 +845,10 @@ export async function executeClinicTool(
       const extraChargeReason = args.extraChargeReason
         ? String(args.extraChargeReason).trim()
         : undefined;
-      let depositAmount = Math.max(0, Math.round(Number(args.depositAmount) || 0));
+      let depositAmount = Math.max(
+        0,
+        Math.round(Number(args.depositAmount) || 0)
+      );
       const applyTax = Boolean(args.applyTax);
       const description = args.description
         ? String(args.description).trim()
@@ -621,7 +961,6 @@ export async function executeClinicTool(
       const finalPrice = customPrice ?? bestSubService.price;
       const subServiceTitle = `${bestSubService.service.title} - ${bestSubService.title}`;
 
-      // ۱. محاسبه اولیه بدون پرداخت برای دانستن مبلغ پایه فاکتور (شامل تخفیف، اضافه‌دریافتی، بیعانه و مالیات)
       const preCalc = calculateInvoiceFinancials({
         services: [
           {
@@ -650,7 +989,6 @@ export async function executeClinicTool(
         return sum + (amt > 0 ? Math.round(amt) : 0);
       }, 0);
 
-      // اگر کاربر اضافه پرداخت کرده باشد و بیعانه نگفته باشد، مابه‌التفاوت خودکار به عنوان بیعانه (شارژ کیف پول) لحاظ می‌شود
       if (
         !rawPayments.some((p) => p.isRemainder) &&
         fixedSum > preCalc.baseTotalBeforeCreditFee &&
@@ -659,7 +997,9 @@ export async function executeClinicTool(
         depositAmount = fixedSum - preCalc.baseTotalBeforeCreditFee;
       }
 
-      const baseTotal = preCalc.baseTotalBeforeCreditFee + (depositAmount > 0 && preCalc.depositAmount === 0 ? depositAmount : 0);
+      const baseTotal =
+        preCalc.baseTotalBeforeCreditFee +
+        (depositAmount > 0 && preCalc.depositAmount === 0 ? depositAmount : 0);
       let remainingPrincipal = Math.max(0, baseTotal - fixedSum);
       const resolvedPayments: DraftPaymentItem[] = [];
 
@@ -713,7 +1053,6 @@ export async function executeClinicTool(
         resolvedPayments.push(item);
       }
 
-      // ۲. محاسبه دقیق نهایی با موتور رسمی پروژه (شامل کارمزد سرویس اعتباری مثل اسنپ‌پی)
       const finalCalc = calculateInvoiceFinancials({
         services: [
           {

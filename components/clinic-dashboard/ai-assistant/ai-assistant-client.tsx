@@ -65,9 +65,9 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
   const levelRafRef = useRef<number>(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const scrollTimersRef = useRef<WeakMap<HTMLElement, ReturnType<typeof setTimeout>>>(
-    new WeakMap()
-  );
+  const scrollTimersRef = useRef<
+    WeakMap<HTMLElement, ReturnType<typeof setTimeout>>
+  >(new WeakMap());
 
   const isRecording = recordingMode !== null;
   const isBusy = isProcessing || isTranscribing;
@@ -149,7 +149,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
       };
       levelRafRef.current = requestAnimationFrame(update);
     } catch {
-      // fallback به انیمیشن پیش‌فرض
+      // fallback
     }
   }
 
@@ -322,19 +322,13 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
       if (draftAction.type === "CREATE_CLIENT") {
         const res = await confirmAiCreateClient(draftAction.payload);
         if (res.success) {
-          toast.success(
-            res.fileNumber
-              ? `پرونده با شماره ${res.fileNumber} ثبت شد.`
-              : "پرونده با موفقیت ثبت شد."
-          );
+          toast.success("پرونده مراجع با موفقیت ثبت شد.");
           setDraftAction(null);
           setMessages((prev) => [
             ...prev,
             {
               role: "assistant",
-              content: res.fileNumber
-                ? `پرونده با شماره ${res.fileNumber} با موفقیت ثبت نهایی شد.`
-                : "پرونده با موفقیت ثبت نهایی شد.",
+              content: `پرونده «${draftAction.payload.fullName}» با موفقیت ثبت نهایی شد.`,
             },
           ]);
         } else {
@@ -423,9 +417,8 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
         </Button>
       </div>
 
-      {/* بدنه اصلی: کاراکتر ذرات در پس‌زمینه و فضای چت شیشه‌ای روی آن (در موبایل و دسکتاپ) */}
+      {/* بدنه اصلی: کاراکتر ذرات در پس‌زمینه و فضای چت شیشه‌ای روی آن */}
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border">
-        {/* پس‌زمینه کاراکتر هوشمند */}
         <div className="absolute inset-0 z-0 overflow-hidden bg-zinc-50 dark:bg-zinc-950">
           <ParticleAgent
             state={agentState}
@@ -433,7 +426,6 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
             className="h-full w-full"
           />
 
-          {/* برچسب وضعیت فعلی */}
           <div className="pointer-events-none absolute top-3 right-3 flex items-center gap-2 rounded-full border bg-background/75 px-3 py-1 text-xs font-medium backdrop-blur-md">
             <span
               className={`size-2 rounded-full ${
@@ -458,7 +450,6 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
           </div>
         </div>
 
-        {/* فضای گفتگو شیشه‌ای روی کاراکتر */}
         <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-between bg-background/20">
           <div
             onScroll={handleShowScrollbarOnScroll}
@@ -509,6 +500,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                 </div>
               ))}
 
+              {/* کارت تایید کامل ثبت پرونده مراجع */}
               {draftAction && draftAction.type === "CREATE_CLIENT" && (
                 <div className="rounded-xl border border-amber-500/40 bg-background/85 p-4 shadow-sm backdrop-blur-md">
                   <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
@@ -518,9 +510,10 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                   <p className="mb-3 text-xs text-muted-foreground">
                     {draftAction.summary}
                   </p>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <Field>
-                      <FieldLabel>نام کامل</FieldLabel>
+                      <FieldLabel>نام و نام خانوادگی</FieldLabel>
                       <Input
                         value={draftAction.payload.fullName}
                         onChange={(e) =>
@@ -534,11 +527,76 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                         }
                       />
                     </Field>
+
+                    <Field>
+                      <FieldLabel>اسم مستعار (اختیاری)</FieldLabel>
+                      <Input
+                        value={draftAction.payload.nickname || ""}
+                        placeholder="برای تفکیک نام‌های مشابه"
+                        onChange={(e) =>
+                          setDraftAction({
+                            ...draftAction,
+                            payload: {
+                              ...draftAction.payload,
+                              nickname: e.target.value || undefined,
+                            },
+                          })
+                        }
+                      />
+                    </Field>
+
+                    <Field>
+                      <FieldLabel>جنسیت</FieldLabel>
+                      <div className="flex gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={
+                            draftAction.payload.gender === "FEMALE"
+                              ? "default"
+                              : "outline"
+                          }
+                          className="flex-1"
+                          onClick={() =>
+                            setDraftAction({
+                              ...draftAction,
+                              payload: { ...draftAction.payload, gender: "FEMALE" },
+                            })
+                          }
+                        >
+                          خانم
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={
+                            draftAction.payload.gender === "MALE"
+                              ? "default"
+                              : "outline"
+                          }
+                          className="flex-1"
+                          onClick={() =>
+                            setDraftAction({
+                              ...draftAction,
+                              payload: { ...draftAction.payload, gender: "MALE" },
+                            })
+                          }
+                        >
+                          آقا
+                        </Button>
+                      </div>
+                    </Field>
+
                     <Field>
                       <FieldLabel>شماره موبایل</FieldLabel>
                       <Input
                         dir="ltr"
-                        value={draftAction.payload.phone}
+                        disabled={draftAction.payload.noPhone}
+                        value={
+                          draftAction.payload.noPhone
+                            ? "فاقد شماره موبایل"
+                            : draftAction.payload.phone
+                        }
                         onChange={(e) =>
                           setDraftAction({
                             ...draftAction,
@@ -550,7 +608,64 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                         }
                       />
                     </Field>
+
+                    <Field>
+                      <FieldLabel>کد ملی</FieldLabel>
+                      <Input
+                        dir="ltr"
+                        placeholder="۱۰ رقم (اختیاری)"
+                        value={draftAction.payload.nationalId || ""}
+                        onChange={(e) => {
+                          const val = e.target.value.trim();
+                          setDraftAction({
+                            ...draftAction,
+                            payload: {
+                              ...draftAction.payload,
+                              nationalId: val || undefined,
+                              noNationalId: !val,
+                            },
+                          });
+                        }}
+                      />
+                    </Field>
+
+                    <Field>
+                      <FieldLabel>تاریخ تولد (شمسی)</FieldLabel>
+                      <Input
+                        dir="ltr"
+                        readOnly
+                        placeholder="ثبت نشده"
+                        value={draftAction.payload.birthDateJalali || ""}
+                      />
+                    </Field>
                   </div>
+
+                  {draftAction.payload.referrerLabel && (
+                    <div className="mt-2.5 rounded-lg border bg-muted/40 px-3 py-1.5 text-xs">
+                      <span className="text-muted-foreground">معرف: </span>
+                      <span className="font-medium">
+                        {draftAction.payload.referrerLabel}
+                      </span>
+                    </div>
+                  )}
+
+                  <Field className="mt-2.5">
+                    <FieldLabel>توضیحات</FieldLabel>
+                    <Input
+                      value={draftAction.payload.notes || ""}
+                      placeholder="یادداشت پرونده..."
+                      onChange={(e) =>
+                        setDraftAction({
+                          ...draftAction,
+                          payload: {
+                            ...draftAction.payload,
+                            notes: e.target.value || undefined,
+                          },
+                        })
+                      }
+                    />
+                  </Field>
+
                   <Button
                     type="button"
                     className="mt-3 w-full"
@@ -563,6 +678,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                 </div>
               )}
 
+              {/* کارت تایید ثبت خدمت و فاکتور */}
               {draftAction && draftAction.type === "CREATE_SERVICE" && (
                 <div className="rounded-xl border border-emerald-500/40 bg-background/85 p-4 shadow-sm backdrop-blur-md">
                   <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
@@ -673,7 +789,6 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
             </div>
           </div>
 
-          {/* کادر Textarea شیشه‌ای با ۲ دکمه صوتی مجزا داخل آن */}
           <form onSubmit={handleTextSubmit} className="px-3 pb-3 pt-1 md:px-6 md:pb-4">
             <div className="mx-auto w-full max-w-3xl rounded-2xl border bg-background/80 shadow-sm backdrop-blur-md transition-colors focus-within:border-primary/50">
               <textarea
