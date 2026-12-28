@@ -16,6 +16,30 @@ import {
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
+interface ClientHistoryMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+function sanitizeHistory(raw: unknown): ChatCompletionMessageParam[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (item): item is ClientHistoryMessage =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        ((item as ClientHistoryMessage).role === "user" ||
+          (item as ClientHistoryMessage).role === "assistant") &&
+        typeof (item as ClientHistoryMessage).content === "string" &&
+        (item as ClientHistoryMessage).content.trim().length > 0
+    )
+    .slice(-10)
+    .map((m) => ({
+      role: m.role,
+      content: m.content.trim().slice(0, 2000),
+    }));
+}
+
 export async function POST(req: Request) {
   try {
     const ctx = await getCurrentClinicContext();
@@ -25,11 +49,21 @@ export async function POST(req: Request) {
 
     const contentType = req.headers.get("content-type") || "";
     let userText = "";
+    let history: ChatCompletionMessageParam[] = [];
 
     if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
       const audio = formData.get("audio");
       const textOverride = formData.get("text");
+      const rawHistory = formData.get("history");
+
+      if (typeof rawHistory === "string" && rawHistory.trim()) {
+        try {
+          history = sanitizeHistory(JSON.parse(rawHistory));
+        } catch {
+          history = [];
+        }
+      }
 
       if (audio instanceof File && audio.size > 0) {
         const todayStart = new Date();
@@ -92,8 +126,12 @@ export async function POST(req: Request) {
         userText = textOverride.trim();
       }
     } else {
-      const body = (await req.json().catch(() => ({}))) as { text?: string };
+      const body = (await req.json().catch(() => ({}))) as {
+        text?: string;
+        history?: unknown;
+      };
       userText = body.text?.trim() || "";
+      history = sanitizeHistory(body.history);
     }
 
     if (!userText) {
@@ -116,10 +154,12 @@ export async function POST(req: Request) {
 - مبالغ را با جداکننده سه‌رقمی و واحد «تومان» نمایش بده.
 - ورودی ممکن است از تبدیل صدا به متن آمده باشد و غلط املایی جزئی در اسامی داشته باشد؛ ابزارهای search_clients و prepare_create_service جستجوی فازی دارند.
 - در مکالمه فارسی کلینیک، وقتی کاربر می‌گوید «۵۰۰ تومن» یا «۱۰۰ تومن» یا «۱۸۰۰»، منظورش «۵۰۰ هزار تومان (500000)»، «۱۰۰ هزار تومان (100000)» و «۱ میلیون و ۸۰۰ هزار تومان (1800000)» است. مبالغ را همیشه به تومان کامل (مثلا 500000) به ابزار بفرست.
-- اگر کاربر پرداخت ترکیبی گفت (مثلا ۵۰۰ نقد، ۱۰۰ کارتخوان ملت و بقیه با اسنپ‌پی)، همه را در آرایه payments ابزار prepare_create_service بفرست و برای بخش «بقیه» مقدار isRemainder: true بگذار. اگر قیمت کل سرویس را نگفت، customPrice را خالی بگذار تا قیمت پیش‌فرض سرویس از دیتابیس خوانده شود.`;
+- اگر کاربر پرداخت ترکیبی گفت (مثلا ۵۰۰ نقد، ۱۰۰ کارتخوان ملت و بقیه با اسنپ‌پی)، همه را در آرایه payments ابزار prepare_create_service بفرست و برای بخش «بقیه» مقدار isRemainder: true بگذار. اگر قیمت کل سرویس را نگفت، customPrice را خالی بگذار تا قیمت پیش‌فرض سرویس از دیتابیس خوانده شود.
+- مهم: هرگاه تمام اطلاعات لازم برای ثبت پرونده یا ثبت خدمت/فاکتور در پیام فعلی یا تاریخچه گفتگو وجود داشت (یا کاربر به سوال تاییدی قبلی تو پاسخ مثبت مثل «بله» یا «تایید» داد)، دیگر سوال متنی برای تایید نپرس و بلافاصله ابزار prepare_create_client یا prepare_create_service را فراخوانی کن تا دکمه تایید نهایی در رابط کاربری نمایش داده شود.`;
 
     const messages: ChatCompletionMessageParam[] = [
       { role: "system", content: systemPrompt },
+      ...history,
       { role: "user", content: userText },
     ];
 

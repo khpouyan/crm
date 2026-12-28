@@ -8,6 +8,7 @@ import {
   Loader2,
   CheckCircle2,
   Sparkles,
+  RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,11 @@ const PAYMENT_METHOD_LABELS: Record<PaymentMethodType, string> = {
   CREDIT: "اعتباری / اقساطی",
 };
 
+interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
 export function VoiceAssistantTrigger() {
   const [open, setOpen] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -44,17 +50,25 @@ export function VoiceAssistantTrigger() {
   const [isConfirming, setIsConfirming] = useState(false);
 
   const [textInput, setTextInput] = useState("");
-  const [transcript, setTranscript] = useState("");
-  const [reply, setReply] = useState("");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draftAction, setDraftAction] = useState<DraftAction | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
 
+  function resetConversation() {
+    setMessages([]);
+    setDraftAction(null);
+    setTextInput("");
+  }
+
   async function sendToAssistant(formData: FormData) {
     setIsProcessing(true);
     setDraftAction(null);
     try {
+      // ارسال تاریخچه مکالمه برای حفظ حافظه در پاسخ‌های چندمرحله‌ای
+      formData.append("history", JSON.stringify(messages.slice(-10)));
+
       const res = await fetch("/api/clinic-dashboard/ai-assistant", {
         method: "POST",
         body: formData,
@@ -64,8 +78,16 @@ export function VoiceAssistantTrigger() {
         toast.error(data.error || "خطا در پردازش درخواست");
         return;
       }
-      setTranscript(data.transcript || "");
-      setReply(data.reply || "");
+
+      const nextMessages: ChatMessage[] = [...messages];
+      if (data.transcript) {
+        nextMessages.push({ role: "user", content: data.transcript });
+      }
+      if (data.reply) {
+        nextMessages.push({ role: "assistant", content: data.reply });
+      }
+      setMessages(nextMessages);
+
       if (data.draftAction) {
         setDraftAction(data.draftAction);
       }
@@ -136,6 +158,15 @@ export function VoiceAssistantTrigger() {
               : "پرونده با موفقیت ثبت شد."
           );
           setDraftAction(null);
+          setMessages((prev) => [
+            ...prev,
+            {
+              role: "assistant",
+              content: res.fileNumber
+                ? `پرونده با شماره ${res.fileNumber} با موفقیت ثبت نهایی شد.`
+                : "پرونده با موفقیت ثبت نهایی شد.",
+            },
+          ]);
         } else {
           toast.error(res.error || "ثبت پرونده انجام نشد.");
         }
@@ -148,6 +179,15 @@ export function VoiceAssistantTrigger() {
               : "خدمت و فاکتور با موفقیت ثبت شد."
           );
           setDraftAction(null);
+          setMessages((prev) => [
+            ...prev,
+            {
+              role: "assistant",
+              content: res.invoiceNumber
+                ? `خدمت و فاکتور شماره ${res.invoiceNumber} با موفقیت ثبت نهایی شد.`
+                : "خدمت و فاکتور با موفقیت ثبت نهایی شد.",
+            },
+          ]);
         } else {
           toast.error(res.error || "ثبت خدمت انجام نشد.");
         }
@@ -173,7 +213,21 @@ export function VoiceAssistantTrigger() {
       <ResponsiveDialog open={open} onOpenChange={setOpen} drawerPosition="bottom">
         <ResponsiveDialogContent>
           <ResponsiveDialogHeader>
-            <ResponsiveDialogTitle>دستیار صوتی کلینیک</ResponsiveDialogTitle>
+            <div className="flex items-center justify-between gap-2">
+              <ResponsiveDialogTitle>دستیار صوتی کلینیک</ResponsiveDialogTitle>
+              {messages.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={resetConversation}
+                  className="h-7 gap-1 text-xs text-muted-foreground"
+                >
+                  <RotateCcw className="size-3.5" />
+                  <span>گفتگوی جدید</span>
+                </Button>
+              )}
+            </div>
             <ResponsiveDialogDescription>
               فرمان صوتی یا متنی خود را بگویید (مثلا: «برای پویان خیراندیش بوتاکس ثبت کن ۵۰۰ نقد، ۱۰۰ کارتخوان ملت و بقیه اسنپ‌پی»)
             </ResponsiveDialogDescription>
@@ -227,21 +281,29 @@ export function VoiceAssistantTrigger() {
                 </Button>
               </form>
 
-              {transcript && (
-                <div className="rounded-lg border bg-background p-3 text-sm">
-                  <div className="mb-1 text-xs font-medium text-muted-foreground">
-                    شما گفتید:
-                  </div>
-                  <p>{transcript}</p>
-                </div>
-              )}
-
-              {reply && (
-                <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm whitespace-pre-line">
-                  <div className="mb-1 text-xs font-semibold text-primary">
-                    پاسخ دستیار:
-                  </div>
-                  <p>{reply}</p>
+              {messages.length > 0 && (
+                <div className="space-y-2.5">
+                  {messages.map((msg, idx) => (
+                    <div
+                      key={idx}
+                      className={
+                        msg.role === "user"
+                          ? "rounded-lg border bg-background p-3 text-sm"
+                          : "rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm whitespace-pre-line"
+                      }
+                    >
+                      <div
+                        className={
+                          msg.role === "user"
+                            ? "mb-1 text-xs font-medium text-muted-foreground"
+                            : "mb-1 text-xs font-semibold text-primary"
+                        }
+                      >
+                        {msg.role === "user" ? "شما:" : "دستیار:"}
+                      </div>
+                      <p>{msg.content}</p>
+                    </div>
+                  ))}
                 </div>
               )}
 
