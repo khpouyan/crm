@@ -72,6 +72,38 @@ enum RewardValueType {
   FIXED_AMOUNT
 }
 
+enum ClinicWalletTxType {
+  CHARGE // شارژ کیف پول کلینیک
+  DEDUCT // کسر بابت مصرف سرویس
+  REFUND // برگشت وجه به کیف پول کلینیک
+  ADJUSTMENT // اصلاح دستی توسط سوپرادمین
+}
+
+enum ClinicWalletCategory {
+  AI_ASSISTANT // دستیار هوش مصنوعی (صوتی و تحلیلی)
+  SMS // پیامک
+  VOICE_CALL // تماس صوتی
+  STORAGE // فضای ذخیره‌سازی ابری
+  SUBSCRIPTION // اشتراک و ماژول‌ها
+  OTHER // سایر موارد
+}
+
+enum AiModelKind {
+  LLM // مدل تحلیلی و متنی
+  STT // مدل تبدیل گفتار به متن
+}
+
+enum AiPricingUnit {
+  PER_1M_TOKENS // تعرفه به ازای هر ۱ میلیون توکن
+  PER_MINUTE // تعرفه به ازای هر دقیقه صدا
+}
+
+enum AiProviderAdapter {
+  OPENAI_COMPATIBLE // لیارا، OpenAI مستقیم، OpenRouter، AvalAI، Gemini OpenAI-compat، vLLM/Ollama
+  ANTHROPIC // آماده برای اتصال آداپتور اختصاصی در آینده
+  GEMINI_NATIVE // آماده برای اتصال آداپتور اختصاصی در آینده
+}
+
 // ==========================================
 // 1. هویت، احراز هویت و دسترسی‌های سراسری
 // ==========================================
@@ -234,6 +266,11 @@ model Clinic {
   smsBalance       Int       @default(50)
   vatPercent       Float     @default(0)
 
+  // کیف پول واحد کلینیک (تومان) و تنظیمات مدل هوش مصنوعی
+  walletBalance       Float   @default(0)
+  preferredLlmModelId String?
+  preferredSttModelId String?
+
   // تنظیمات شماره‌گذاری پرونده و فاکتور و تکمیل پرونده و پرتال مراجعین
   fileNumberAutoEnabled    Boolean @default(true)
   fileNumberStartFrom      Int     @default(1001)
@@ -245,6 +282,8 @@ model Clinic {
   createdAt DateTime @default(now())
 
   activePlan           Plan?                       @relation("ActiveClinicPlan", fields: [activePlanId], references: [id], onDelete: SetNull)
+  preferredLlmModel    PlatformAiModel?            @relation("ClinicPreferredLlm", fields: [preferredLlmModelId], references: [id], onDelete: SetNull)
+  preferredSttModel    PlatformAiModel?            @relation("ClinicPreferredStt", fields: [preferredSttModelId], references: [id], onDelete: SetNull)
   moduleAccesses       ClinicModuleAccess[]
   roles                ClinicRole[]
   users                ClinicUser[]
@@ -289,6 +328,9 @@ model Clinic {
   clientNotifications ClientNotification[]
   rescheduleRequests  AppointmentRescheduleRequest[]
   callCenterLogs      CallCenterLog[]
+
+  walletTransactions ClinicWalletTransaction[]
+  aiUsageLogs        ClinicAiUsageLog[]
 }
 
 model OnlineBookingSetting {
@@ -495,6 +537,7 @@ model ClinicUser {
   createdTickets      SupportTicket[]
   commissionRules     CommissionRule[]
   discountCodes       DiscountCode[]             @relation("DiscountCodeStaffs")
+  aiUsageLogs         ClinicAiUsageLog[]
 
   @@unique([userId, clinicId])
   @@index([clinicId, deletedAt])
@@ -1542,18 +1585,18 @@ model WebPushCategory {
 }
 
 model WebPushTemplate {
-  id             String   @id @default(uuid())
-  key            String   @unique
-  clinicId       String?
-  categoryKey    String
-  title          String
-  body           String   @db.Text
+  id              String   @id @default(uuid())
+  key             String   @unique
+  clinicId        String?
+  categoryKey     String
+  title           String
+  body            String   @db.Text
   approvalStatus  String   @default("Approved") // Approved | PendingReview | Rejected
   rejectionReason String?  @db.Text
-  isActive       Boolean  @default(true)
-  sortOrder      Int      @default(0)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @default(now()) @updatedAt
+  isActive        Boolean  @default(true)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
 
   clinic Clinic? @relation(fields: [clinicId], references: [id], onDelete: Cascade)
 
@@ -1597,4 +1640,129 @@ model BulkWebPushCampaign {
   clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
 
   @@index([clinicId, status, scheduledFor])
+}
+
+// ==========================================
+// 14. کیف پول واحد کلینیک، نرخ ارز، پروایدرهای مستقل و صورت‌حساب هوش مصنوعی
+// ==========================================
+model ClinicWalletTransaction {
+  id              String               @id @default(uuid())
+  clinicId        String
+  type            ClinicWalletTxType
+  category        ClinicWalletCategory @default(OTHER)
+  amount          Float // مبلغ به تومان (همیشه مثبت)
+  balanceAfter    Float // مانده کیف پول پس از این تراکنش (تومان)
+  title           String
+  description     String?              @db.Text
+  referenceId     String? // شناسه رکورد مرجع (مثلاً ClinicAiUsageLog)
+  createdByUserId String?
+  createdAt       DateTime             @default(now())
+
+  clinic Clinic @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId, createdAt])
+  @@index([clinicId, category, createdAt])
+  @@index([referenceId])
+}
+
+model PlatformExchangeRate {
+  id                String    @id @default("USD_IRT")
+  usdToToman        Int       @default(90000)
+  manualOverride    Int?
+  useManualOverride Boolean   @default(false)
+  source            String    @default("ARZDIGITAL")
+  providerUpdatedAt DateTime?
+  lastFetchedAt     DateTime?
+  lastError         String?   @db.Text
+  updatedAt         DateTime  @updatedAt
+}
+
+model PlatformAiProvider {
+  id                String            @id @default(uuid())
+  key               String            @unique // مثلا: LIARA, OPENAI, OPENROUTER, AVALAI, LOCAL_VLLM
+  title             String // نام نمایشی فارسی/انگلیسی
+  adapterType       AiProviderAdapter @default(OPENAI_COMPATIBLE)
+  baseUrl           String? // آدرس پایه API (مثلا https://api.openai.com/v1)
+  apiKeyEnvName     String? // فقط نام متغیر محیطی در .env (مثلا LIARA_API_KEY)
+  defaultHeaders    Json              @default("{}") // هدرهای سفارشی مثل HTTP-Referer / X-Title
+  commissionPercent Float             @default(0) // درصد کمیسیون خود پروایدر (مثلا 25 برای لیارا)
+  isActive          Boolean           @default(true)
+  isDefault         Boolean           @default(false)
+  sortOrder         Int               @default(0)
+  notes             String?           @db.Text
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  models    PlatformAiModel[]
+  usageLogs ClinicAiUsageLog[]
+
+  @@index([isActive, sortOrder])
+}
+
+model PlatformAiModel {
+  id                        String        @id @default(uuid())
+  providerId                String?
+  provider                  String        @default("LIARA") // همگام با aiProvider.key
+  modelKey                  String // شناسه دقیق مدل در API پروایدر (مثلا openai/gpt-4o-mini یا gpt-4o-mini)
+  title                     String // نام فارسی/نمایشی برای کلینیک و ادمین
+  kind                      AiModelKind // LLM | STT
+  pricingUnit               AiPricingUnit @default(PER_1M_TOKENS)
+  inputPriceUsd             Float         @default(0) // دلار به ازای ۱ میلیون توکن ورودی عادی (یا هر دقیقه صدا در PER_MINUTE)
+  cachedInputPriceUsd       Float         @default(0) // دلار به ازای ۱ میلیون توکن کش ورودی
+  outputPriceUsd            Float         @default(0) // دلار به ازای ۱ میلیون توکن خروجی
+  commissionOverridePercent Float? // اختیاری: جایگزینی کمیسیون پروایدر فقط برای این مدل
+  markupPercent             Float         @default(35) // درصد حاشیه سود پلتفرم شما روی هزینه نهایی پروایدر
+  isActive                  Boolean       @default(true)
+  isDefault                 Boolean       @default(false)
+  sortOrder                 Int           @default(0)
+  description               String?       @db.Text
+  createdAt                 DateTime      @default(now())
+  updatedAt                 DateTime      @updatedAt
+
+  aiProvider            PlatformAiProvider? @relation(fields: [providerId], references: [id], onDelete: SetNull)
+  preferredByLlmClinics Clinic[]            @relation("ClinicPreferredLlm")
+  preferredBySttClinics Clinic[]            @relation("ClinicPreferredStt")
+  usageLogs             ClinicAiUsageLog[]
+
+  @@unique([provider, modelKey])
+  @@index([kind, isActive, sortOrder])
+  @@index([providerId])
+}
+
+model ClinicAiUsageLog {
+  id                        String      @id @default(uuid())
+  clinicId                  String
+  clinicUserId              String?
+  providerId                String?
+  providerKey               String      @default("LIARA")
+  modelId                   String?
+  modelKey                  String
+  kind                      AiModelKind
+  mode                      String      @default("chat") // chat | transcribe_only | voice_chat_stt
+  promptTokens              Int         @default(0) // کل توکن ورودی (شامل کش)
+  cachedPromptTokens        Int         @default(0) // بخش کش‌شده از توکن ورودی
+  completionTokens          Int         @default(0) // توکن خروجی
+  totalTokens               Int         @default(0)
+  audioSeconds              Float       @default(0)
+  usdToTomanRate            Int
+  baseModelCostUsd          Float       @default(0) // هزینه خام مدل پیش از کمیسیون پروایدر
+  providerCommissionPercent Float       @default(0) // اسنپ‌شات درصد کمیسیون پروایدر در لحظه ثبت
+  providerCommissionUsd     Float       @default(0) // مبلغ دلاری کمیسیون پروایدر
+  providerCostUsd           Float       @default(0) // جمع هزینه واقعی پرداختی شما به پروایدر (دلار)
+  providerCostToman         Float       @default(0) // معادل تومانی پرداختی شما به پروایدر
+  chargedAmountToman        Float       @default(0) // مبلغ نهایی کسرشده از کیف پول واحد کلینیک
+  wasAborted                Boolean     @default(false)
+  metadata                  Json        @default("{}")
+  createdAt                 DateTime    @default(now())
+
+  clinic     Clinic              @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  clinicUser ClinicUser?         @relation(fields: [clinicUserId], references: [id], onDelete: SetNull)
+  aiProvider PlatformAiProvider? @relation(fields: [providerId], references: [id], onDelete: SetNull)
+  model      PlatformAiModel?    @relation(fields: [modelId], references: [id], onDelete: SetNull)
+
+  @@index([clinicId, createdAt])
+  @@index([providerId, createdAt])
+  @@index([providerKey, createdAt])
+  @@index([modelId, createdAt])
+  @@index([kind, createdAt])
 }

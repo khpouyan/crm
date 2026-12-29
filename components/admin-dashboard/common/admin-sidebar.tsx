@@ -8,6 +8,7 @@ import {
   ChartColumn,
   ChevronRight,
   ChevronsUpDown,
+  Cpu,
   CreditCard,
   Layers,
   LifeBuoy,
@@ -67,6 +68,7 @@ export const adminSidebarData = {
   dashboard: [
     { name: "داشبورد", icon: ChartColumn, href: "/admin-dashboard" },
     { name: "پلن‌ها و ماژول‌ها", icon: Layers, href: "/admin-dashboard/plans" },
+    { name: "مدل‌ها و پروایدرهای AI", icon: Cpu, href: "/admin-dashboard/ai-models" },
     { name: "پشتیبانی و تیکت‌ها", icon: LifeBuoy, href: "/admin-dashboard/tickets" },
   ],
   navMain: [
