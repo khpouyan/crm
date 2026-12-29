@@ -1,7 +1,15 @@
 // components/admin-dashboard/clinic-profile/ClinicProfileHeader.tsx
 "use client";
 
-import { Building2, User, Phone, MapPin, ExternalLink, Save } from "lucide-react";
+import {
+  Building2,
+  User,
+  Phone,
+  MapPin,
+  ExternalLink,
+  Save,
+  Wallet,
+} from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +22,7 @@ interface ClinicProfileHeaderProps {
   province: string;
   city: string;
   smsBalance: number;
+  walletBalance?: number;
   isPending: boolean;
   onSave: () => void;
 }
@@ -25,9 +34,12 @@ export function ClinicProfileHeader({
   province,
   city,
   smsBalance,
+  walletBalance = 0,
   isPending,
   onSave,
 }: ClinicProfileHeaderProps) {
+  const safeWallet = Number(walletBalance) || 0;
+
   return (
     <Card className="border-border/60 shadow-xs bg-card/60 backdrop-blur-sm">
       <CardContent className="p-4 sm:p-6 flex flex-col md:flex-row items-center justify-between gap-4">
@@ -41,6 +53,23 @@ export function ClinicProfileHeader({
           <div className="space-y-1 text-right">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-xl font-bold tracking-tight">{clinicName}</h2>
+              <Badge
+                variant="outline"
+                className={`border-0 text-xs gap-1 tabular-nums ${
+                  safeWallet <= 0
+                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                    : "bg-primary/10 text-primary"
+                }`}
+              >
+                <Wallet className="h-3.5 w-3.5" />
+                <span>کیف پول:</span>
+                <span dir="ltr">
+                  {safeWallet.toLocaleString("fa-IR", {
+                    maximumFractionDigits: 2,
+                  })}
+                </span>
+                <span>تومان</span>
+              </Badge>
               <Badge
                 variant="outline"
                 className="bg-emerald-500/10 text-emerald-600 border-0 text-xs"

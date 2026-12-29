@@ -14,6 +14,7 @@ import {
   ChevronsLeft,
   Settings,
   ShieldAlert,
+  Wallet,
 } from "lucide-react";
 import {
   Card,
@@ -37,6 +38,7 @@ export interface ClinicUser {
   planName: string;
   daysRemaining: number;
   city: string;
+  walletBalance?: number;
 }
 
 export const sampleClinics: ClinicUser[] = [
@@ -48,6 +50,7 @@ export const sampleClinics: ClinicUser[] = [
     planName: "کلینیک حرفه‌ای",
     daysRemaining: 145,
     city: "تهران",
+    walletBalance: 0,
   },
   {
     id: "CLN-102",
@@ -57,6 +60,7 @@ export const sampleClinics: ClinicUser[] = [
     planName: "مطب استاندارد",
     daysRemaining: 18,
     city: "مشهد",
+    walletBalance: 0,
   },
   {
     id: "CLN-103",
@@ -66,6 +70,7 @@ export const sampleClinics: ClinicUser[] = [
     planName: "کلینیک حرفه‌ای",
     daysRemaining: 0,
     city: "اصفهان",
+    walletBalance: 0,
   },
 ];
 
@@ -151,7 +156,7 @@ export function ClinicsManagementList({
               مدیریت و لیست مراکز و کلینیک‌ها
             </CardTitle>
             <CardDescription className="text-xs text-muted-foreground mt-1">
-              مشاهده وضعیت اشتراک، مشخصات مدیران مراکز و تمدید لایسنس
+              مشاهده وضعیت اشتراک، کیف پول واحد، مشخصات مدیران مراکز و تمدید لایسنس
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
@@ -219,6 +224,7 @@ export function ClinicsManagementList({
               <th className="py-3 px-4">نام و نام خانوادگی / مرکز</th>
               <th className="py-3 px-4">شماره تماس</th>
               <th className="py-3 px-4 text-center">پلن فعال</th>
+              <th className="py-3 px-4 text-center">کیف پول واحد</th>
               <th className="py-3 px-4 text-center">وضعیت انقضا</th>
               <th className="py-3 px-4 text-center w-28">عملیات</th>
             </tr>
@@ -227,6 +233,7 @@ export function ClinicsManagementList({
             {currentItems.length > 0 ? (
               currentItems.map((item) => {
                 const isExpired = item.daysRemaining <= 0;
+                const balance = Number(item.walletBalance) || 0;
                 return (
                   <tr
                     key={item.id}
@@ -256,6 +263,24 @@ export function ClinicsManagementList({
                       <Badge className="bg-primary/10 text-primary border-0 gap-1.5 px-2.5 py-0.5 text-xs">
                         <Layers className="w-3.5 h-3.5" />
                         {item.planName}
+                      </Badge>
+                    </td>
+                    <td className="py-3.5 px-4 text-center">
+                      <Badge
+                        variant="outline"
+                        className={`gap-1 px-2.5 py-0.5 text-xs tabular-nums ${
+                          balance <= 0
+                            ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                            : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                        }`}
+                      >
+                        <Wallet className="w-3 h-3" />
+                        <span dir="ltr">
+                          {balance.toLocaleString("fa-IR", {
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                        <span>ت</span>
                       </Badge>
                     </td>
                     <td className="py-3.5 px-4 text-center">
@@ -290,7 +315,7 @@ export function ClinicsManagementList({
             ) : (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="py-12 text-center text-muted-foreground"
                 >
                   هیچ مرکزی با شرایط وارد شده پیدا نشد.

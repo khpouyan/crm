@@ -11,6 +11,7 @@ import {
   Tag,
   Layers,
   Puzzle,
+  Wallet,
 } from "lucide-react";
 import { toastManager } from "@/components/ui/toast";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -27,6 +28,7 @@ import {
 } from "./clinic-profile/types";
 import { ClinicProfileHeader } from "./clinic-profile/clinic-profile-header";
 import { ClinicInfoTab } from "./clinic-profile/clinic-info-tab";
+import { ClinicWalletTab } from "./clinic-profile/clinic-wallet-tab";
 import { ClinicPlansTab } from "./clinic-profile/clinic-plans-tab";
 import { ClinicModulesTab } from "./clinic-profile/clinic-modules-tab";
 import { ClinicSecondaryTabs } from "./clinic-profile/clinic-secondary-tabs";
@@ -245,6 +247,7 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
   const tickets = initialData?.tickets ?? [];
   const smsLogs = initialData?.smsLogs ?? [];
   const subscriptions = initialData?.subscriptions ?? [];
+  const walletTransactions = initialData?.walletTransactions ?? [];
 
   return (
     <div className="flex flex-col gap-6 max-w-7xl mx-auto w-full" dir="rtl">
@@ -255,6 +258,7 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
         province={province}
         city={city}
         smsBalance={initialData?.smsBalance ?? 0}
+        walletBalance={initialData?.walletBalance ?? 0}
         isPending={savingSection !== null}
         onSave={handleSaveInfo}
       />
@@ -265,6 +269,10 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
             <TabsTrigger value="info" className={TAB_TRIGGER_CLASS}>
               <Building2 className="h-4 w-4" />
               اطلاعات کلینیک
+            </TabsTrigger>
+            <TabsTrigger value="wallet" className={TAB_TRIGGER_CLASS}>
+              <Wallet className="h-4 w-4" />
+              کیف پول واحد
             </TabsTrigger>
             <TabsTrigger value="plans" className={TAB_TRIGGER_CLASS}>
               <Layers className="h-4 w-4" />
@@ -323,6 +331,18 @@ export function ClinicProfile({ initialData }: ClinicProfileProps) {
             isSaving={savingSection === "info"}
             onSaveInfo={handleSaveInfo}
           />
+        </TabsContent>
+
+        <TabsContent value="wallet">
+          {initialData?.id && (
+            <ClinicWalletTab
+              clinicId={initialData.id}
+              clinicName={clinicName}
+              walletBalance={initialData.walletBalance ?? 0}
+              summary={initialData.walletSummary}
+              transactions={walletTransactions}
+            />
+          )}
         </TabsContent>
 
         <TabsContent value="plans">

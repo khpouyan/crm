@@ -43,6 +43,7 @@ export async function getAdminClinicsList(): Promise<ClinicUser[]> {
       planName: clinic.activePlan?.name || "بدون پلن",
       daysRemaining,
       city: clinic.city || "نامشخص",
+      walletBalance: clinic.walletBalance,
     };
   });
 }

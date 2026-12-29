@@ -49,6 +49,41 @@ export interface ClinicSubscriptionSummary {
   endDate: string;
 }
 
+export type ClinicWalletTxTypeValue =
+  | "CHARGE"
+  | "DEDUCT"
+  | "REFUND"
+  | "ADJUSTMENT";
+
+export type ClinicWalletCategoryValue =
+  | "AI_ASSISTANT"
+  | "SMS"
+  | "VOICE_CALL"
+  | "STORAGE"
+  | "SUBSCRIPTION"
+  | "OTHER";
+
+export interface ClinicWalletTransactionItem {
+  id: string;
+  type: ClinicWalletTxTypeValue;
+  category: ClinicWalletCategoryValue;
+  amount: number;
+  balanceAfter: number;
+  title: string;
+  description: string | null;
+  createdAt: string;
+}
+
+export interface ClinicWalletStatsSummary {
+  totalChargedToman: number;
+  totalDeductedToman: number;
+  aiRequestsCount: number;
+  aiTotalTokens: number;
+  aiAudioSeconds: number;
+  aiProviderCostToman: number;
+  aiChargedToman: number;
+}
+
 export interface ClinicSocials {
   instagram: { handle: string; phone: string };
   telegram: { channel: string; phone: string };
@@ -78,6 +113,9 @@ export interface ClinicProfileData {
   planExpiresAt?: string | null;
   daysRemaining?: number;
   smsBalance?: number;
+  walletBalance?: number;
+  walletSummary?: ClinicWalletStatsSummary;
+  walletTransactions?: ClinicWalletTransactionItem[];
   maxStaffOverride?: number | null;
   effectiveMaxStaff?: number;
   activeStaffCount?: number;

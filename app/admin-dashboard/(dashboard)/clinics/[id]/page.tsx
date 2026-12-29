@@ -2,6 +2,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/core/prisma";
 import { ensureDefaultPlatformModules } from "@/lib/clinic-permissions";
+import { roundToman } from "@/lib/domain/billing/clinic-wallet";
 import { ClinicProfile } from "@/components/admin-dashboard/clinics/clinic-profile";
 import {
   DEFAULT_CLINIC_MODULES,
@@ -29,7 +30,7 @@ export default async function SingleClinicPage({ params }: PageProps) {
 
   await ensureDefaultPlatformModules();
 
-  const [clinic, availablePlans] = await Promise.all([
+  const [clinic, availablePlans, walletStats, aiUsageAgg] = await Promise.all([
     prisma.clinic.findUnique({
       where: { id: decodedId },
       include: {
@@ -64,6 +65,10 @@ export default async function SingleClinicPage({ params }: PageProps) {
           orderBy: { sentAt: "desc" },
           take: 20,
         },
+        walletTransactions: {
+          orderBy: { createdAt: "desc" },
+          take: 50,
+        },
       },
     }),
     prisma.plan.findMany({
@@ -74,6 +79,22 @@ export default async function SingleClinicPage({ params }: PageProps) {
             module: { select: { key: true, title: true } },
           },
         },
+      },
+    }),
+    prisma.clinicWalletTransaction.groupBy({
+      by: ["type"],
+      where: { clinicId: decodedId },
+      _sum: { amount: true },
+      _count: { id: true },
+    }),
+    prisma.clinicAiUsageLog.aggregate({
+      where: { clinicId: decodedId },
+      _count: { id: true },
+      _sum: {
+        totalTokens: true,
+        audioSeconds: true,
+        providerCostToman: true,
+        chargedAmountToman: true,
       },
     }),
   ]);
@@ -143,6 +164,17 @@ export default async function SingleClinicPage({ params }: PageProps) {
       ? clinic.maxStaffOverride
       : clinic.activePlan?.maxStaff ?? 5;
 
+  const totalCharged = roundToman(
+    walletStats
+      .filter((s) => s.type === "CHARGE" || s.type === "REFUND")
+      .reduce((acc, s) => acc + (s._sum.amount ?? 0), 0)
+  );
+  const totalDeducted = roundToman(
+    walletStats
+      .filter((s) => s.type === "DEDUCT" || s.type === "ADJUSTMENT")
+      .reduce((acc, s) => acc + (s._sum.amount ?? 0), 0)
+  );
+
   return (
     <div className="flex flex-1 flex-col" dir="rtl">
       <ClinicProfile
@@ -170,6 +202,31 @@ export default async function SingleClinicPage({ params }: PageProps) {
             : null,
           daysRemaining,
           smsBalance: clinic.smsBalance,
+          walletBalance: roundToman(clinic.walletBalance),
+          walletSummary: {
+            totalChargedToman: totalCharged,
+            totalDeductedToman: totalDeducted,
+            aiRequestsCount: aiUsageAgg._count.id,
+            aiTotalTokens: aiUsageAgg._sum.totalTokens ?? 0,
+            aiAudioSeconds:
+              Math.round((aiUsageAgg._sum.audioSeconds ?? 0) * 10) / 10,
+            aiProviderCostToman: roundToman(
+              aiUsageAgg._sum.providerCostToman ?? 0
+            ),
+            aiChargedToman: roundToman(
+              aiUsageAgg._sum.chargedAmountToman ?? 0
+            ),
+          },
+          walletTransactions: clinic.walletTransactions.map((tx) => ({
+            id: tx.id,
+            type: tx.type,
+            category: tx.category,
+            amount: roundToman(tx.amount),
+            balanceAfter: roundToman(tx.balanceAfter),
+            title: tx.title,
+            description: tx.description,
+            createdAt: tx.createdAt.toISOString(),
+          })),
           maxStaffOverride: clinic.maxStaffOverride,
           effectiveMaxStaff,
           activeStaffCount: clinic._count.users,

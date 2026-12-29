@@ -2,13 +2,19 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ClinicWalletCategory } from "@prisma/client";
 import { prisma } from "@/lib/core/prisma";
-import { cookies } from "next/headers";
+import { getCurrentSuperAdmin } from "@/lib/auth/admin-session";
 import {
   normalizeIranPhone,
   isValidIranPhone,
 } from "@/lib/localization/iranian-mobile";
 import { ensureDefaultPlatformModules } from "@/lib/clinic-permissions";
+import {
+  adjustClinicWallet,
+  chargeClinicWallet,
+  roundToman,
+} from "@/lib/domain/billing/clinic-wallet";
 import type {
   ClinicModuleKey,
   ClinicModulesState,
@@ -24,32 +30,11 @@ const UI_TO_PLATFORM_MODULE_KEY: Partial<Record<ClinicModuleKey, string>> = {
 };
 
 async function requireSuperAdmin() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("admin_session_token")?.value;
-  if (!token) {
-    throw new Error("نشست سوپرادمین معتبر نیست.");
+  const admin = await getCurrentSuperAdmin();
+  if (!admin) {
+    throw new Error("دسترسی سوپرادمین تایید نشد یا نشست منقضی شده است.");
   }
-
-  const session = await prisma.session.findUnique({
-    where: { token },
-    include: {
-      user: {
-        include: {
-          systemAdmins: true,
-        },
-      },
-    },
-  });
-
-  if (
-    !session ||
-    session.expiresAt < new Date() ||
-    !session.user?.systemAdmins?.length
-  ) {
-    throw new Error("دسترسی سوپرادمین تایید نشد.");
-  }
-
-  return session.user;
+  return admin;
 }
 
 async function generateNextClinicId(
@@ -501,6 +486,83 @@ export async function saveClinicModulesAction(input: {
     return {
       success: false,
       error: err instanceof Error ? err.message : "خطا در ذخیره ماژول‌ها.",
+    };
+  }
+}
+
+/**
+ * شارژ یا اصلاح دستی (افزایش/کاهش) کیف پول واحد کلینیک توسط سوپرادمین
+ */
+export async function adjustClinicWalletByAdminAction(input: {
+  clinicId: string;
+  operation: "CHARGE" | "DEDUCT";
+  amount: number;
+  category: ClinicWalletCategory;
+  title: string;
+  description?: string;
+}) {
+  try {
+    const admin = await requireSuperAdmin();
+
+    const clinic = await prisma.clinic.findUnique({
+      where: { id: input.clinicId },
+      select: { id: true, name: true },
+    });
+    if (!clinic) {
+      return { success: false, error: "کلینیک مورد نظر یافت نشد." };
+    }
+
+    const cleanAmount = roundToman(Math.abs(Number(input.amount) || 0));
+    if (cleanAmount <= 0) {
+      return { success: false, error: "مبلغ واردشده باید بزرگ‌تر از صفر باشد." };
+    }
+
+    const cleanTitle =
+      input.title?.trim() ||
+      (input.operation === "CHARGE"
+        ? "شارژ دستی کیف پول توسط مدیرکل"
+        : "کسر / اصلاح دستی کیف پول توسط مدیرکل");
+
+    const allowedCategories = new Set<string>(Object.values(ClinicWalletCategory));
+    const safeCategory = allowedCategories.has(input.category)
+      ? input.category
+      : ClinicWalletCategory.OTHER;
+
+    const result =
+      input.operation === "CHARGE"
+        ? await chargeClinicWallet({
+            clinicId: clinic.id,
+            amount: cleanAmount,
+            category: safeCategory,
+            title: cleanTitle,
+            description: input.description?.trim() || undefined,
+            createdByUserId: admin.userId,
+          })
+        : await adjustClinicWallet({
+            clinicId: clinic.id,
+            deltaAmount: -cleanAmount,
+            category: safeCategory,
+            title: cleanTitle,
+            description: input.description?.trim() || undefined,
+            createdByUserId: admin.userId,
+          });
+
+    revalidatePath("/admin-dashboard/clinics");
+    revalidatePath(`/admin-dashboard/clinics/${clinic.id}`);
+    revalidatePath("/admin-dashboard/ai-models");
+    revalidatePath("/clinic-dashboard/ai-assistant");
+
+    return {
+      success: true,
+      balanceAfter: result.balanceAfter,
+    };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "خطا در ثبت تراکنش کیف پول کلینیک.",
     };
   }
 }

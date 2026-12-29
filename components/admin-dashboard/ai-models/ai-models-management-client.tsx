@@ -17,6 +17,7 @@ import {
   AlertCircle,
   Loader2,
   Save,
+  BarChart3,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -84,6 +85,10 @@ import {
   refreshExchangeRateByAdminAction,
   updateExchangeRateSettingsByAdminAction,
 } from "@/app/admin-dashboard/(dashboard)/ai-models/actions";
+import {
+  AiUsageReportTab,
+  type AdminAiUsageReportData,
+} from "./ai-usage-report-tab";
 
 export interface AdminAiProviderItem {
   id: string;
@@ -141,6 +146,8 @@ interface AiModelsManagementClientProps {
   initialProviders: AdminAiProviderItem[];
   initialModels: AdminAiModelItem[];
   initialRate: AdminExchangeRateItem;
+  initialTab?: "models" | "providers" | "usage";
+  usageReport: AdminAiUsageReportData;
 }
 
 const KIND_OPTIONS = [
@@ -181,7 +188,7 @@ function formatTehranDateTime(iso: string | null): string {
   if (!iso) return "ثبت نشده";
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return "نامعتبر";
-  return new Intl.DateTimeFormat("fa-IR", {
+  return new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
     dateStyle: "short",
     timeStyle: "short",
     timeZone: "Asia/Tehran",
@@ -197,7 +204,6 @@ function computePreview(params: {
   markupPercent: number;
   usdToToman: number;
 }) {
-  // نمونه محاسبه: ۱۰ هزار ورودی عادی + ۵ هزار کش + ۱ هزار خروجی، یا ۱ دقیقه صدا
   const baseUsd =
     params.pricingUnit === "PER_MINUTE"
       ? params.inputPriceUsd
@@ -217,8 +223,13 @@ export function AiModelsManagementClient({
   initialProviders,
   initialModels,
   initialRate,
+  initialTab = "models",
+  usageReport,
 }: AiModelsManagementClientProps) {
   const router = useRouter();
+  const [activeTab, setActiveTab] = React.useState<
+    "models" | "providers" | "usage"
+  >(initialTab);
   const [rate, setRate] = React.useState<AdminExchangeRateItem>(initialRate);
   const [useManualRate, setUseManualRate] = React.useState(
     initialRate.useManualOverride
@@ -228,6 +239,10 @@ export function AiModelsManagementClient({
   );
   const [isRefreshingRate, setIsRefreshingRate] = React.useState(false);
   const [isSavingRate, setIsSavingRate] = React.useState(false);
+
+  React.useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   // استیت مودال مدل
   const [modelDialogOpen, setModelDialogOpen] = React.useState(false);
@@ -578,7 +593,7 @@ export function AiModelsManagementClient({
             مدل‌ها، تعرفه‌ها و پروایدرهای هوش مصنوعی
           </h1>
           <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-            ثبت دستی مدل‌های تحلیلی و صوتی با نرخ دلاری توکن ورودی، کش و خروجی + کمیسیون پروایدر و قابلیت جابه‌جایی آسان بین لیارا، OpenAI مستقیم یا هر پروایدر دیگر
+            ثبت دستی مدل‌های تحلیلی و صوتی با نرخ دلاری توکن ورودی، کش و خروجی + کمیسیون پروایدر و گزارش دقیق مصرف و سود
           </p>
         </div>
       </div>
@@ -667,8 +682,15 @@ export function AiModelsManagementClient({
         </CardContent>
       </Card>
 
-      {/* تب‌ها: مدل‌ها / پروایدرها */}
-      <Tabs defaultValue="models" dir="rtl" className="w-full space-y-4">
+      {/* تب‌ها: مدل‌ها / پروایدرها / گزارش مصرف و سود */}
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) =>
+          setActiveTab((v as "models" | "providers" | "usage") || "models")
+        }
+        dir="rtl"
+        className="w-full space-y-4"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <TabsList className="rounded-xl border border-border/60 bg-muted/70 p-1 [&_[data-slot=tabs-indicator]]:hidden">
             <TabsTrigger value="models" className={TAB_TRIGGER_CLASS}>
@@ -679,30 +701,37 @@ export function AiModelsManagementClient({
               <Server className="size-4" />
               پروایدرهای API ({initialProviders.length.toLocaleString("fa-IR")})
             </TabsTrigger>
+            <TabsTrigger value="usage" className={TAB_TRIGGER_CLASS}>
+              <BarChart3 className="size-4" />
+              گزارش مصرف و سود (
+              {usageReport.summary.requestsCount.toLocaleString("fa-IR")})
+            </TabsTrigger>
           </TabsList>
 
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={openNewProviderModal}
-              className="gap-1.5 text-xs"
-            >
-              <Server className="size-3.5" />
-              افزودن پروایدر
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={openNewModelModal}
-              disabled={initialProviders.length === 0}
-              className="gap-1.5 text-xs"
-            >
-              <Plus className="size-4" />
-              افزودن مدل جدید
-            </Button>
-          </div>
+          {activeTab !== "usage" && (
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={openNewProviderModal}
+                className="gap-1.5 text-xs"
+              >
+                <Server className="size-3.5" />
+                افزودن پروایدر
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={openNewModelModal}
+                disabled={initialProviders.length === 0}
+                className="gap-1.5 text-xs"
+              >
+                <Plus className="size-4" />
+                افزودن مدل جدید
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* تب ۱: جدول مدل‌ها */}
@@ -1004,6 +1033,11 @@ export function AiModelsManagementClient({
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* تب ۳: گزارش مصرف و سود هوش مصنوعی */}
+        <TabsContent value="usage">
+          <AiUsageReportTab report={usageReport} />
         </TabsContent>
       </Tabs>
 
