@@ -1,33 +1,22 @@
 // app/admin-dashboard/(dashboard)/ai-models/page.tsx
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/core/prisma";
+import { getCurrentSuperAdmin } from "@/lib/auth/admin-session";
 import { ensureDefaultAiCatalog } from "@/lib/ai/billing";
 import { getUsdToTomanRate } from "@/lib/integrations/exchange-rate";
 import { AiModelsManagementClient } from "@/components/admin-dashboard/ai-models/ai-models-management-client";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "مدل‌ها و پروایدرهای هوش مصنوعی | پنل مدیرکل",
 };
 
 export default async function AdminAiModelsPage() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("admin_session_token")?.value;
-  if (!token) redirect("/admin-dashboard/login");
-
-  const session = await prisma.session.findUnique({
-    where: { token },
-    select: { userId: true, expiresAt: true },
-  });
-  if (!session || session.expiresAt < new Date()) {
+  const admin = await getCurrentSuperAdmin();
+  if (!admin) {
     redirect("/admin-dashboard/login");
   }
-
-  const admin = await prisma.systemAdmin.findFirst({
-    where: { userId: session.userId },
-    select: { id: true },
-  });
-  if (!admin) redirect("/admin-dashboard");
 
   await ensureDefaultAiCatalog();
 

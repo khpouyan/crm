@@ -1,7 +1,6 @@
 // app/admin-dashboard/(dashboard)/ai-models/actions.ts
 "use server";
 
-import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import {
   AiModelKind,
@@ -10,41 +9,18 @@ import {
   type Prisma,
 } from "@prisma/client";
 import { prisma } from "@/lib/core/prisma";
+import { getCurrentSuperAdmin } from "@/lib/auth/admin-session";
 import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import {
   getUsdToTomanRate,
   updateExchangeRateSettings,
 } from "@/lib/integrations/exchange-rate";
 
-/**
- * بررسی نشست سوپرادمین مستقیم روی کوکی admin_session_token و جدول SystemAdmin
- * (در صورت تمایل می‌توانید بعداً با هلپر اختصاصی lib/auth/admin-session.ts جایگزین کنید)
- */
 async function requireSuperAdmin() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("admin_session_token")?.value;
-  if (!token) {
-    throw new Error("دسترسی غیرمجاز: نشست مدیرکل یافت نشد.");
-  }
-
-  const session = await prisma.session.findUnique({
-    where: { token },
-    select: { userId: true, expiresAt: true },
-  });
-
-  if (!session || session.expiresAt < new Date()) {
-    throw new Error("نشست مدیرکل منقضی شده است.");
-  }
-
-  const admin = await prisma.systemAdmin.findFirst({
-    where: { userId: session.userId },
-    select: { id: true, userId: true },
-  });
-
+  const admin = await getCurrentSuperAdmin();
   if (!admin) {
-    throw new Error("شما دسترسی مدیرکل سیستم ندارید.");
+    throw new Error("دسترسی غیرمجاز: نشست مدیرکل معتبر نیست یا منقضی شده است.");
   }
-
   return admin;
 }
 
