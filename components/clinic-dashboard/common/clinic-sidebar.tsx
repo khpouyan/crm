@@ -425,6 +425,12 @@ const SECONDARY_ITEMS: NavSingleItem[] = [
     requiredAnyPermissions: ["management.settings"],
   },
   {
+    name: "کیف پول و مصرف کلینیک",
+    icon: CreditCard,
+    href: "/clinic-dashboard/wallet",
+    requiredAnyPermissions: ["management.settings", "finance.accounting"],
+  },
+  {
     name: "پشتیبانی و تیکت",
     icon: LifeBuoy,
     href: "/clinic-dashboard/tickets",
@@ -528,6 +534,12 @@ const SETTINGS_EXTRA_ITEMS: NavSingleItem[] = [
     name: "تنظیمات مالی و اعتباری",
     icon: Landmark,
     href: "/clinic-dashboard/settings/financial",
+    requiredAnyPermissions: ["management.settings", "finance.accounting"],
+  },
+  {
+    name: "کیف پول و مصرف کلینیک",
+    icon: CreditCard,
+    href: "/clinic-dashboard/wallet",
     requiredAnyPermissions: ["management.settings", "finance.accounting"],
   },
 ]
@@ -1047,6 +1059,11 @@ function NavFooterUser({ user }: { user: SidebarUserProp }) {
     if (isMobile) setOpenMobile(false)
   }
 
+  const canViewWallet =
+    user.isOwner ||
+    user.permissions.includes("management.settings") ||
+    user.permissions.includes("finance.accounting")
+
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -1084,6 +1101,19 @@ function NavFooterUser({ user }: { user: SidebarUserProp }) {
             sideOffset={4}
           >
             <DropdownMenuGroup>
+              {canViewWallet && (
+                <DropdownMenuItem
+                  render={
+                    <Link
+                      href="/clinic-dashboard/wallet"
+                      onClick={closeMobileIfNeeded}
+                    />
+                  }
+                >
+                  <Wallet className="size-4" />
+                  کیف پول و مصرف کلینیک
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 render={
                   <Link
