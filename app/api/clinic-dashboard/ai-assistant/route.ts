@@ -3,10 +3,19 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { prisma } from "@/lib/core/prisma";
 import {
-  getLiaraAiClient,
-  LLM_MODEL,
-  transcribePersianAudio,
+  extractTokenUsage,
+  getAiClientForProvider,
+  transcribePersianAudioWithUsage,
 } from "@/lib/ai/client";
+import {
+  recordAiUsageAndChargeClinic,
+  resolveClinicAiModels,
+} from "@/lib/ai/billing";
+import { getUsdToTomanRate } from "@/lib/integrations/exchange-rate";
+import {
+  getClinicWalletBalance,
+  roundToman,
+} from "@/lib/domain/billing/clinic-wallet";
 import {
   CLINIC_INTERNAL_TOOLS,
   executeClinicTool,
@@ -19,6 +28,16 @@ export const maxDuration = 60;
 interface ClientHistoryMessage {
   role: "user" | "assistant";
   content: string;
+}
+
+interface SttUsagePayload {
+  modelId: string;
+  modelTitle: string;
+  audioSeconds: number;
+  promptTokens: number;
+  cachedPromptTokens: number;
+  completionTokens: number;
+  chargedAmountToman: number;
 }
 
 function sanitizeHistory(raw: unknown): ChatCompletionMessageParam[] {
@@ -60,6 +79,10 @@ export async function POST(req: Request) {
     let userText = "";
     let history: ChatCompletionMessageParam[] = [];
     let transcribeOnly = false;
+    let audioFile: File | null = null;
+    let requestedLlmModelId: string | null = null;
+    let requestedSttModelId: string | null = null;
+    let clientAudioDurationSec: number | undefined;
 
     if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
@@ -67,8 +90,24 @@ export async function POST(req: Request) {
       const textOverride = formData.get("text");
       const rawHistory = formData.get("history");
       const mode = formData.get("mode");
+      const rawLlmId = formData.get("llmModelId");
+      const rawSttId = formData.get("sttModelId");
+      const rawAudioDuration = formData.get("audioDurationSeconds");
 
       transcribeOnly = mode === "transcribe_only";
+
+      if (typeof rawLlmId === "string" && rawLlmId.trim()) {
+        requestedLlmModelId = rawLlmId.trim();
+      }
+      if (typeof rawSttId === "string" && rawSttId.trim()) {
+        requestedSttModelId = rawSttId.trim();
+      }
+      if (typeof rawAudioDuration === "string") {
+        const parsedDur = Number(rawAudioDuration);
+        if (Number.isFinite(parsedDur) && parsedDur > 0 && parsedDur <= 3600) {
+          clientAudioDurationSec = parsedDur;
+        }
+      }
 
       if (typeof rawHistory === "string" && rawHistory.trim()) {
         try {
@@ -79,78 +118,7 @@ export async function POST(req: Request) {
       }
 
       if (audio instanceof File && audio.size > 0) {
-        const todayStart = new Date();
-        todayStart.setHours(0, 0, 0, 0);
-        const todayEnd = new Date();
-        todayEnd.setHours(23, 59, 59, 999);
-
-        const [
-          services,
-          staff,
-          todayAppointments,
-          products,
-          terminals,
-          creditProviders,
-        ] = await Promise.all([
-          prisma.service.findMany({
-            where: { clinicId: ctx.clinicId },
-            select: { title: true },
-            take: 10,
-          }),
-          prisma.clinicUser.findMany({
-            where: { clinicId: ctx.clinicId, isActive: true, deletedAt: null },
-            select: { user: { select: { fullName: true } } },
-            take: 8,
-          }),
-          prisma.appointment.findMany({
-            where: {
-              clinicId: ctx.clinicId,
-              date: { gte: todayStart, lte: todayEnd },
-            },
-            select: {
-              client: {
-                select: {
-                  fullName: true,
-                  user: { select: { fullName: true } },
-                },
-              },
-            },
-            take: 10,
-          }),
-          prisma.clinicProduct.findMany({
-            where: { clinicId: ctx.clinicId },
-            select: { name: true },
-            take: 15,
-          }),
-          prisma.paymentTerminal.findMany({
-            where: { clinicId: ctx.clinicId, isActive: true },
-            select: { name: true, bankAccount: { select: { bankName: true } } },
-            take: 4,
-          }),
-          prisma.clinicCreditProvider.findMany({
-            where: { clinicId: ctx.clinicId, isActive: true },
-            select: { title: true },
-            take: 4,
-          }),
-        ]);
-
-        if (req.signal.aborted) {
-          return NextResponse.json({ aborted: true }, { status: 499 });
-        }
-
-        const hintTokens = [
-          ...services.map((s) => s.title),
-          ...products.map((p) => p.name),
-          ...staff.map((st) => st.user.fullName).filter(Boolean),
-          ...todayAppointments
-            .map((a) => a.client.fullName || a.client.user.fullName)
-            .filter(Boolean),
-          ...terminals.flatMap((t) => [t.name, t.bankAccount.bankName]),
-          ...creditProviders.map((c) => c.title),
-        ];
-
-        const hints = Array.from(new Set(hintTokens)).join("، ");
-        userText = await transcribePersianAudio(audio, hints);
+        audioFile = audio;
       } else if (typeof textOverride === "string") {
         userText = textOverride.trim();
       }
@@ -158,18 +126,183 @@ export async function POST(req: Request) {
       const body = (await req.json().catch(() => ({}))) as {
         text?: string;
         history?: unknown;
+        llmModelId?: string;
+        sttModelId?: string;
       };
       userText = body.text?.trim() || "";
       history = sanitizeHistory(body.history);
+      requestedLlmModelId =
+        typeof body.llmModelId === "string" && body.llmModelId.trim()
+          ? body.llmModelId.trim()
+          : null;
+      requestedSttModelId =
+        typeof body.sttModelId === "string" && body.sttModelId.trim()
+          ? body.sttModelId.trim()
+          : null;
     }
 
     if (req.signal.aborted) {
       return NextResponse.json({ aborted: true }, { status: 499 });
     }
 
+    const [walletBalance, resolvedModels, rateSnap] = await Promise.all([
+      getClinicWalletBalance(ctx.clinicId),
+      resolveClinicAiModels(ctx.clinicId, {
+        llmModelId: requestedLlmModelId,
+        sttModelId: requestedSttModelId,
+      }),
+      getUsdToTomanRate(),
+    ]);
+
+    if (walletBalance <= 0) {
+      return NextResponse.json(
+        {
+          error:
+            "موجودی کیف پول واحد کلینیک کافی نیست. لطفاً برای استفاده از دستیار هوشمند، کیف پول را شارژ کنید.",
+          insufficientBalance: true,
+          walletBalance,
+        },
+        { status: 402 }
+      );
+    }
+
+    const usedLlmModel = resolvedModels.llmModel;
+    const usedSttModel = resolvedModels.sttModel;
+    let latestBalance = walletBalance;
+    let sttUsageSummary: SttUsagePayload | null = null;
+
+    // بررسی آماده بودن کلاینت تحلیلی پیش از هزینه تبدیل صدا در حالت فرمان مستقیم
+    const llmClient = transcribeOnly
+      ? null
+      : getAiClientForProvider(usedLlmModel.aiProvider);
+
+    if (audioFile) {
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
+      const todayEnd = new Date();
+      todayEnd.setHours(23, 59, 59, 999);
+
+      const [
+        services,
+        staff,
+        todayAppointments,
+        products,
+        terminals,
+        creditProviders,
+      ] = await Promise.all([
+        prisma.service.findMany({
+          where: { clinicId: ctx.clinicId },
+          select: { title: true },
+          take: 10,
+        }),
+        prisma.clinicUser.findMany({
+          where: { clinicId: ctx.clinicId, isActive: true, deletedAt: null },
+          select: { user: { select: { fullName: true } } },
+          take: 8,
+        }),
+        prisma.appointment.findMany({
+          where: {
+            clinicId: ctx.clinicId,
+            date: { gte: todayStart, lte: todayEnd },
+          },
+          select: {
+            client: {
+              select: {
+                fullName: true,
+                user: { select: { fullName: true } },
+              },
+            },
+          },
+          take: 10,
+        }),
+        prisma.clinicProduct.findMany({
+          where: { clinicId: ctx.clinicId },
+          select: { name: true },
+          take: 15,
+        }),
+        prisma.paymentTerminal.findMany({
+          where: { clinicId: ctx.clinicId, isActive: true },
+          select: { name: true, bankAccount: { select: { bankName: true } } },
+          take: 4,
+        }),
+        prisma.clinicCreditProvider.findMany({
+          where: { clinicId: ctx.clinicId, isActive: true },
+          select: { title: true },
+          take: 4,
+        }),
+      ]);
+
+      if (req.signal.aborted) {
+        return NextResponse.json(
+          { aborted: true, walletBalance: latestBalance },
+          { status: 499 }
+        );
+      }
+
+      const hintTokens = [
+        ...services.map((s) => s.title),
+        ...products.map((p) => p.name),
+        ...staff.map((st) => st.user.fullName).filter(Boolean),
+        ...todayAppointments
+          .map((a) => a.client.fullName || a.client.user.fullName)
+          .filter(Boolean),
+        ...terminals.flatMap((t) => [t.name, t.bankAccount.bankName]),
+        ...creditProviders.map((c) => c.title),
+      ];
+
+      const hints = Array.from(new Set(hintTokens)).join("، ");
+      const sttResult = await transcribePersianAudioWithUsage(audioFile, {
+        clinicPromptHints: hints,
+        modelKey: usedSttModel.modelKey,
+        provider: usedSttModel.aiProvider,
+        fallbackDurationSeconds: clientAudioDurationSec,
+        signal: req.signal,
+      });
+
+      try {
+        const sttBilling = await recordAiUsageAndChargeClinic({
+          clinicId: ctx.clinicId,
+          clinicUserId: ctx.clinicUserId,
+          model: usedSttModel,
+          mode: transcribeOnly ? "transcribe_only" : "voice_chat_stt",
+          promptTokens: sttResult.promptTokens,
+          cachedPromptTokens: sttResult.cachedPromptTokens,
+          completionTokens: sttResult.completionTokens,
+          audioSeconds: sttResult.durationSeconds,
+          wasAborted: req.signal.aborted,
+          usdToTomanRate: rateSnap.effectiveRate,
+          metadata: { transcriptLength: sttResult.text.length },
+        });
+        latestBalance = sttBilling.balanceAfter;
+        sttUsageSummary = {
+          modelId: usedSttModel.id,
+          modelTitle: usedSttModel.title,
+          audioSeconds: Math.round(sttResult.durationSeconds * 10) / 10,
+          promptTokens: sttResult.promptTokens,
+          cachedPromptTokens: sttResult.cachedPromptTokens,
+          completionTokens: sttResult.completionTokens,
+          chargedAmountToman: sttBilling.cost.chargedAmountToman,
+        };
+      } catch (billingErr) {
+        console.error("AI STT Billing Record Error:", billingErr);
+      }
+
+      userText = sttResult.text;
+    }
+
+    if (req.signal.aborted) {
+      return NextResponse.json(
+        { aborted: true, walletBalance: latestBalance },
+        { status: 499 }
+      );
+    }
+
     if (!userText) {
       return NextResponse.json(
-        { error: "متن یا فایل صوتی معتبری دریافت نشد." },
+        {
+          error: "متن یا فایل صوتی معتبری دریافت نشد.",
+          walletBalance: latestBalance,
+        },
         { status: 400 }
       );
     }
@@ -179,6 +312,13 @@ export async function POST(req: Request) {
         success: true,
         transcript: userText,
         transcribeOnly: true,
+        walletBalance: latestBalance,
+        usedSttModelId: usedSttModel.id,
+        usage: {
+          totalChargedToman: sttUsageSummary?.chargedAmountToman ?? 0,
+          stt: sttUsageSummary,
+          llm: null,
+        },
       });
     }
 
@@ -219,78 +359,167 @@ export async function POST(req: Request) {
       { role: "user", content: userText },
     ];
 
-    const client = getLiaraAiClient();
     let draftAction: DraftAction | undefined;
-
     let finalReply = "";
-    for (let step = 0; step < 4; step++) {
-      if (req.signal.aborted) {
-        return NextResponse.json({ aborted: true }, { status: 499 });
-      }
+    let llmPromptTokens = 0;
+    let llmCachedPromptTokens = 0;
+    let llmCompletionTokens = 0;
+    let llmSteps = 0;
+    let llmChargedToman = 0;
+    let llmUsageRecorded = false;
+    const executedTools: string[] = [];
 
-      const completion = await client.chat.completions.create(
-        {
-          model: LLM_MODEL,
-          messages,
-          tools: CLINIC_INTERNAL_TOOLS,
-          tool_choice: "auto",
-          temperature: 0.2,
-        },
-        { signal: req.signal }
-      );
-
-      const assistantMessage = completion.choices[0]?.message;
-      if (!assistantMessage) break;
-
+    const flushLlmBilling = async (wasAborted: boolean) => {
       if (
-        !assistantMessage.tool_calls ||
-        assistantMessage.tool_calls.length === 0
+        llmUsageRecorded ||
+        (llmPromptTokens === 0 && llmCompletionTokens === 0)
       ) {
-        finalReply = assistantMessage.content || "";
-        break;
+        return;
       }
+      llmUsageRecorded = true;
+      try {
+        const llmBilling = await recordAiUsageAndChargeClinic({
+          clinicId: ctx.clinicId,
+          clinicUserId: ctx.clinicUserId,
+          model: usedLlmModel,
+          mode: "chat",
+          promptTokens: llmPromptTokens,
+          cachedPromptTokens: llmCachedPromptTokens,
+          completionTokens: llmCompletionTokens,
+          wasAborted,
+          usdToTomanRate: rateSnap.effectiveRate,
+          metadata: {
+            steps: llmSteps,
+            tools: executedTools,
+            viaVoice: Boolean(sttUsageSummary),
+          },
+        });
+        latestBalance = llmBilling.balanceAfter;
+        llmChargedToman = llmBilling.cost.chargedAmountToman;
+      } catch (billingErr) {
+        console.error("AI LLM Billing Record Error:", billingErr);
+      }
+    };
 
-      messages.push(assistantMessage);
-
-      for (const toolCall of assistantMessage.tool_calls) {
+    try {
+      for (let step = 0; step < 4; step++) {
         if (req.signal.aborted) {
-          return NextResponse.json({ aborted: true }, { status: 499 });
-        }
-        if (toolCall.type !== "function") continue;
-        let parsedArgs: Record<string, unknown> = {};
-        try {
-          parsedArgs = JSON.parse(toolCall.function.arguments || "{}");
-        } catch {
-          parsedArgs = {};
+          await flushLlmBilling(true);
+          return NextResponse.json(
+            { aborted: true, walletBalance: latestBalance },
+            { status: 499 }
+          );
         }
 
-        const result = await executeClinicTool(
-          toolCall.function.name,
-          parsedArgs,
+        const completion = await llmClient!.chat.completions.create(
           {
-            clinicId: ctx.clinicId,
-            clinicUserId: ctx.clinicUserId,
-            clinicUser: ctx.clinicUser,
-          }
+            model: usedLlmModel.modelKey,
+            messages,
+            tools: CLINIC_INTERNAL_TOOLS,
+            tool_choice: "auto",
+            temperature: 0.2,
+          },
+          { signal: req.signal }
         );
 
-        if (result.draftAction) {
-          draftAction = result.draftAction;
+        llmSteps += 1;
+        const stepUsage = extractTokenUsage(completion.usage);
+        llmPromptTokens += stepUsage.promptTokens;
+        llmCachedPromptTokens += stepUsage.cachedPromptTokens;
+        llmCompletionTokens += stepUsage.completionTokens;
+
+        const assistantMessage = completion.choices[0]?.message;
+        if (!assistantMessage) break;
+
+        if (
+          !assistantMessage.tool_calls ||
+          assistantMessage.tool_calls.length === 0
+        ) {
+          finalReply = assistantMessage.content || "";
+          break;
         }
 
-        messages.push({
-          role: "tool",
-          tool_call_id: toolCall.id,
-          content: JSON.stringify(result.data),
-        });
+        messages.push(assistantMessage);
+
+        for (const toolCall of assistantMessage.tool_calls) {
+          if (req.signal.aborted) {
+            await flushLlmBilling(true);
+            return NextResponse.json(
+              { aborted: true, walletBalance: latestBalance },
+              { status: 499 }
+            );
+          }
+          if (toolCall.type !== "function") continue;
+          executedTools.push(toolCall.function.name);
+          let parsedArgs: Record<string, unknown> = {};
+          try {
+            parsedArgs = JSON.parse(toolCall.function.arguments || "{}");
+          } catch {
+            parsedArgs = {};
+          }
+
+          const result = await executeClinicTool(
+            toolCall.function.name,
+            parsedArgs,
+            {
+              clinicId: ctx.clinicId,
+              clinicUserId: ctx.clinicUserId,
+              clinicUser: ctx.clinicUser,
+            }
+          );
+
+          if (result.draftAction) {
+            draftAction = result.draftAction;
+          }
+
+          messages.push({
+            role: "tool",
+            tool_call_id: toolCall.id,
+            content: JSON.stringify(result.data),
+          });
+        }
       }
+    } catch (loopError) {
+      await flushLlmBilling(req.signal.aborted || isAbortError(loopError));
+      throw loopError;
     }
+
+    await flushLlmBilling(req.signal.aborted);
+
+    const llmTotalTokens = llmPromptTokens + llmCompletionTokens;
+    const totalChargedToman = roundToman(
+      (sttUsageSummary?.chargedAmountToman ?? 0) + llmChargedToman
+    );
 
     return NextResponse.json({
       success: true,
       transcript: userText,
       reply: finalReply || "درخواست پردازش شد.",
       draftAction: draftAction ?? null,
+      walletBalance: latestBalance,
+      usedLlmModelId: usedLlmModel.id,
+      usedSttModelId: usedSttModel.id,
+      usage: {
+        totalChargedToman,
+        llm:
+          llmUsageRecorded || llmTotalTokens > 0
+            ? {
+                modelId: usedLlmModel.id,
+                modelTitle: usedLlmModel.title,
+                promptTokens: llmPromptTokens,
+                cachedPromptTokens: llmCachedPromptTokens,
+                uncachedPromptTokens: Math.max(
+                  0,
+                  llmPromptTokens - llmCachedPromptTokens
+                ),
+                completionTokens: llmCompletionTokens,
+                totalTokens: llmTotalTokens,
+                steps: llmSteps,
+                chargedAmountToman: llmChargedToman,
+              }
+            : null,
+        stt: sttUsageSummary,
+      },
     });
   } catch (error) {
     if (req.signal.aborted || isAbortError(error)) {

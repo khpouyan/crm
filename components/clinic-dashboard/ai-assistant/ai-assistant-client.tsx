@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Mic,
   AudioLines,
@@ -17,6 +18,10 @@ import {
   ArrowUpRight,
   AlertTriangle,
   Trash2,
+  Wallet,
+  Cpu,
+  Check,
+  Clock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -25,12 +30,24 @@ import { Badge } from "@/components/ui/badge";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { DatePicker } from "@/components/ui/date-picker";
 import { PriceInput } from "@/components/ui/price-input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  ResponsiveDialog,
+  ResponsiveDialogContent,
+  ResponsiveDialogDescription,
+  ResponsiveDialogDesktopOnly,
+  ResponsiveDialogFooter,
+  ResponsiveDialogHeader,
+  ResponsiveDialogPanel,
+  ResponsiveDialogTitle,
+  ResponsiveDialogTrigger,
+} from "@/components/ui/responsive-dialog";
 import {
   ParticleAgent,
   PARTICLE_AGENT_STATES,
@@ -43,12 +60,70 @@ import {
   confirmAiUpsertProduct,
   confirmAiStockIn,
   confirmAiStockOut,
+  updateClinicAiModelsAction,
+  getClinicAiWalletBalanceAction,
 } from "@/app/clinic-dashboard/(dashboard)/ai-assistant-actions";
 import type {
   DraftAction,
   DraftServiceLineItem,
   PaymentMethodType,
 } from "@/lib/ai/clinic-tools";
+
+export interface ClinicAiModelOption {
+  id: string;
+  title: string;
+  kind: "LLM" | "STT";
+  pricingUnit: "PER_1M_TOKENS" | "PER_MINUTE";
+  description: string | null;
+  isDefault: boolean;
+  isSelected: boolean;
+  // تعرفه نهایی کلینیک به تومان (بدون نمایش نرخ دلار، کمیسیون یا سود پلتفرم)
+  inputPriceToman: number;
+  cachedInputPriceToman: number;
+  outputPriceToman: number;
+  sampleCostToman: number;
+}
+
+export interface AiAssistantClientProps {
+  clinicName: string;
+  initialWalletBalance: number;
+  llmModels: ClinicAiModelOption[];
+  sttModels: ClinicAiModelOption[];
+  initialSelectedLlmModelId: string;
+  initialSelectedSttModelId: string;
+  canPersistModelPreference: boolean;
+  configError?: string | null;
+}
+
+interface MessageUsageSummary {
+  totalChargedToman: number;
+  llm: {
+    modelId: string;
+    modelTitle: string;
+    promptTokens: number;
+    cachedPromptTokens: number;
+    uncachedPromptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    steps: number;
+    chargedAmountToman: number;
+  } | null;
+  stt: {
+    modelId: string;
+    modelTitle: string;
+    audioSeconds: number;
+    promptTokens: number;
+    cachedPromptTokens: number;
+    completionTokens: number;
+    chargedAmountToman: number;
+  } | null;
+}
+
+interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+  usage?: MessageUsageSummary | null;
+}
 
 const PAYMENT_METHOD_LABELS: Record<PaymentMethodType, string> = {
   CASH: "نقدی",
@@ -73,11 +148,17 @@ const EXPIRATION_CALENDAR_PROPS = {
   endMonth: EXPIRATION_END_MONTH,
 };
 
+const TAB_TRIGGER_CLASS =
+  "gap-2 text-xs rounded-lg px-4 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs";
+
 type RecordingMode = "dictate" | "command" | null;
 
-interface ChatMessage {
-  role: "user" | "assistant";
-  content: string;
+function formatToman(value: number): string {
+  const safe = Number.isFinite(value) ? value : 0;
+  return safe.toLocaleString("fa-IR", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
 }
 
 function parseDraftDate(iso?: string): Date | null {
@@ -158,7 +239,128 @@ function recomputeServiceDraftTotals(
   };
 }
 
-export function AiAssistantClient({ clinicName }: { clinicName: string }) {
+function ModelTariffCard({
+  model,
+  isSelected,
+  disabled,
+  onSelect,
+}: {
+  model: ClinicAiModelOption;
+  isSelected: boolean;
+  disabled: boolean;
+  onSelect: () => void;
+}) {
+  const isPerMinute = model.pricingUnit === "PER_MINUTE";
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onSelect}
+      className={`flex w-full flex-col gap-3 rounded-xl border p-4 text-right transition-colors disabled:opacity-60 ${
+        isSelected
+          ? "border-primary bg-primary/5 ring-1 ring-primary/25"
+          : "border-border/70 bg-background hover:border-primary/40 hover:bg-muted/30"
+      }`}
+    >
+      <div className="flex w-full items-start justify-between gap-2">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-sm font-bold text-foreground">
+              {model.title}
+            </span>
+            {model.isDefault && (
+              <Badge variant="secondary" className="text-[10px]">
+                پیش‌فرض
+              </Badge>
+            )}
+          </div>
+          {model.description && (
+            <p className="text-xs text-muted-foreground">{model.description}</p>
+          )}
+        </div>
+
+        <span
+          className={`flex size-6 shrink-0 items-center justify-center rounded-full border ${
+            isSelected
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border bg-muted/40 text-transparent"
+          }`}
+        >
+          <Check className="size-3.5" />
+        </span>
+      </div>
+
+      {isPerMinute ? (
+        <div className="grid w-full grid-cols-1 gap-2 rounded-lg border bg-muted/30 p-3 text-xs sm:grid-cols-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">تعرفه هر دقیقه صدا:</span>
+            <strong className="tabular-nums text-foreground">
+              {formatToman(model.inputPriceToman)} تومان
+            </strong>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">برآورد هر ۱۵ ثانیه:</span>
+            <strong className="tabular-nums text-emerald-700 dark:text-emerald-400">
+              {formatToman(Math.round((model.inputPriceToman / 4) * 100) / 100)}{" "}
+              تومان
+            </strong>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-2 rounded-lg border bg-muted/30 p-3 text-xs">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="flex items-center justify-between gap-2 sm:flex-col sm:items-start sm:gap-0.5">
+              <span className="text-[11px] text-muted-foreground">
+                ورودی عادی (هر ۱M توکن)
+              </span>
+              <strong className="tabular-nums text-foreground">
+                {formatToman(model.inputPriceToman)} تومان
+              </strong>
+            </div>
+            <div className="flex items-center justify-between gap-2 sm:flex-col sm:items-start sm:gap-0.5">
+              <span className="text-[11px] text-muted-foreground">
+                ورودی کش (هر ۱M توکن)
+              </span>
+              <strong className="tabular-nums text-sky-700 dark:text-sky-400">
+                {formatToman(model.cachedInputPriceToman)} تومان
+              </strong>
+            </div>
+            <div className="flex items-center justify-between gap-2 sm:flex-col sm:items-start sm:gap-0.5">
+              <span className="text-[11px] text-muted-foreground">
+                خروجی (هر ۱M توکن)
+              </span>
+              <strong className="tabular-nums text-foreground">
+                {formatToman(model.outputPriceToman)} تومان
+              </strong>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between border-t pt-2">
+            <span className="text-[11px] text-muted-foreground">
+              برآورد نمونه (۱۰هزار ورودی + ۵هزار کش + ۱هزار خروجی):
+            </span>
+            <strong className="tabular-nums text-emerald-700 dark:text-emerald-400">
+              {formatToman(model.sampleCostToman)} تومان
+            </strong>
+          </div>
+        </div>
+      )}
+    </button>
+  );
+}
+
+export function AiAssistantClient({
+  clinicName,
+  initialWalletBalance,
+  llmModels,
+  sttModels,
+  initialSelectedLlmModelId,
+  initialSelectedSttModelId,
+  canPersistModelPreference,
+  configError,
+}: AiAssistantClientProps) {
+  const router = useRouter();
   const [recordingMode, setRecordingMode] = useState<RecordingMode>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
@@ -166,26 +368,62 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
   const [hasError, setHasError] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
 
+  const [walletBalance, setWalletBalance] =
+    useState<number>(initialWalletBalance);
+  const [selectedLlmModelId, setSelectedLlmModelId] = useState<string>(
+    initialSelectedLlmModelId
+  );
+  const [selectedSttModelId, setSelectedSttModelId] = useState<string>(
+    initialSelectedSttModelId
+  );
+  const [modelsDialogOpen, setModelsDialogOpen] = useState(false);
+  const [isSavingModels, setIsSavingModels] = useState(false);
+
   const [textInput, setTextInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draftAction, setDraftAction] = useState<DraftAction | null>(null);
   const [pickerEndMonth] = useState<Date>(() => new Date());
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordingStartedAtRef = useRef<number>(0);
   const chunksRef = useRef<Blob[]>([]);
   const audioContextRef = useRef<AudioContext | null>(null);
   const levelRafRef = useRef<number>(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const balanceSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSubmittedTextRef = useRef<string>("");
   const scrollTimersRef = useRef<
     WeakMap<HTMLElement, ReturnType<typeof setTimeout>>
   >(new WeakMap());
 
+  useEffect(() => {
+    setWalletBalance(initialWalletBalance);
+  }, [initialWalletBalance]);
+
+  useEffect(() => {
+    if (initialSelectedLlmModelId) {
+      setSelectedLlmModelId(initialSelectedLlmModelId);
+    }
+  }, [initialSelectedLlmModelId]);
+
+  useEffect(() => {
+    if (initialSelectedSttModelId) {
+      setSelectedSttModelId(initialSelectedSttModelId);
+    }
+  }, [initialSelectedSttModelId]);
+
+  const activeLlmModel = useMemo(
+    () =>
+      llmModels.find((m) => m.id === selectedLlmModelId) ?? llmModels[0] ?? null,
+    [llmModels, selectedLlmModelId]
+  );
+
   const isRecording = recordingMode !== null;
   const isBusy = isProcessing || isTranscribing;
   const hasConversationContent = messages.length > 0 || Boolean(draftAction);
+  const isWalletEmpty = walletBalance <= 0;
 
   const agentState: ParticleAgentState = isProcessing
     ? "thinking"
@@ -237,10 +475,29 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();
+      if (balanceSyncTimerRef.current) {
+        clearTimeout(balanceSyncTimerRef.current);
+      }
       cancelAnimationFrame(levelRafRef.current);
       audioContextRef.current?.close().catch(() => {});
     };
   }, []);
+
+  function scheduleWalletSync() {
+    if (balanceSyncTimerRef.current) {
+      clearTimeout(balanceSyncTimerRef.current);
+    }
+    balanceSyncTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await getClinicAiWalletBalanceAction();
+        if (res.success && typeof res.walletBalance === "number") {
+          setWalletBalance(res.walletBalance);
+        }
+      } catch {
+        // سکوت در خطای پس‌زمینه همگام‌سازی موجودی
+      }
+    }, 700);
+  }
 
   function handleShowScrollbarOnScroll(e: React.UIEvent<HTMLElement>) {
     const el = e.currentTarget;
@@ -298,6 +555,53 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
     }
   }
 
+  async function handleSelectModel(kind: "LLM" | "STT", modelId: string) {
+    if (isSavingModels) return;
+    if (kind === "LLM" && modelId === selectedLlmModelId) return;
+    if (kind === "STT" && modelId === selectedSttModelId) return;
+
+    const prevId = kind === "LLM" ? selectedLlmModelId : selectedSttModelId;
+    if (kind === "LLM") {
+      setSelectedLlmModelId(modelId);
+    } else {
+      setSelectedSttModelId(modelId);
+    }
+
+    if (!canPersistModelPreference) {
+      toast.success(
+        kind === "LLM"
+          ? "مدل تحلیلی برای این گفتگو تغییر کرد."
+          : "مدل صوتی برای این گفتگو تغییر کرد."
+      );
+      return;
+    }
+
+    setIsSavingModels(true);
+    try {
+      const res = await updateClinicAiModelsAction(
+        kind === "LLM" ? { llmModelId: modelId } : { sttModelId: modelId }
+      );
+      if (!res.success) {
+        if (kind === "LLM") setSelectedLlmModelId(prevId);
+        else setSelectedSttModelId(prevId);
+        toast.error(res.error || "خطا در ذخیره مدل انتخاب‌شده.");
+        return;
+      }
+      toast.success(
+        kind === "LLM"
+          ? "مدل تحلیلی پیش‌فرض کلینیک ذخیره شد."
+          : "مدل صوتی پیش‌فرض کلینیک ذخیره شد."
+      );
+      router.refresh();
+    } catch {
+      if (kind === "LLM") setSelectedLlmModelId(prevId);
+      else setSelectedSttModelId(prevId);
+      toast.error("ارتباط با سرور برقرار نشد.");
+    } finally {
+      setIsSavingModels(false);
+    }
+  }
+
   function handleCancelProcessing() {
     if (!abortControllerRef.current) return;
     abortControllerRef.current.abort();
@@ -311,6 +615,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
     setIsTranscribing(false);
     setHasError(false);
     toast.info("پردازش دستیار متوقف شد.");
+    scheduleWalletSync();
   }
 
   function resetConversation() {
@@ -325,7 +630,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
     setHasError(false);
   }
 
-  async function sendDictationOnly(file: File) {
+  async function sendDictationOnly(file: File, durationSeconds: number) {
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -336,6 +641,10 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
       const formData = new FormData();
       formData.append("audio", file);
       formData.append("mode", "transcribe_only");
+      formData.append("audioDurationSeconds", String(durationSeconds));
+      if (selectedSttModelId) {
+        formData.append("sttModelId", selectedSttModelId);
+      }
 
       const res = await fetch("/api/clinic-dashboard/ai-assistant", {
         method: "POST",
@@ -343,6 +652,14 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
         signal: controller.signal,
       });
       const data = await res.json();
+
+      if (typeof data.walletBalance === "number") {
+        setWalletBalance(data.walletBalance);
+      }
+      if (data.usedSttModelId && data.usedSttModelId !== selectedSttModelId) {
+        setSelectedSttModelId(data.usedSttModelId);
+      }
+
       if (!res.ok) {
         setHasError(true);
         toast.error(data.error || "خطا در تبدیل گفتار به متن");
@@ -354,6 +671,13 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
           prev.trim() ? `${prev.trim()} ${data.transcript}` : data.transcript
         );
         textareaRef.current?.focus();
+
+        const sttUsage = data.usage?.stt;
+        if (sttUsage && sttUsage.chargedAmountToman > 0) {
+          toast.success(
+            `تبدیل گفتار به متن انجام شد (${sttUsage.audioSeconds.toLocaleString("fa-IR")} ثانیه • ${formatToman(sttUsage.chargedAmountToman)} تومان)`
+          );
+        }
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
@@ -379,7 +703,16 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
     setHasError(false);
     setDraftAction(null);
     try {
-      formData.append("history", JSON.stringify(messages.slice(-10)));
+      const compactHistory = messages
+        .slice(-10)
+        .map(({ role, content }) => ({ role, content }));
+      formData.append("history", JSON.stringify(compactHistory));
+      if (selectedLlmModelId) {
+        formData.append("llmModelId", selectedLlmModelId);
+      }
+      if (selectedSttModelId) {
+        formData.append("sttModelId", selectedSttModelId);
+      }
 
       const res = await fetch("/api/clinic-dashboard/ai-assistant", {
         method: "POST",
@@ -387,8 +720,22 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
         signal: controller.signal,
       });
       const data = await res.json();
+
+      if (typeof data.walletBalance === "number") {
+        setWalletBalance(data.walletBalance);
+      }
+      if (data.usedLlmModelId && data.usedLlmModelId !== selectedLlmModelId) {
+        setSelectedLlmModelId(data.usedLlmModelId);
+      }
+      if (data.usedSttModelId && data.usedSttModelId !== selectedSttModelId) {
+        setSelectedSttModelId(data.usedSttModelId);
+      }
+
       if (!res.ok) {
         setHasError(true);
+        if (submittedText) {
+          setTextInput((prev) => (prev.trim() ? prev : submittedText));
+        }
         toast.error(data.error || "خطا در پردازش درخواست");
         return;
       }
@@ -398,7 +745,11 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
         nextMessages.push({ role: "user", content: data.transcript });
       }
       if (data.reply) {
-        nextMessages.push({ role: "assistant", content: data.reply });
+        nextMessages.push({
+          role: "assistant",
+          content: data.reply,
+          usage: data.usage ?? null,
+        });
       }
       setMessages(nextMessages);
 
@@ -410,6 +761,9 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
         return;
       }
       setHasError(true);
+      if (submittedText) {
+        setTextInput((prev) => (prev.trim() ? prev : submittedText));
+      }
       toast.error("ارتباط با سرور برقرار نشد.");
     } finally {
       if (abortControllerRef.current === controller) {
@@ -430,6 +784,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
         : "audio/mp4";
       const recorder = new MediaRecorder(stream, { mimeType });
       chunksRef.current = [];
+      recordingStartedAtRef.current = Date.now();
 
       startMicMeter(stream);
 
@@ -440,15 +795,20 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
       recorder.onstop = async () => {
         stopMicMeter();
         stream.getTracks().forEach((t) => t.stop());
+        const durationSeconds = Math.max(
+          1,
+          Math.round((Date.now() - recordingStartedAtRef.current) / 100) / 10
+        );
         const blob = new Blob(chunksRef.current, { type: mimeType });
         const ext = mimeType.includes("mp4") ? "m4a" : "webm";
         const file = new File([blob], `voice.${ext}`, { type: mimeType });
 
         if (mode === "dictate") {
-          await sendDictationOnly(file);
+          await sendDictationOnly(file, durationSeconds);
         } else {
           const formData = new FormData();
           formData.append("audio", file);
+          formData.append("audioDurationSeconds", String(durationSeconds));
           await sendToAssistant(formData);
         }
       };
@@ -607,7 +967,10 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 md:gap-4 md:p-0" dir="rtl">
+    <div
+      className="flex min-h-0 flex-1 flex-col gap-3 p-3 md:gap-4 md:p-0"
+      dir="rtl"
+    >
       <style>{`
         .ai-thin-scroll {
           scrollbar-width: thin;
@@ -633,7 +996,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
         }
       `}</style>
 
-      {/* نوار عنوان صفحه */}
+      {/* نوار عنوان صفحه، موجودی کیف پول واحد و انتخاب مدل/تعرفه */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -649,18 +1012,67 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
           </div>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={resetConversation}
-          disabled={!hasConversationContent && !isBusy}
-          className="gap-1.5"
-        >
-          <RotateCcw className="size-4" />
-          <span>گفتگوی جدید</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums ${
+              isWalletEmpty
+                ? "border-destructive/40 bg-destructive/10 text-destructive"
+                : "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+            }`}
+            title="موجودی کیف پول واحد کلینیک"
+          >
+            <Wallet className="size-3.5 shrink-0" />
+            <span className="hidden sm:inline">کیف پول:</span>
+            <strong dir="ltr">{formatToman(walletBalance)}</strong>
+            <span>تومان</span>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              router.refresh();
+              setModelsDialogOpen(true);
+            }}
+            className="h-8 max-w-[220px] gap-1.5 text-xs"
+            title="انتخاب مدل صوتی و تحلیلی و مشاهده تعرفه به تومان"
+          >
+            <Cpu className="size-3.5 shrink-0 text-primary" />
+            <span className="truncate">
+              {activeLlmModel ? activeLlmModel.title : "مدل و تعرفه"}
+            </span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={resetConversation}
+            disabled={!hasConversationContent && !isBusy}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <RotateCcw className="size-3.5" />
+            <span className="hidden sm:inline">گفتگوی جدید</span>
+          </Button>
+        </div>
       </div>
+
+      {configError && (
+        <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-300">
+          <AlertTriangle className="size-4 shrink-0" />
+          <span>{configError}</span>
+        </div>
+      )}
+
+      {isWalletEmpty && (
+        <div className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2 text-xs text-destructive">
+          <AlertTriangle className="size-4 shrink-0" />
+          <span>
+            موجودی کیف پول واحد کلینیک به پایان رسیده است. برای ارسال درخواست جدید، لطفاً کیف پول کلینیک را شارژ کنید.
+          </span>
+        </div>
+      )}
 
       {/* بدنه اصلی: کاراکتر ذرات در پس‌زمینه و فضای چت شیشه‌ای روی آن */}
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border">
@@ -705,27 +1117,71 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
             className="ai-thin-scroll flex-1 overflow-y-auto px-3 pt-12 pb-3 md:px-6"
           >
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col space-y-3">
-              {messages.map((msg, idx) => (
-                <div
-                  key={idx}
-                  className={
-                    msg.role === "user"
-                      ? "ms-auto max-w-[88%] rounded-2xl rounded-tl-sm border border-border/60 bg-background/75 px-4 py-2.5 text-sm shadow-xs backdrop-blur-md md:max-w-[78%]"
-                      : "me-auto max-w-[92%] rounded-2xl rounded-tr-sm border border-primary/25 bg-background/80 px-4 py-2.5 text-sm shadow-xs backdrop-blur-md whitespace-pre-line md:max-w-[82%]"
-                  }
-                >
+              {messages.map((msg, idx) => {
+                const usage = msg.usage;
+                const breakdownTitle =
+                  usage && usage.stt && usage.llm
+                    ? `صوتی: ${formatToman(usage.stt.chargedAmountToman)} تومان • تحلیلی: ${formatToman(usage.llm.chargedAmountToman)} تومان`
+                    : undefined;
+
+                return (
                   <div
+                    key={idx}
                     className={
                       msg.role === "user"
-                        ? "mb-1 text-[11px] font-medium text-muted-foreground"
-                        : "mb-1 text-[11px] font-semibold text-primary"
+                        ? "ms-auto max-w-[88%] rounded-2xl rounded-tl-sm border border-border/60 bg-background/75 px-4 py-2.5 text-sm shadow-xs backdrop-blur-md md:max-w-[78%]"
+                        : "me-auto max-w-[92%] rounded-2xl rounded-tr-sm border border-primary/25 bg-background/80 px-4 py-2.5 text-sm shadow-xs backdrop-blur-md whitespace-pre-line md:max-w-[82%]"
                     }
                   >
-                    {msg.role === "user" ? "شما" : "دستیار هوشمند"}
+                    <div
+                      className={
+                        msg.role === "user"
+                          ? "mb-1 text-[11px] font-medium text-muted-foreground"
+                          : "mb-1 text-[11px] font-semibold text-primary"
+                      }
+                    >
+                      {msg.role === "user" ? "شما" : "دستیار هوشمند"}
+                    </div>
+                    <p>{msg.content}</p>
+
+                    {msg.role === "assistant" && usage && (
+                      <div
+                        className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-border/50 pt-1.5 text-[10px] text-muted-foreground tabular-nums"
+                        title={breakdownTitle}
+                      >
+                        {(usage.llm?.modelTitle || usage.stt?.modelTitle) && (
+                          <span className="font-medium text-foreground/80">
+                            {usage.llm?.modelTitle || usage.stt?.modelTitle}
+                          </span>
+                        )}
+                        {usage.stt && usage.stt.audioSeconds > 0 && (
+                          <span className="flex items-center gap-0.5">
+                            <Clock className="size-2.5" />
+                            صدا: {usage.stt.audioSeconds.toLocaleString("fa-IR")}{" "}
+                            ثانیه
+                          </span>
+                        )}
+                        {usage.llm && usage.llm.totalTokens > 0 && (
+                          <span>
+                            ورودی:{" "}
+                            {usage.llm.uncachedPromptTokens.toLocaleString(
+                              "fa-IR"
+                            )}
+                            {usage.llm.cachedPromptTokens > 0
+                              ? ` • کش: ${usage.llm.cachedPromptTokens.toLocaleString("fa-IR")}`
+                              : ""}{" "}
+                            • خروجی:{" "}
+                            {usage.llm.completionTokens.toLocaleString("fa-IR")}
+                          </span>
+                        )}
+                        <span className="ms-auto font-semibold text-foreground">
+                          هزینه: {formatToman(usage.totalChargedToman)} تومان
+                        </span>
+                      </div>
+                    )}
                   </div>
-                  <p>{msg.content}</p>
-                </div>
-              ))}
+                );
+              })}
 
               {/* کارت تایید کامل ثبت پرونده مراجع */}
               {draftAction && draftAction.type === "CREATE_CLIENT" && (
@@ -1932,7 +2388,10 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
             </div>
           </div>
 
-          <form onSubmit={handleTextSubmit} className="px-3 pb-3 pt-1 md:px-6 md:pb-4">
+          <form
+            onSubmit={handleTextSubmit}
+            className="px-3 pb-3 pt-1 md:px-6 md:pb-4"
+          >
             <div className="mx-auto w-full max-w-3xl rounded-2xl border bg-background/80 shadow-sm backdrop-blur-md transition-colors focus-within:border-primary/50">
               <textarea
                 ref={textareaRef}
@@ -2002,7 +2461,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                     ) : (
                       <Mic className="size-4" />
                     )}
-                    <span className="hidden xs:inline sm:inline">
+                    <span className="hidden sm:inline">
                       {recordingMode === "dictate" ? "پایان ضبط" : "تایپ صوتی"}
                     </span>
                   </Button>
@@ -2029,7 +2488,6 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                   </Button>
                 </div>
 
-                {/* دکمه توقف هنگام پردازش، و ارسال در حالت عادی */}
                 {isBusy ? (
                   <Button
                     type="button"
@@ -2057,6 +2515,110 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
           </form>
         </div>
       </div>
+
+      {/* مودال انتخاب مدل‌های فعال و مشاهده تعرفه تومانی */}
+      <ResponsiveDialog
+        open={modelsDialogOpen}
+        onOpenChange={setModelsDialogOpen}
+        drawerPosition="bottom"
+      >
+        <ResponsiveDialogTrigger
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+        />
+        <ResponsiveDialogContent className="sm:max-w-2xl" dir="rtl">
+          <ResponsiveDialogHeader>
+            <ResponsiveDialogTitle className="flex items-center gap-2">
+              <Cpu className="size-4 text-primary" />
+              انتخاب مدل و مشاهده تعرفه (تومان)
+            </ResponsiveDialogTitle>
+            <ResponsiveDialogDescription>
+              فقط مدل‌های فعال‌شده توسط مدیریت نمایش داده می‌شوند. هزینه‌ها بر اساس مصرف واقعی محاسبه و به تومان از کیف پول واحد کلینیک کسر می‌گردند.
+            </ResponsiveDialogDescription>
+          </ResponsiveDialogHeader>
+
+          <ResponsiveDialogPanel className="no-scrollbar max-h-[68vh] overflow-y-auto pt-2">
+            <div className="space-y-4 px-5 pb-2">
+              <Tabs defaultValue="llm" dir="rtl" className="w-full space-y-3">
+                <TabsList className="w-full justify-start rounded-xl border border-border/60 bg-muted/70 p-1 [&_[data-slot=tabs-indicator]]:hidden">
+                  <TabsTrigger value="llm" className={`flex-1 ${TAB_TRIGGER_CLASS}`}>
+                    <Sparkles className="size-3.5" />
+                    مدل‌های تحلیلی ({llmModels.length.toLocaleString("fa-IR")})
+                  </TabsTrigger>
+                  <TabsTrigger value="stt" className={`flex-1 ${TAB_TRIGGER_CLASS}`}>
+                    <Mic className="size-3.5" />
+                    مدل‌های صوتی ({sttModels.length.toLocaleString("fa-IR")})
+                  </TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="llm" className="space-y-2.5">
+                  {llmModels.length === 0 ? (
+                    <div className="rounded-xl border border-dashed py-8 text-center text-xs text-muted-foreground">
+                      مدل تحلیلی فعالی در پنل مدیریت تعریف نشده است.
+                    </div>
+                  ) : (
+                    llmModels.map((model) => (
+                      <ModelTariffCard
+                        key={model.id}
+                        model={model}
+                        isSelected={model.id === selectedLlmModelId}
+                        disabled={isSavingModels}
+                        onSelect={() => handleSelectModel("LLM", model.id)}
+                      />
+                    ))
+                  )}
+                </TabsContent>
+
+                <TabsContent value="stt" className="space-y-2.5">
+                  {sttModels.length === 0 ? (
+                    <div className="rounded-xl border border-dashed py-8 text-center text-xs text-muted-foreground">
+                      مدل صوتی فعالی در پنل مدیریت تعریف نشده است.
+                    </div>
+                  ) : (
+                    sttModels.map((model) => (
+                      <ModelTariffCard
+                        key={model.id}
+                        model={model}
+                        isSelected={model.id === selectedSttModelId}
+                        disabled={isSavingModels}
+                        onSelect={() => handleSelectModel("STT", model.id)}
+                      />
+                    ))
+                  )}
+                </TabsContent>
+              </Tabs>
+
+              <p className="rounded-lg border bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground">
+                {canPersistModelPreference
+                  ? "مدل انتخابی به‌عنوان پیش‌فرض کلینیک ذخیره می‌شود."
+                  : "تغییر مدل برای همین گفتگو اعمال می‌شود؛ برای تغییر پیش‌فرض دائمی کلینیک، دسترسی مدیر یا تنظیمات لازم است."}
+              </p>
+            </div>
+          </ResponsiveDialogPanel>
+
+          <ResponsiveDialogFooter className="gap-2">
+            <ResponsiveDialogDesktopOnly>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSavingModels}
+                onClick={() => setModelsDialogOpen(false)}
+              >
+                بستن
+              </Button>
+            </ResponsiveDialogDesktopOnly>
+            <Button
+              type="button"
+              disabled={isSavingModels}
+              onClick={() => setModelsDialogOpen(false)}
+              className="gap-1.5 sm:hidden"
+            >
+              تایید
+            </Button>
+          </ResponsiveDialogFooter>
+        </ResponsiveDialogContent>
+      </ResponsiveDialog>
     </div>
   );
 }

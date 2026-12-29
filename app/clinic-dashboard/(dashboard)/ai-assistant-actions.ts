@@ -1,5 +1,11 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
+import { AiModelKind } from "@prisma/client";
+import { prisma } from "@/lib/core/prisma";
+import { getCurrentClinicContext } from "@/lib/auth/session";
+import { hasPermission } from "@/lib/permissions";
+import { getClinicWalletBalance } from "@/lib/domain/billing/clinic-wallet";
 import {
   createClientAction,
   saveMultiServiceInvoiceAction,
@@ -13,6 +19,119 @@ import type {
   DraftPaymentItem,
   DraftServiceLineItem,
 } from "@/lib/ai/clinic-tools";
+
+/**
+ * ذخیره مدل‌های صوتی و تحلیلی منتخب کلینیک (فقط از میان مدل‌های فعال پنل ادمین)
+ */
+export async function updateClinicAiModelsAction(input: {
+  llmModelId?: string;
+  sttModelId?: string;
+}) {
+  try {
+    const ctx = await getCurrentClinicContext();
+    if (!ctx) {
+      return { success: false, error: "دسترسی غیرمجاز" };
+    }
+
+    const canPersist =
+      ctx.clinicUser.isOwner ||
+      hasPermission(ctx.clinicUser, "management.settings");
+    if (!canPersist) {
+      return {
+        success: false,
+        error: "شما مجوز تغییر مدل پیش‌فرض کلینیک را ندارید.",
+      };
+    }
+
+    const updateData: {
+      preferredLlmModelId?: string;
+      preferredSttModelId?: string;
+    } = {};
+
+    if (input.llmModelId) {
+      const llm = await prisma.platformAiModel.findFirst({
+        where: {
+          id: input.llmModelId,
+          kind: AiModelKind.LLM,
+          isActive: true,
+          OR: [{ aiProvider: null }, { aiProvider: { isActive: true } }],
+        },
+        select: { id: true },
+      });
+      if (!llm) {
+        return {
+          success: false,
+          error: "مدل تحلیلی انتخاب‌شده در پنل مدیریت فعال نیست.",
+        };
+      }
+      updateData.preferredLlmModelId = llm.id;
+    }
+
+    if (input.sttModelId) {
+      const stt = await prisma.platformAiModel.findFirst({
+        where: {
+          id: input.sttModelId,
+          kind: AiModelKind.STT,
+          isActive: true,
+          OR: [{ aiProvider: null }, { aiProvider: { isActive: true } }],
+        },
+        select: { id: true },
+      });
+      if (!stt) {
+        return {
+          success: false,
+          error: "مدل صوتی انتخاب‌شده در پنل مدیریت فعال نیست.",
+        };
+      }
+      updateData.preferredSttModelId = stt.id;
+    }
+
+    if (Object.keys(updateData).length === 0) {
+      return { success: false, error: "مدلی برای ذخیره انتخاب نشده است." };
+    }
+
+    const updated = await prisma.clinic.update({
+      where: { id: ctx.clinicId },
+      data: updateData,
+      select: {
+        preferredLlmModelId: true,
+        preferredSttModelId: true,
+      },
+    });
+
+    revalidatePath("/clinic-dashboard/ai-assistant");
+    return {
+      success: true,
+      preferredLlmModelId: updated.preferredLlmModelId,
+      preferredSttModelId: updated.preferredSttModelId,
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error:
+        err instanceof Error ? err.message : "خطا در ذخیره تنظیمات مدل هوش مصنوعی",
+    };
+  }
+}
+
+/**
+ * دریافت مانده لحظه‌ای کیف پول واحد کلینیک (برای همگام‌سازی پس از توقف پردازش)
+ */
+export async function getClinicAiWalletBalanceAction() {
+  try {
+    const ctx = await getCurrentClinicContext();
+    if (!ctx) {
+      return { success: false, error: "دسترسی غیرمجاز" };
+    }
+    const walletBalance = await getClinicWalletBalance(ctx.clinicId);
+    return { success: true, walletBalance };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "خطا در دریافت موجودی کیف پول",
+    };
+  }
+}
 
 /**
  * اتصال مستقیم به هسته رسمی createClientAction
