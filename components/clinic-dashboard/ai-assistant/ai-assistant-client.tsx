@@ -11,6 +11,7 @@ import {
   Sparkles,
   RotateCcw,
   X,
+  Plus,
   Package,
   ArrowDownLeft,
   ArrowUpRight,
@@ -24,6 +25,12 @@ import { Badge } from "@/components/ui/badge";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { DatePicker } from "@/components/ui/date-picker";
 import { PriceInput } from "@/components/ui/price-input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   ParticleAgent,
   PARTICLE_AGENT_STATES,
@@ -170,12 +177,15 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
   const levelRafRef = useRef<number>(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const lastSubmittedTextRef = useRef<string>("");
   const scrollTimersRef = useRef<
     WeakMap<HTMLElement, ReturnType<typeof setTimeout>>
   >(new WeakMap());
 
   const isRecording = recordingMode !== null;
   const isBusy = isProcessing || isTranscribing;
+  const hasConversationContent = messages.length > 0 || Boolean(draftAction);
 
   const agentState: ParticleAgentState = isProcessing
     ? "thinking"
@@ -226,6 +236,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
 
   useEffect(() => {
     return () => {
+      abortControllerRef.current?.abort();
       cancelAnimationFrame(levelRafRef.current);
       audioContextRef.current?.close().catch(() => {});
     };
@@ -287,7 +298,27 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
     }
   }
 
+  function handleCancelProcessing() {
+    if (!abortControllerRef.current) return;
+    abortControllerRef.current.abort();
+    abortControllerRef.current = null;
+    if (lastSubmittedTextRef.current) {
+      const restored = lastSubmittedTextRef.current;
+      setTextInput((prev) => (prev.trim() ? prev : restored));
+      lastSubmittedTextRef.current = "";
+    }
+    setIsProcessing(false);
+    setIsTranscribing(false);
+    setHasError(false);
+    toast.info("پردازش دستیار متوقف شد.");
+  }
+
   function resetConversation() {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    lastSubmittedTextRef.current = "";
+    setIsProcessing(false);
+    setIsTranscribing(false);
     setMessages([]);
     setDraftAction(null);
     setTextInput("");
@@ -295,6 +326,10 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
   }
 
   async function sendDictationOnly(file: File) {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setIsTranscribing(true);
     setHasError(false);
     try {
@@ -305,6 +340,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
       const res = await fetch("/api/clinic-dashboard/ai-assistant", {
         method: "POST",
         body: formData,
+        signal: controller.signal,
       });
       const data = await res.json();
       if (!res.ok) {
@@ -319,15 +355,26 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
         );
         textareaRef.current?.focus();
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
       setHasError(true);
       toast.error("ارتباط با سرور برقرار نشد.");
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       setIsTranscribing(false);
     }
   }
 
-  async function sendToAssistant(formData: FormData) {
+  async function sendToAssistant(formData: FormData, submittedText?: string) {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    lastSubmittedTextRef.current = submittedText || "";
+
     setIsProcessing(true);
     setHasError(false);
     setDraftAction(null);
@@ -337,6 +384,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
       const res = await fetch("/api/clinic-dashboard/ai-assistant", {
         method: "POST",
         body: formData,
+        signal: controller.signal,
       });
       const data = await res.json();
       if (!res.ok) {
@@ -357,10 +405,17 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
       if (data.draftAction) {
         setDraftAction(data.draftAction);
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
       setHasError(true);
       toast.error("ارتباط با سرور برقرار نشد.");
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      lastSubmittedTextRef.current = "";
       setIsProcessing(false);
     }
   }
@@ -424,10 +479,11 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
 
   async function submitText() {
     if (!textInput.trim() || isBusy || isRecording) return;
+    const text = textInput.trim();
     const formData = new FormData();
-    formData.append("text", textInput.trim());
+    formData.append("text", text);
     setTextInput("");
-    await sendToAssistant(formData);
+    await sendToAssistant(formData, text);
   }
 
   async function handleTextSubmit(e: React.FormEvent) {
@@ -446,7 +502,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
     if (isBusy || isRecording) return;
     const formData = new FormData();
     formData.append("text", prompt);
-    await sendToAssistant(formData);
+    await sendToAssistant(formData, prompt);
   }
 
   async function handleConfirmDraft() {
@@ -598,7 +654,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
           variant="outline"
           size="sm"
           onClick={resetConversation}
-          disabled={messages.length === 0 && !draftAction}
+          disabled={!hasConversationContent && !isBusy}
           className="gap-1.5"
         >
           <RotateCcw className="size-4" />
@@ -639,34 +695,16 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
           </div>
         </div>
 
-        <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-between bg-background/20">
+        <div
+          className={`relative z-10 flex min-h-0 flex-1 flex-col justify-between transition-colors ${
+            hasConversationContent ? "bg-background/20" : "bg-transparent"
+          }`}
+        >
           <div
             onScroll={handleShowScrollbarOnScroll}
             className="ai-thin-scroll flex-1 overflow-y-auto px-3 pt-12 pb-3 md:px-6"
           >
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col space-y-3">
-              {messages.length === 0 && !draftAction && (
-                <div className="mt-auto flex flex-col items-center justify-end gap-3 pb-4 text-center">
-                  <p className="max-w-md rounded-xl border bg-background/70 px-3.5 py-1.5 text-xs text-muted-foreground backdrop-blur-md md:text-sm">
-                    فرمان صوتی خود را بگویید یا یکی از پیشنهادهای زیر را امتحان کنید:
-                  </p>
-                  <div className="flex flex-wrap justify-center gap-2">
-                    {QUICK_PROMPTS.map((q) => (
-                      <Button
-                        key={q}
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        className="h-auto border bg-background/75 py-1.5 text-xs backdrop-blur-md hover:bg-background/90"
-                        onClick={() => handleQuickPrompt(q)}
-                      >
-                        {q}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               {messages.map((msg, idx) => (
                 <div
                   key={idx}
@@ -988,7 +1026,6 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                         <span className="font-semibold">{p.clientName}</span>
                       </div>
 
-                      {/* لیست خدمات و مصرفی‌های هر خدمت */}
                       <div className="space-y-2.5">
                         {p.services.map((srv) => (
                           <div
@@ -1137,7 +1174,6 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                         ))}
                       </div>
 
-                      {/* خلاصه مالی فاکتور */}
                       <div className="mt-3 space-y-1.5 text-xs">
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">
@@ -1912,6 +1948,44 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
 
               <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-1">
                 <div className="flex items-center gap-1.5">
+                  {/* دکمه + برای دستورهای آماده */}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="outline"
+                          disabled={isBusy || isRecording}
+                          title="دستورهای آماده"
+                          aria-label="دستورهای آماده"
+                          className="size-8 shrink-0 rounded-xl"
+                        />
+                      }
+                    >
+                      <Plus className="size-4" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="start"
+                      dir="rtl"
+                      className="w-72 sm:w-80"
+                    >
+                      <div className="px-2 py-1.5 text-[11px] font-semibold text-muted-foreground">
+                        دستورهای آماده کلینیک
+                      </div>
+                      {QUICK_PROMPTS.map((q) => (
+                        <DropdownMenuItem
+                          key={q}
+                          onClick={() => handleQuickPrompt(q)}
+                          className="cursor-pointer gap-2 py-2 text-xs leading-relaxed"
+                        >
+                          <Sparkles className="size-3.5 shrink-0 text-primary" />
+                          <span>{q}</span>
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+
                   <Button
                     type="button"
                     size="sm"
@@ -1928,7 +2002,7 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                     ) : (
                       <Mic className="size-4" />
                     )}
-                    <span>
+                    <span className="hidden xs:inline sm:inline">
                       {recordingMode === "dictate" ? "پایان ضبط" : "تایپ صوتی"}
                     </span>
                   </Button>
@@ -1955,19 +2029,29 @@ export function AiAssistantClient({ clinicName }: { clinicName: string }) {
                   </Button>
                 </div>
 
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={isBusy || isRecording || !textInput.trim()}
-                  className="h-8 gap-1.5 rounded-xl px-3 text-xs"
-                >
-                  {isProcessing ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
+                {/* دکمه توقف هنگام پردازش، و ارسال در حالت عادی */}
+                {isBusy ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    onClick={handleCancelProcessing}
+                    className="h-8 gap-1.5 rounded-xl px-3 text-xs"
+                  >
+                    <Square className="size-3 fill-current" />
+                    <span>توقف</span>
+                  </Button>
+                ) : (
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={isRecording || !textInput.trim()}
+                    className="h-8 gap-1.5 rounded-xl px-3 text-xs"
+                  >
                     <Send className="size-3.5" />
-                  )}
-                  <span>ارسال</span>
-                </Button>
+                    <span>ارسال</span>
+                  </Button>
+                )}
               </div>
             </div>
           </form>

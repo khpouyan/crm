@@ -40,6 +40,15 @@ function sanitizeHistory(raw: unknown): ChatCompletionMessageParam[] {
     }));
 }
 
+function isAbortError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (
+    error.name === "AbortError" ||
+    error.name === "APIUserAbortError" ||
+    error.message.toLowerCase().includes("aborted")
+  );
+}
+
 export async function POST(req: Request) {
   try {
     const ctx = await getCurrentClinicContext();
@@ -125,6 +134,10 @@ export async function POST(req: Request) {
           }),
         ]);
 
+        if (req.signal.aborted) {
+          return NextResponse.json({ aborted: true }, { status: 499 });
+        }
+
         const hintTokens = [
           ...services.map((s) => s.title),
           ...products.map((p) => p.name),
@@ -148,6 +161,10 @@ export async function POST(req: Request) {
       };
       userText = body.text?.trim() || "";
       history = sanitizeHistory(body.history);
+    }
+
+    if (req.signal.aborted) {
+      return NextResponse.json({ aborted: true }, { status: 499 });
     }
 
     if (!userText) {
@@ -207,13 +224,20 @@ export async function POST(req: Request) {
 
     let finalReply = "";
     for (let step = 0; step < 4; step++) {
-      const completion = await client.chat.completions.create({
-        model: LLM_MODEL,
-        messages,
-        tools: CLINIC_INTERNAL_TOOLS,
-        tool_choice: "auto",
-        temperature: 0.2,
-      });
+      if (req.signal.aborted) {
+        return NextResponse.json({ aborted: true }, { status: 499 });
+      }
+
+      const completion = await client.chat.completions.create(
+        {
+          model: LLM_MODEL,
+          messages,
+          tools: CLINIC_INTERNAL_TOOLS,
+          tool_choice: "auto",
+          temperature: 0.2,
+        },
+        { signal: req.signal }
+      );
 
       const assistantMessage = completion.choices[0]?.message;
       if (!assistantMessage) break;
@@ -229,6 +253,9 @@ export async function POST(req: Request) {
       messages.push(assistantMessage);
 
       for (const toolCall of assistantMessage.tool_calls) {
+        if (req.signal.aborted) {
+          return NextResponse.json({ aborted: true }, { status: 499 });
+        }
         if (toolCall.type !== "function") continue;
         let parsedArgs: Record<string, unknown> = {};
         try {
@@ -266,6 +293,9 @@ export async function POST(req: Request) {
       draftAction: draftAction ?? null,
     });
   } catch (error) {
+    if (req.signal.aborted || isAbortError(error)) {
+      return NextResponse.json({ aborted: true }, { status: 499 });
+    }
     console.error("AI Assistant Error:", error);
     return NextResponse.json(
       {
