@@ -278,6 +278,7 @@ model Clinic {
   invoiceNumberStartFrom   Int     @default(150001)
   fileCompletenessConfig   Json    @default("{}")
   clientPortalConfig       Json    @default("{}")
+  aiConfig                 Json    @default("{}")
 
   createdAt DateTime @default(now())
 
