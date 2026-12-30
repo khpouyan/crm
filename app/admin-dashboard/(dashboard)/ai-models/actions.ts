@@ -15,7 +15,11 @@ import {
   getUsdToTomanRate,
   updateExchangeRateSettings,
 } from "@/lib/integrations/exchange-rate";
-
+import {
+  findInvalidByteStringChar,
+  testAiProviderConnection,
+  type ProviderConnectionTestResult,
+} from "@/lib/ai/providers";
 async function requireSuperAdmin() {
   const admin = await getCurrentSuperAdmin();
   if (!admin) {
@@ -56,8 +60,19 @@ function sanitizeHeadersJson(raw?: string): Prisma.InputJsonValue {
     if (typeof v !== "string") {
       throw new Error(`مقدار هدر «${key}» باید رشته متنی باشد.`);
     }
+    const badKey = findInvalidByteStringChar(key);
+    if (badKey) {
+      throw new Error(`نام هدر «${key}» دارای ${badKey.label} است.`);
+    }
+    const cleanVal = v.trim();
+    const badVal = findInvalidByteStringChar(cleanVal);
+    if (badVal) {
+      throw new Error(`مقدار هدر «${key}» دارای ${badVal.label} است.`);
+    }
+    out[key] = cleanVal;
     out[key] = v.trim();
   }
+
   return out as unknown as Prisma.InputJsonValue;
 }
 
@@ -412,6 +427,43 @@ export async function updateExchangeRateSettingsByAdminAction(input: {
     return {
       success: false,
       error: err instanceof Error ? err.message : "خطا در ذخیره نرخ ارز.",
+    };
+  }
+}
+export async function testAiProviderConnectionAction(
+  providerId: string
+): Promise<
+  | { success: true; result: ProviderConnectionTestResult }
+  | { success: false; error: string }
+> {
+  try {
+    await requireSuperAdmin();
+
+    const provider = await prisma.platformAiProvider.findUnique({
+      where: { id: providerId },
+      include: {
+        models: {
+          where: { isActive: true, kind: AiModelKind.LLM },
+          orderBy: [{ isDefault: "desc" }, { sortOrder: "asc" }],
+          take: 1,
+          select: { modelKey: true },
+        },
+      },
+    });
+
+    if (!provider) {
+      return { success: false, error: "پروایدر مورد نظر یافت نشد." };
+    }
+
+    const result = await testAiProviderConnection(provider, {
+      testModelKey: provider.models[0]?.modelKey ?? null,
+    });
+
+    return { success: true, result };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "خطا در اجرای تست اتصال.",
     };
   }
 }

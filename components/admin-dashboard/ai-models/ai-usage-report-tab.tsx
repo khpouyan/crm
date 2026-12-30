@@ -459,9 +459,21 @@ export function AiUsageReportTab({
                         <TableCell className="text-xs tabular-nums">
                           <div>{row.requestsCount.toLocaleString("fa-IR")}</div>
                           <div className="text-[10px] text-muted-foreground">
-                            {row.kind === "STT"
-                              ? `${row.audioSeconds.toLocaleString("fa-IR")} ث`
-                              : `${row.totalTokens.toLocaleString("fa-IR")} توکن`}
+                            {row.kind === "STT" && row.totalTokens === 0 ? (
+                              <span>
+                                {row.audioSeconds.toLocaleString("fa-IR")} ث
+                              </span>
+                            ) : (
+                              <span>
+                                {row.totalTokens.toLocaleString("fa-IR")} توکن
+                                {row.cachedPromptTokens > 0
+                                  ? ` (کش: ${row.cachedPromptTokens.toLocaleString("fa-IR")})`
+                                  : ""}
+                                {row.kind === "STT" && row.audioSeconds > 0
+                                  ? ` • ${row.audioSeconds.toLocaleString("fa-IR")} ث`
+                                  : ""}
+                              </span>
+                            )}
                           </div>
                         </TableCell>
                         <TableCell className="text-xs tabular-nums">
@@ -554,7 +566,7 @@ export function AiUsageReportTab({
                         </div>
                       </TableCell>
                       <TableCell className="text-xs tabular-nums">
-                        {log.kind === "STT" ? (
+                        {log.kind === "STT" && log.totalTokens === 0 ? (
                           <span>
                             {log.audioSeconds.toLocaleString("fa-IR")} ثانیه صدا
                           </span>
@@ -573,6 +585,9 @@ export function AiUsageReportTab({
                             <div className="text-muted-foreground">
                               خروجی:{" "}
                               {log.completionTokens.toLocaleString("fa-IR")}
+                              {log.kind === "STT" && log.audioSeconds > 0
+                                ? ` • ${log.audioSeconds.toLocaleString("fa-IR")} ثانیه صدا`
+                                : ""}
                             </div>
                           </div>
                         )}

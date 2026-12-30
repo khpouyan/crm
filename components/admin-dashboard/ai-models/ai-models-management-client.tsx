@@ -18,6 +18,8 @@ import {
   Loader2,
   Save,
   BarChart3,
+  PlugZap,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -79,12 +81,14 @@ import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
 import {
   upsertAiProviderAction,
   deleteAiProviderAction,
+  testAiProviderConnectionAction,
   upsertAiModelAction,
   toggleAiModelActiveAction,
   deleteAiModelAction,
   refreshExchangeRateByAdminAction,
   updateExchangeRateSettingsByAdminAction,
 } from "@/app/admin-dashboard/(dashboard)/ai-models/actions";
+import type { ProviderConnectionTestResult } from "@/lib/ai/providers";
 import {
   AiUsageReportTab,
   type AdminAiUsageReportData,
@@ -302,7 +306,52 @@ export function AiModelsManagementClient({
     label: string;
   } | null>(null);
   const [isDeleting, setIsDeleting] = React.useState(false);
+  // تست اتصال پروایدر
+  const [testingProviderId, setTestingProviderId] = React.useState<
+    string | null
+  >(null);
+  const [providerTestResults, setProviderTestResults] = React.useState<
+    Record<string, ProviderConnectionTestResult>
+  >({});
 
+  async function handleTestProviderConnection(provider: AdminAiProviderItem) {
+    setTestingProviderId(provider.id);
+    try {
+      const res = await testAiProviderConnectionAction(provider.id);
+      if (!res.success) {
+        const failedResult: ProviderConnectionTestResult = {
+          ok: false,
+          latencyMs: 0,
+          message: res.error || "خطا در اجرای تست اتصال.",
+        };
+        setProviderTestResults((prev) => ({
+          ...prev,
+          [provider.id]: failedResult,
+        }));
+        toastManager.add({
+          type: "error",
+          title: `تست اتصال ${provider.title} ناموفق بود`,
+          description: res.error,
+        });
+        return;
+      }
+
+      setProviderTestResults((prev) => ({
+        ...prev,
+        [provider.id]: res.result,
+      }));
+
+      toastManager.add({
+        type: res.result.ok ? "success" : "error",
+        title: res.result.ok
+          ? `اتصال به ${provider.title} برقرار است`
+          : `اتصال به ${provider.title} ناموفق بود`,
+        description: res.result.message,
+      });
+    } finally {
+      setTestingProviderId(null);
+    }
+  }
   const providerSelectOptions = React.useMemo(
     () =>
       initialProviders.map((p) => ({
@@ -543,6 +592,13 @@ export function AiModelsManagementClient({
         type: "success",
         title: editingProvider ? "پروایدر ویرایش شد" : "پروایدر جدید ثبت شد",
       });
+      if (editingProvider?.id) {
+        setProviderTestResults((prev) => {
+          const next = { ...prev };
+          delete next[editingProvider.id];
+          return next;
+        });
+      }
       setProviderDialogOpen(false);
       router.refresh();
     } finally {
@@ -925,118 +981,237 @@ export function AiModelsManagementClient({
                 پروایدرهای API (قابل تعویض بدون تغییر کد)
               </CardTitle>
               <CardDescription className="text-xs">
-                برای امنیت، کلیدهای واقعی فقط در فایل <code className="font-mono">.env</code> سرور ذخیره می‌شوند و اینجا فقط نام متغیر محیطی (مثل <code className="font-mono">LIARA_API_KEY</code> یا <code className="font-mono">OPENAI_API_KEY</code>) ثبت می‌گردد.
+                برای امنیت، کلیدهای واقعی فقط در فایل{" "}
+                <code className="font-mono">.env</code> سرور ذخیره می‌شوند و اینجا فقط نام متغیر محیطی (مثل{" "}
+                <code className="font-mono">LIARA_API_KEY</code> یا{" "}
+                <code className="font-mono">OPENROUTER_API_KEY</code>) ثبت می‌گردد. برای بررسی صحت کلید، آدرس و خطاهای احتمالی از دکمه «تست اتصال» استفاده کنید.
               </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {initialProviders.map((p) => (
-                  <Card
-                    key={p.id}
-                    className={`border ${
-                      p.isActive
-                        ? "border-border/70 bg-card"
-                        : "border-dashed bg-muted/20 opacity-85"
-                    }`}
-                  >
-                    <CardHeader className="pb-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <CardTitle className="flex flex-wrap items-center gap-1.5 text-sm font-bold">
-                            <span>{p.title}</span>
-                            {p.isDefault && (
-                              <Badge className="text-[10px]">پیش‌فرض</Badge>
+                {initialProviders.map((p) => {
+                  const testResult = providerTestResults[p.id];
+                  const isTesting = testingProviderId === p.id;
+
+                  return (
+                    <Card
+                      key={p.id}
+                      className={`border ${
+                        p.isActive
+                          ? "border-border/70 bg-card"
+                          : "border-dashed bg-muted/20 opacity-85"
+                      }`}
+                    >
+                      <CardHeader className="pb-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <CardTitle className="flex flex-wrap items-center gap-1.5 text-sm font-bold">
+                              <span>{p.title}</span>
+                              {p.isDefault && (
+                                <Badge className="text-[10px]">پیش‌فرض</Badge>
+                              )}
+                            </CardTitle>
+                            <div className="mt-1 font-mono text-[11px] text-muted-foreground">
+                              {p.key} • {p.adapterType}
+                            </div>
+                          </div>
+                          <Badge
+                            variant={p.isActive ? "secondary" : "outline"}
+                            className="text-[10px]"
+                          >
+                            {p.isActive ? "فعال" : "غیرفعال"}
+                          </Badge>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="space-y-2.5 text-xs">
+                        <div className="flex items-center justify-between rounded-lg bg-muted/40 px-2.5 py-1.5">
+                          <span className="text-muted-foreground">
+                            کمیسیون پروایدر:
+                          </span>
+                          <strong className="tabular-nums">
+                            {p.commissionPercent.toLocaleString("fa-IR")}٪
+                          </strong>
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">
+                            متغیر محیطی کلید:
+                          </span>
+                          <span className="flex items-center gap-1 font-mono text-[11px]">
+                            {p.isEnvConfigured ? (
+                              <CheckCircle2 className="size-3.5 text-emerald-600" />
+                            ) : (
+                              <AlertCircle className="size-3.5 text-amber-500" />
                             )}
-                          </CardTitle>
-                          <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-                            {p.key} • {p.adapterType}
+                            {p.apiKeyEnvName || "—"}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">
+                            Base URL:
+                          </span>
+                          <span
+                            dir="ltr"
+                            className="max-w-[180px] truncate font-mono text-[11px]"
+                          >
+                            {p.baseUrl ||
+                              (p.isBaseUrlConfigured ? "از env" : "پیش‌فرض SDK")}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">
+                            مدل‌های متصل:
+                          </span>
+                          <strong>
+                            {p.modelsCount.toLocaleString("fa-IR")} مدل
+                          </strong>
+                        </div>
+
+                        {p.notes && (
+                          <p className="border-t pt-2 text-[11px] text-muted-foreground">
+                            {p.notes}
+                          </p>
+                        )}
+
+                        {/* نمایش نتیجه تست اتصال زنده + خطاها و راهنمای رفع مشکل */}
+                        {testResult && (
+                          <div
+                            className={`space-y-1.5 rounded-xl border p-2.5 text-[11px] ${
+                              testResult.ok
+                                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200"
+                                : "border-destructive/40 bg-destructive/10 text-destructive"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-start gap-1.5 font-semibold">
+                                {testResult.ok ? (
+                                  <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                ) : (
+                                  <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+                                )}
+                                <span>{testResult.message}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setProviderTestResults((prev) => {
+                                    const next = { ...prev };
+                                    delete next[p.id];
+                                    return next;
+                                  })
+                                }
+                                className="rounded p-0.5 opacity-70 hover:opacity-100"
+                                title="بستن نتیجه تست"
+                              >
+                                <X className="size-3.5" />
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10px] opacity-90">
+                              {typeof testResult.statusCode === "number" && (
+                                <Badge
+                                  variant="outline"
+                                  className="h-4 px-1.5 font-mono text-[10px]"
+                                  dir="ltr"
+                                >
+                                  HTTP {testResult.statusCode}
+                                </Badge>
+                              )}
+                              {testResult.latencyMs > 0 && (
+                                <Badge
+                                  variant="outline"
+                                  className="h-4 px-1.5 font-mono text-[10px]"
+                                  dir="ltr"
+                                >
+                                  {testResult.latencyMs} ms
+                                </Badge>
+                              )}
+                            </div>
+
+                            {testResult.hint && (
+                              <p className="leading-relaxed text-foreground/85">
+                                <strong>راهنما:</strong> {testResult.hint}
+                              </p>
+                            )}
+
+                            {testResult.technicalError && (
+                              <div
+                                dir="ltr"
+                                className="max-h-24 overflow-auto break-all rounded-lg bg-background/80 p-2 font-mono text-[10px] text-foreground"
+                              >
+                                {testResult.technicalError}
+                              </div>
+                            )}
+
+                            {testResult.endpointTested && (
+                              <div
+                                dir="ltr"
+                                className="truncate font-mono text-[10px] opacity-75"
+                                title={testResult.endpointTested}
+                              >
+                                {testResult.endpointTested}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 border-t pt-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={isTesting}
+                            className="h-8 gap-1.5 text-xs"
+                            onClick={() => handleTestProviderConnection(p)}
+                          >
+                            {isTesting ? (
+                              <Loader2 className="size-3.5 animate-spin" />
+                            ) : (
+                              <PlugZap className="size-3.5 text-primary" />
+                            )}
+                            {isTesting ? "در حال تست..." : "تست اتصال"}
+                          </Button>
+
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-8 gap-1 text-xs"
+                              onClick={() => openEditProviderModal(p)}
+                            >
+                              <Pencil className="size-3" />
+                              ویرایش
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="size-8 text-destructive hover:text-destructive"
+                              disabled={p.modelsCount > 0}
+                              onClick={() =>
+                                setDeleteTarget({
+                                  kind: "provider",
+                                  id: p.id,
+                                  label: p.title,
+                                })
+                              }
+                              title={
+                                p.modelsCount > 0
+                                  ? "ابتدا مدل‌های متصل را جابه‌جا کنید"
+                                  : "حذف پروایدر"
+                              }
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
                           </div>
                         </div>
-                        <Badge
-                          variant={p.isActive ? "secondary" : "outline"}
-                          className="text-[10px]"
-                        >
-                          {p.isActive ? "فعال" : "غیرفعال"}
-                        </Badge>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="space-y-2.5 text-xs">
-                      <div className="flex items-center justify-between rounded-lg bg-muted/40 px-2.5 py-1.5">
-                        <span className="text-muted-foreground">کمیسیون پروایدر:</span>
-                        <strong className="tabular-nums">
-                          {p.commissionPercent.toLocaleString("fa-IR")}٪
-                        </strong>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">متغیر محیطی کلید:</span>
-                        <span className="flex items-center gap-1 font-mono text-[11px]">
-                          {p.isEnvConfigured ? (
-                            <CheckCircle2 className="size-3.5 text-emerald-600" />
-                          ) : (
-                            <AlertCircle className="size-3.5 text-amber-500" />
-                          )}
-                          {p.apiKeyEnvName || "—"}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Base URL:</span>
-                        <span
-                          dir="ltr"
-                          className="max-w-[180px] truncate font-mono text-[11px]"
-                        >
-                          {p.baseUrl || (p.isBaseUrlConfigured ? "از env" : "پیش‌فرض SDK")}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">مدل‌های متصل:</span>
-                        <strong>{p.modelsCount.toLocaleString("fa-IR")} مدل</strong>
-                      </div>
-
-                      {p.notes && (
-                        <p className="border-t pt-2 text-[11px] text-muted-foreground">
-                          {p.notes}
-                        </p>
-                      )}
-
-                      <div className="flex justify-end gap-1.5 border-t pt-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-8 gap-1 text-xs"
-                          onClick={() => openEditProviderModal(p)}
-                        >
-                          <Pencil className="size-3" />
-                          ویرایش
-                        </Button>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="size-8 text-destructive hover:text-destructive"
-                          disabled={p.modelsCount > 0}
-                          onClick={() =>
-                            setDeleteTarget({
-                              kind: "provider",
-                              id: p.id,
-                              label: p.title,
-                            })
-                          }
-                          title={
-                            p.modelsCount > 0
-                              ? "ابتدا مدل‌های متصل را جابه‌جا کنید"
-                              : "حذف پروایدر"
-                          }
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
               </div>
             </CardContent>
           </Card>

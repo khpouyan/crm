@@ -33,10 +33,13 @@ interface ClientHistoryMessage {
 interface SttUsagePayload {
   modelId: string;
   modelTitle: string;
+  pricingUnit: "PER_1M_TOKENS" | "PER_MINUTE";
   audioSeconds: number;
   promptTokens: number;
+  uncachedPromptTokens: number;
   cachedPromptTokens: number;
   completionTokens: number;
+  totalTokens: number;
   chargedAmountToman: number;
 }
 
@@ -274,13 +277,25 @@ export async function POST(req: Request) {
           metadata: { transcriptLength: sttResult.text.length },
         });
         latestBalance = sttBilling.balanceAfter;
+        const sttUncached = Math.max(
+          0,
+          sttResult.promptTokens - sttResult.cachedPromptTokens
+        );
+        const sttTotalTokens =
+          sttResult.totalTokens > 0
+            ? sttResult.totalTokens
+            : sttResult.promptTokens + sttResult.completionTokens;
+
         sttUsageSummary = {
           modelId: usedSttModel.id,
           modelTitle: usedSttModel.title,
+          pricingUnit: usedSttModel.pricingUnit,
           audioSeconds: Math.round(sttResult.durationSeconds * 10) / 10,
           promptTokens: sttResult.promptTokens,
+          uncachedPromptTokens: sttUncached,
           cachedPromptTokens: sttResult.cachedPromptTokens,
           completionTokens: sttResult.completionTokens,
+          totalTokens: sttTotalTokens,
           chargedAmountToman: sttBilling.cost.chargedAmountToman,
         };
       } catch (billingErr) {

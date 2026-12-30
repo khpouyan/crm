@@ -403,6 +403,17 @@ export async function recordAiUsageAndChargeClinic(input: {
       },
     });
 
+    const isTokenBasedStt =
+      input.model.kind === AiModelKind.STT &&
+      (input.model.pricingUnit === AiPricingUnit.PER_1M_TOKENS ||
+        totalTokens > 0);
+
+    const txDescription = isTokenBasedStt
+      ? `پروایدر: ${providerKey} • ورودی: ${cost.uncachedPromptTokens.toLocaleString("fa-IR")}${cachedPromptTokens > 0 ? ` • کش: ${cachedPromptTokens.toLocaleString("fa-IR")}` : ""} • خروجی: ${completionTokens.toLocaleString("fa-IR")} • مدت صدا: ${audioSeconds} ثانیه • دلار: ${cost.usdToTomanRate.toLocaleString("fa-IR")} ت`
+      : input.model.kind === AiModelKind.STT
+      ? `پروایدر: ${providerKey} • مدت صدا: ${audioSeconds} ثانیه • نرخ دلار: ${cost.usdToTomanRate.toLocaleString("fa-IR")} تومان`
+      : `پروایدر: ${providerKey} • ورودی: ${cost.uncachedPromptTokens.toLocaleString("fa-IR")} • کش: ${cachedPromptTokens.toLocaleString("fa-IR")} • خروجی: ${completionTokens.toLocaleString("fa-IR")} • دلار: ${cost.usdToTomanRate.toLocaleString("fa-IR")} ت`;
+
     const walletRes = await deductClinicWallet({
       clinicId: input.clinicId,
       amount: cost.chargedAmountToman,
@@ -411,10 +422,7 @@ export async function recordAiUsageAndChargeClinic(input: {
         input.model.kind === AiModelKind.STT
           ? `تبدیل گفتار به متن (${input.model.title})`
           : `پردازش دستیار هوشمند (${input.model.title})`,
-      description:
-        input.model.kind === AiModelKind.STT
-          ? `پروایدر: ${providerKey} • مدت صدا: ${audioSeconds} ثانیه • نرخ دلار: ${cost.usdToTomanRate.toLocaleString("fa-IR")} تومان`
-          : `پروایدر: ${providerKey} • ورودی: ${cost.uncachedPromptTokens.toLocaleString("fa-IR")} • کش: ${cachedPromptTokens.toLocaleString("fa-IR")} • خروجی: ${completionTokens.toLocaleString("fa-IR")} • دلار: ${cost.usdToTomanRate.toLocaleString("fa-IR")} ت`,
+      description: txDescription,
       referenceId: usageLog.id,
       allowNegative: true,
       txClient: tx,
