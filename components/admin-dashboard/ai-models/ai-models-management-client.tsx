@@ -212,9 +212,16 @@ function computePreview(params: {
         (1_000 / 1_000_000) * params.outputPriceUsd;
   const commUsd = baseUsd * (Math.max(0, params.commissionPercent) / 100);
   const providerTotalUsd = baseUsd + commUsd;
-  const providerTotalToman = Math.round(providerTotalUsd * params.usdToToman);
-  const clinicToman = Math.round(
-    providerTotalToman * (1 + Math.max(0, params.markupPercent) / 100)
+  const rawProviderTotalToman = providerTotalUsd * params.usdToToman;
+  const providerTotalToman = Math.ceil(
+    Math.round(rawProviderTotalToman * 1_000_000) / 1_000_000
+  );
+  const clinicToman = Math.ceil(
+    Math.round(
+      rawProviderTotalToman *
+        (1 + Math.max(0, params.markupPercent) / 100) *
+        1_000_000
+    ) / 1_000_000
   );
   return { baseUsd, commUsd, providerTotalUsd, providerTotalToman, clinicToman };
 }

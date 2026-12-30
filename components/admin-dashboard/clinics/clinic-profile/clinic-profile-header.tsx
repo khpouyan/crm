@@ -38,7 +38,9 @@ export function ClinicProfileHeader({
   isPending,
   onSave,
 }: ClinicProfileHeaderProps) {
-  const safeWallet = Number(walletBalance) || 0;
+  const safeWallet = Math.ceil(
+    Math.round((Number(walletBalance) || 0) * 1_000_000) / 1_000_000
+  );
 
   return (
     <Card className="border-border/60 shadow-xs bg-card/60 backdrop-blur-sm">
@@ -65,7 +67,7 @@ export function ClinicProfileHeader({
                 <span>کیف پول:</span>
                 <span dir="ltr">
                   {safeWallet.toLocaleString("fa-IR", {
-                    maximumFractionDigits: 2,
+                    maximumFractionDigits: 0,
                   })}
                 </span>
                 <span>تومان</span>

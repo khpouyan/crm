@@ -7,7 +7,7 @@ import {
   type PlatformAiModelWithProvider,
 } from "@/lib/ai/billing";
 import { getUsdToTomanRate } from "@/lib/integrations/exchange-rate";
-import { getClinicWalletBalance } from "@/lib/domain/billing/clinic-wallet";
+import { getClinicWalletBalance, roundToman } from "@/lib/domain/billing/clinic-wallet";
 import {
   AiAssistantClient,
   type ClinicAiModelOption,
@@ -50,14 +50,14 @@ function mapToClinicModelOption(
     description: model.description,
     isDefault: model.isDefault,
     isSelected: model.id === selectedId,
-    inputPriceToman: Math.round(Math.max(0, model.inputPriceUsd) * multiplier),
+    inputPriceToman: roundToman(Math.max(0, model.inputPriceUsd) * multiplier),
     cachedInputPriceToman: isPerMinute
       ? 0
-      : Math.round(Math.max(0, model.cachedInputPriceUsd) * multiplier),
+      : roundToman(Math.max(0, model.cachedInputPriceUsd) * multiplier),
     outputPriceToman: isPerMinute
       ? 0
-      : Math.round(Math.max(0, model.outputPriceUsd) * multiplier),
-    sampleCostToman: sample.chargedAmountToman,
+      : roundToman(Math.max(0, model.outputPriceUsd) * multiplier),
+    sampleCostToman: roundToman(sample.chargedAmountToman),
   };
 }
 

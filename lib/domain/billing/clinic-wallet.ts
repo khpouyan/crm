@@ -7,10 +7,11 @@ import {
 import { prisma } from "@/lib/core/prisma";
 
 export function roundToman(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.round(value * 100) / 100;
+  if (!Number.isFinite(value) || value === 0) return 0;
+  const normalized = Math.round(value * 1_000_000) / 1_000_000;
+  const ceiled = Math.ceil(normalized);
+  return ceiled === 0 ? 0 : ceiled;
 }
-
 export async function getClinicWalletBalance(
   clinicId: string
 ): Promise<number> {
@@ -139,10 +140,8 @@ export async function adjustClinicWallet(input: {
   description?: string;
   createdByUserId?: string;
 }) {
-  const delta = roundToman(input.deltaAmount);
-  if (delta === 0) {
-    throw new Error("مبلغ تغییر نمی‌تواند صفر باشد.");
-  }
+  const absDelta = roundToman(Math.abs(input.deltaAmount));
+  const delta = input.deltaAmount < 0 ? -absDelta : absDelta;
 
   return prisma.$transaction(async (tx) => {
     const updatedClinic = await tx.clinic.update({

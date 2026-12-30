@@ -315,9 +315,10 @@ export function calculateAiUsageCost(params: {
   const providerCommissionUsd = roundUsd6(rawCommissionUsd);
   const providerCostUsd = roundUsd6(rawProviderTotalUsd);
 
-  const providerCostToman = roundToman(rawProviderTotalUsd * params.usdToTomanRate);
+  const rawProviderCostToman = rawProviderTotalUsd * params.usdToTomanRate;
+  const providerCostToman = roundToman(rawProviderCostToman);
   const markupMultiplier = 1 + Math.max(0, params.model.markupPercent) / 100;
-  const chargedAmountToman = roundToman(providerCostToman * markupMultiplier);
+  const chargedAmountToman = roundToman(rawProviderCostToman * markupMultiplier);
 
   return {
     usdToTomanRate: params.usdToTomanRate,

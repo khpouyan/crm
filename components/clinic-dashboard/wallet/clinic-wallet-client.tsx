@@ -159,9 +159,11 @@ const TAB_TRIGGER_CLASS =
   "gap-2 text-xs rounded-lg px-4 data-[active]:bg-primary data-[active]:text-primary-foreground data-[active]:shadow-xs";
 
 function formatToman(value: number): string {
-  return (Number(value) || 0).toLocaleString("fa-IR", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+  const safe = Number.isFinite(value) ? value : 0;
+  const normalized = Math.round(safe * 1_000_000) / 1_000_000;
+  const ceiled = Math.ceil(normalized);
+  return (ceiled === 0 ? 0 : ceiled).toLocaleString("fa-IR", {
+    maximumFractionDigits: 0,
   });
 }
 

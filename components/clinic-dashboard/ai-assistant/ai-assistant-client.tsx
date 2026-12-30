@@ -1,5 +1,5 @@
 "use client";
-
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -155,9 +155,24 @@ type RecordingMode = "dictate" | "command" | null;
 
 function formatToman(value: number): string {
   const safe = Number.isFinite(value) ? value : 0;
-  return safe.toLocaleString("fa-IR", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+  const normalized = Math.round(safe * 1_000_000) / 1_000_000;
+  const ceiled = Math.ceil(normalized);
+  return (ceiled === 0 ? 0 : ceiled).toLocaleString("fa-IR", {
+    maximumFractionDigits: 0,
+  });
+}
+
+function renderFormattedText(content: string) {
+  const parts = content.split(/(\*\*[^*\n]+?\*\*)/g);
+  return parts.map((part, index) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={index} className="font-bold text-foreground">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <span key={index}>{part}</span>;
   });
 }
 
@@ -302,8 +317,7 @@ function ModelTariffCard({
           <div className="flex items-center justify-between gap-2">
             <span className="text-muted-foreground">برآورد هر ۱۵ ثانیه:</span>
             <strong className="tabular-nums text-emerald-700 dark:text-emerald-400">
-              {formatToman(Math.round((model.inputPriceToman / 4) * 100) / 100)}{" "}
-              تومان
+              {formatToman(model.inputPriceToman / 4)} تومان
             </strong>
           </div>
         </div>
@@ -1013,19 +1027,21 @@ export function AiAssistantClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div
-            className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums ${
+          <Link
+            href="/clinic-dashboard/wallet"
+            className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-opacity hover:opacity-85 ${
               isWalletEmpty
                 ? "border-destructive/40 bg-destructive/10 text-destructive"
                 : "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
             }`}
-            title="موجودی کیف پول واحد کلینیک"
+            title="مشاهده کیف پول واحد و گزارش مصرف کلینیک"
           >
             <Wallet className="size-3.5 shrink-0" />
             <span className="hidden sm:inline">کیف پول:</span>
             <strong dir="ltr">{formatToman(walletBalance)}</strong>
             <span>تومان</span>
-          </div>
+          </Link>
+          
 
           <Button
             type="button"
@@ -1142,7 +1158,11 @@ export function AiAssistantClient({
                     >
                       {msg.role === "user" ? "شما" : "دستیار هوشمند"}
                     </div>
-                    <p>{msg.content}</p>
+                    <p>
+                      {msg.role === "assistant"
+                        ? renderFormattedText(msg.content)
+                        : msg.content}
+                    </p>
 
                     {msg.role === "assistant" && usage && (
                       <div

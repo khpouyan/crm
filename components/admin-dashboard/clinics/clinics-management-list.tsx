@@ -233,7 +233,10 @@ export function ClinicsManagementList({
             {currentItems.length > 0 ? (
               currentItems.map((item) => {
                 const isExpired = item.daysRemaining <= 0;
-                const balance = Number(item.walletBalance) || 0;
+                const balance = Math.ceil(
+                  Math.round((Number(item.walletBalance) || 0) * 1_000_000) /
+                    1_000_000
+                );
                 return (
                   <tr
                     key={item.id}
@@ -277,7 +280,7 @@ export function ClinicsManagementList({
                         <Wallet className="w-3 h-3" />
                         <span dir="ltr">
                           {balance.toLocaleString("fa-IR", {
-                            maximumFractionDigits: 2,
+                            maximumFractionDigits: 0,
                           })}
                         </span>
                         <span>ت</span>

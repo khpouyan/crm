@@ -117,9 +117,11 @@ const MODE_LABELS: Record<string, string> = {
 };
 
 function formatToman(value: number): string {
-  return (Number(value) || 0).toLocaleString("fa-IR", {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+  const safe = Number.isFinite(value) ? value : 0;
+  const normalized = Math.round(safe * 1_000_000) / 1_000_000;
+  const ceiled = Math.ceil(normalized);
+  return (ceiled === 0 ? 0 : ceiled).toLocaleString("fa-IR", {
+    maximumFractionDigits: 0,
   });
 }
 
