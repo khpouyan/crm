@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
 import {
@@ -6,8 +7,15 @@ import {
   resolveClinicAiModels,
   type PlatformAiModelWithProvider,
 } from "@/lib/ai/billing";
+import {
+  getDomainPackCatalog,
+  parseClinicAiConfig,
+} from "@/lib/ai/domain-packs";
 import { getUsdToTomanRate } from "@/lib/integrations/exchange-rate";
-import { getClinicWalletBalance, roundToman } from "@/lib/domain/billing/clinic-wallet";
+import {
+  getClinicWalletBalance,
+  roundToman,
+} from "@/lib/domain/billing/clinic-wallet";
 import {
   AiAssistantClient,
   type ClinicAiModelOption,
@@ -67,10 +75,17 @@ export default async function AiAssistantPage() {
     redirect("/clinic-dashboard/login");
   }
 
-  const [walletBalance, rateSnap] = await Promise.all([
+  const [walletBalance, rateSnap, clinicRow] = await Promise.all([
     getClinicWalletBalance(ctx.clinicId),
     getUsdToTomanRate(),
+    prisma.clinic.findUnique({
+      where: { id: ctx.clinicId },
+      select: { aiConfig: true },
+    }),
   ]);
+
+  const aiConfig = parseClinicAiConfig(clinicRow?.aiConfig);
+  const domainCatalog = getDomainPackCatalog();
 
   let llmModels: ClinicAiModelOption[] = [];
   let sttModels: ClinicAiModelOption[] = [];
@@ -114,6 +129,8 @@ export default async function AiAssistantPage() {
       initialSelectedLlmModelId={selectedLlmModelId}
       initialSelectedSttModelId={selectedSttModelId}
       canPersistModelPreference={canPersistModelPreference}
+      aiConfig={aiConfig}
+      domainCatalog={domainCatalog}
       configError={configError}
     />
   );

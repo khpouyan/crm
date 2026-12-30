@@ -29,6 +29,7 @@ import {
   Stethoscope,
   Users,
   Wallet,
+  Sparkles,
 } from "lucide-react"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -541,6 +542,12 @@ const SETTINGS_EXTRA_ITEMS: NavSingleItem[] = [
     icon: CreditCard,
     href: "/clinic-dashboard/wallet",
     requiredAnyPermissions: ["management.settings", "finance.accounting"],
+  },
+  {
+    name: "تنظیمات دستیار هوشمند",
+    icon: Sparkles,
+    href: "/clinic-dashboard/settings/ai-assistant",
+    requiredAnyPermissions: ["management.settings"],
   },
 ]
 
