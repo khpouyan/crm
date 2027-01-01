@@ -62,6 +62,35 @@ export function compactToolResult(toolName: string, data: unknown): unknown {
       };
     }
 
+    case "get_staff_commission_report": {
+      const totals = isRecord(data.totals) ? data.totals : {};
+      const byStaff = Array.isArray(data.byStaff) ? data.byStaff : [];
+      const recentRows = Array.isArray(data.recentRows) ? data.recentRows : [];
+      const compactTotals: AnyRecord = {
+        servicesCount: totals.servicesCount,
+        serviceGrandTotalToman: totals.serviceGrandTotalToman,
+        staffGrandTotalToman: totals.staffGrandTotalToman,
+        clinicTotalToman: totals.clinicTotalToman,
+      };
+      for (const k of [
+        "totalPurchaseCostToman",
+        "therapistTotalToman",
+        "assistantTotalToman",
+        "referrerTotalToman",
+      ] as const) {
+        if (Number(totals[k]) > 0) compactTotals[k] = totals[k];
+      }
+      return stripEmptyFields({
+        filters: data.filters,
+        totals: compactTotals,
+        selectedStaffSummary: data.selectedStaffSummary,
+        byStaff: byStaff.slice(0, 15),
+        servicesWithoutMatchedRule: data.servicesWithoutMatchedRule,
+        note: data.note,
+        recentRows: recentRows.slice(0, 8),
+      });
+    }
+
     case "search_inventory_products": {
       const list = Array.isArray(data.products) ? data.products : [];
       const maxItems = 15;

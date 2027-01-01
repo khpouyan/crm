@@ -61,6 +61,39 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
   {
     type: "function",
     function: {
+      name: "get_staff_commission_report",
+      description:
+        "گزارش کمیسیون و پرکیس پرسنل (سهم درمانگر، دستیار، معرف و سهم کلینیک) بر اساس قوانین فعال کمیسیون با فیلتر تاریخ، پرسنل، نقش و خدمت.",
+      parameters: {
+        type: "object",
+        properties: {
+          daysBack: {
+            type: "number",
+            description: "تعداد روز اخیر (1 امروز، 7 هفته، 30 ماه). پیش‌فرض 30.",
+          },
+          fromJalali: { type: "string", description: "شروع شمسی YYYY/MM/DD" },
+          toJalali: { type: "string", description: "پایان شمسی YYYY/MM/DD" },
+          staffQuery: {
+            type: "string",
+            description: "نام پزشک، درمانگر، دستیار یا معرف (اختیاری)",
+          },
+          role: {
+            type: "string",
+            enum: ["ALL", "THERAPIST", "ASSISTANT", "REFERRER"],
+            description:
+              "ALL=همه نقش‌ها، THERAPIST=درمانگر، ASSISTANT=دستیار، REFERRER=معرف",
+          },
+          serviceQuery: {
+            type: "string",
+            description: "نام خدمت یا زیرسرویس (اختیاری)",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "search_inventory_products",
       description: "جستجو و استعلام موجودی، انقضا و کسری کالاهای انبار.",
       parameters: {

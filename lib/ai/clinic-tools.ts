@@ -13,7 +13,7 @@ import {
   normalizeIranPhone,
 } from "@/lib/localization/iranian-mobile";
 import { formatDate, toShamsi } from "@/lib/localization/persian-date";
-
+import { executeStaffCommissionReport } from "@/lib/ai/commission-report";
 export interface ClinicToolContext {
   clinicId: string;
   clinicUserId: string;
@@ -717,6 +717,10 @@ export async function executeClinicTool(
           clinicNetProfitToman,
         },
       };
+    }
+    
+    case "get_staff_commission_report": {
+      return executeStaffCommissionReport(args, ctx);
     }
 
     case "search_inventory_products": {
