@@ -67,7 +67,7 @@ export const AI_DOMAIN_PACKS: Record<AiDomainKey, AiDomainPackDefinition> = {
     title: "گزارش‌ها و نوبت‌ها",
     shortTitle: "گزارش‌ها",
     description:
-      "گزارش درآمد و سود مالی، لیست نوبت‌های امروز/فردا و گزارش فروش و مصرف کالاها",
+      "گزارش درآمد و سود خالص (با کسر مصرفی‌ها)، لیست نوبت‌های امروز/فردا و گزارش فروش و مصرف کالاها",
     toolNames: [
       "get_financial_summary",
       "get_today_appointments",
@@ -75,8 +75,9 @@ export const AI_DOMAIN_PACKS: Record<AiDomainKey, AiDomainPackDefinition> = {
       "get_inventory_service_usage",
     ],
     promptRules: `- درباره گزارش‌ها و نوبت‌ها:
-  1. برای گزارش درآمد، تعداد فاکتور و سود از get_financial_summary و برای نوبت‌های امروز/فردا از get_today_appointments استفاده کن.
-  2. برای هزینه مصرفی، فروش ناخالص و سود فروش کالاها از get_inventory_sales_report و برای مصرف کالا در خدمات مراجعین از get_inventory_service_usage استفاده کن.`,
+  1. برای گزارش درآمد، تعداد فاکتور و سود خالص از get_financial_summary و برای نوبت‌های امروز/فردا از get_today_appointments استفاده کن.
+  2. در گزارش سود (get_financial_summary)، حتماً تفکیک درآمد خدمات، هزینه خرید کالاهای مصرفی خدمات (و در صورت غیرصفر بودن: تخفیف‌ها، ضایعات/خروج دستی انبار، کارمزد اعتباری) و سود خالص نهایی پس از کسر مصرفی‌ها را شفاف اعلام کن.
+  3. برای گزارش تفکیکی کالاهای انبار از get_inventory_sales_report و برای مصرف کالا در خدمات از get_inventory_service_usage استفاده کن.`,
   },
   CLIENTS: {
     key: "CLIENTS",
@@ -88,7 +89,8 @@ export const AI_DOMAIN_PACKS: Record<AiDomainKey, AiDomainPackDefinition> = {
     promptRules: `- درباره ثبت پرونده (prepare_create_client):
   1. هرگز مقدار nickname را از خودت حدس نزن یا پر نکن؛ فقط وقتی کاربر صراحتا گفته باشد ارسال کن.
   2. اگر ابزار status: "NEEDS_NICKNAME" برگرداند، فقط در یک جمله کوتاه اسم مستعار مراجع جدید را بپرس و هیچ سوال دیگری درباره شماره، کد ملی، تاریخ تولد، جنسیت، معرف یا توضیحات نپرس.
-  3. به محض دریافت اسم مستعار، بلافاصله دوباره prepare_create_client را با حفظ تمام اطلاعات قبلی تاریخچه + nickname جدید صدا بزن.`,
+  3. به محض دریافت اسم مستعار، بلافاصله دوباره prepare_create_client را با حفظ تمام اطلاعات قبلی تاریخچه (از جمله followUpRequest) + nickname جدید صدا بزن.
+  4. مهم: اگر کاربر هم‌زمان با ساخت پرونده، درخواست انجام خدمت/فاکتور هم گفته (مثلاً «بوتاکس و لیزر هم زد»)، حتماً خلاصه دقیق خدمات، درمانگر، مصرفی اضافی و پرداخت‌ها را در فیلد followUpRequest بفرست تا بلافاصله پس از تایید پرونده، پیش‌نویس فاکتور خودکار آماده شود.`,
   },
   INVOICE: {
     key: "INVOICE",
@@ -98,10 +100,11 @@ export const AI_DOMAIN_PACKS: Record<AiDomainKey, AiDomainPackDefinition> = {
       "ثبت یک یا چند خدمت در فاکتور، مصرفی‌های دیفالت/اضافی، تخفیف، بیعانه و پرداخت ترکیبی",
     toolNames: ["search_clients", "prepare_create_service"],
     promptRules: `- درباره ثبت خدمت و فاکتور (prepare_create_service):
-  1. خدمات انجام‌شده را همیشه در آرایه services بفرست (برای یک خدمت آرایه ۱ عضوی و برای چند خدمت هم‌زمان همه را در همین آرایه بفرست).
+  1. خدمات انجام‌شده را همیشه در آرایه services بفرست (یک یا چند خدمت هم‌زمان در یک فاکتور).
   2. مصرفی‌های دیفالت هر خدمت اصلی و زیرسرویس خودکار توسط سیستم اضافه و کسر می‌شوند؛ آن‌ها را در extraConsumables نگذار و فقط مصرفی اضافی ذکرشده توسط کاربر را بفرست.
   3. در پرداخت ترکیبی همه پرداخت‌ها را در آرایه payments بفرست و برای بخش «بقیه» مقدار isRemainder: true بگذار. اگر قیمت کل سرویس را نگفت، customPrice را خالی بگذار.
-  4. پس از ساخت پیش‌نویس، خلاصه خدمات، مصرفی‌های دیفالت/اضافی لحاظ‌شده و مبلغ کل را خیلی کوتاه گزارش بده.`,
+  4. پس از ساخت پیش‌نویس، خلاصه خدمات، مصرفی‌های دیفالت/اضافی لحاظ‌شده و مبلغ کل را خیلی کوتاه گزارش بده.
+  5. اگر مراجع هنوز پرونده ندارد و کاربر مشخصاتش را گفته، ابتدا با prepare_create_client (همراه با پر کردن followUpRequest برای خدمات و پرداخت‌ها) پرونده بساز.`,
   },
   INVENTORY: {
     key: "INVENTORY",
@@ -427,7 +430,9 @@ const DOMAIN_KEYWORDS: Record<AiDomainKey, KeywordRule> = {
       "نقدی",
       "نقد",
       "انجام داد",
+      "انجام داده",
       "زدیم",
+      "تزریق کرد",
       "اضافه دریافتی",
     ],
     medium: [
@@ -520,7 +525,9 @@ export function detectDomainsFromMessage(
   previousDomains: AiDomainKey[] = []
 ): { domains: AiDomainKey[]; usedHistory: boolean } {
   const cleanText = normalizePersianText(userText);
-  const wordsCount = cleanText ? cleanText.split(/\s+/).filter(Boolean).length : 0;
+  const wordsCount = cleanText
+    ? cleanText.split(/\s+/).filter(Boolean).length
+    : 0;
 
   const scores: Record<AiDomainKey, number> = {
     REPORTS: 0,
@@ -547,7 +554,6 @@ export function detectDomainsFromMessage(
   const matched = ALL_AI_DOMAINS.filter((d) => scores[d] >= 2);
   const safePrev = normalizeDomainList(previousDomains);
 
-  // پیام دنباله‌دار کوتاه بدون کلیدواژه قوی (مثلاً پاسخ اسم مستعار یا شماره موبایل)
   if (matched.length === 0 && safePrev.length > 0) {
     return { domains: safePrev, usedHistory: true };
   }
@@ -559,7 +565,6 @@ export function detectDomainsFromMessage(
     };
   }
 
-  // اگر هم‌زمان فقط یک دامنه امتیاز خیلی بالا داشت و دامنه دیگر صرفاً یک کلمه ضعیف مشترک بود، فقط دامنه‌های معنادار را نگه داریم
   if (maxScore >= 5 && matched.length > 1) {
     const focused = ALL_AI_DOMAINS.filter((d) => scores[d] >= 3);
     if (focused.length > 0) {
@@ -594,7 +599,6 @@ export function resolveEffectiveDomains(params: {
   const prevDomains = normalizeDomainList(params.previousDomains);
   const defaultDomains = normalizeDomainList(config.defaultDomains);
 
-  // ۱. حالت کامل: همه ابزارها یکجا ارسال می‌شوند
   if (config.optimizationMode === "FULL") {
     return {
       domains: [...ALL_AI_DOMAINS],
@@ -605,7 +609,6 @@ export function resolveEffectiveDomains(params: {
     };
   }
 
-  // ۲. اگر کاربر روی دستور آماده منوی (+) با تگ مشخص کلیک کرده باشد
   if (quickHint.length > 0) {
     return {
       domains: quickHint,
@@ -616,7 +619,6 @@ export function resolveEffectiveDomains(params: {
     };
   }
 
-  // ۳. اگر کاربر دستی یک یا چند دکمه بخش را روشن کرده باشد (در هر دو حالت MANUAL و AUTO)
   if (manualChips.length > 0) {
     return {
       domains: manualChips,
@@ -627,7 +629,6 @@ export function resolveEffectiveDomains(params: {
     };
   }
 
-  // ۴. حالت انتخاب دستی بخش (اقتصادی) وقتی دکمه‌ای انتخاب نشده است
   if (config.optimizationMode === "MANUAL") {
     if (config.requireDomainSelection) {
       return {
@@ -668,7 +669,6 @@ export function resolveEffectiveDomains(params: {
     };
   }
 
-  // ۵. حالت هوشمند خودکار (AUTO)
   const detected = detectDomainsFromMessage(userText, prevDomains);
   if (detected.domains.length > 0) {
     return {
@@ -690,7 +690,6 @@ export function resolveEffectiveDomains(params: {
     };
   }
 
-  // پیام عمومی یا مبهم بدون کلیدواژه: اگر Fallback فعال باشد فقط Core + Meta-Tool خیلی سبک ارسال می‌شود
   return {
     domains: config.allowAutoFallback ? [] : [...ALL_AI_DOMAINS],
     source: "CORE_WITH_FALLBACK",

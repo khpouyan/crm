@@ -85,6 +85,7 @@ export type DraftAction =
         referrerId?: string;
         referrerLabel?: string;
         notes?: string;
+        followUpRequest?: string;
       };
     }
   | {
@@ -393,6 +394,28 @@ async function findHomonymClients(clinicId: string, fullName: string) {
 }
 
 async function fuzzyFindClients(clinicId: string, query: string) {
+  const clientSelect = {
+    id: true,
+    fullName: true,
+    fileNumber: true,
+    walletBalance: true,
+    user: { select: { fullName: true, phone: true } },
+    _count: { select: { providedServices: true, appointments: true } },
+  } as const;
+
+  const uuidMatch = query.match(
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+  );
+  if (uuidMatch) {
+    const byId = await prisma.client.findFirst({
+      where: { clinicId, id: uuidMatch[0] },
+      select: clientSelect,
+    });
+    if (byId) {
+      return [{ item: byId, score: 1 }];
+    }
+  }
+
   const normalized = normalizePersianText(query);
   const numericFileNumber = /^\d+$/.test(normalized)
     ? Number(normalized)
@@ -403,20 +426,14 @@ async function fuzzyFindClients(clinicId: string, query: string) {
       clinicId,
       OR: [
         { fullName: { contains: normalized, mode: "insensitive" } },
+        { nickname: { contains: normalized, mode: "insensitive" } },
         { user: { fullName: { contains: normalized, mode: "insensitive" } } },
         { user: { phone: { contains: normalized } } },
         ...(numericFileNumber ? [{ fileNumber: numericFileNumber }] : []),
       ],
     },
     take: 5,
-    select: {
-      id: true,
-      fullName: true,
-      fileNumber: true,
-      walletBalance: true,
-      user: { select: { fullName: true, phone: true } },
-      _count: { select: { providedServices: true, appointments: true } },
-    },
+    select: clientSelect,
   });
 
   if (exactMatches.length > 0) {
@@ -427,14 +444,7 @@ async function fuzzyFindClients(clinicId: string, query: string) {
     where: { clinicId },
     orderBy: { updatedAt: "desc" },
     take: 1500,
-    select: {
-      id: true,
-      fullName: true,
-      fileNumber: true,
-      walletBalance: true,
-      user: { select: { fullName: true, phone: true } },
-      _count: { select: { providedServices: true, appointments: true } },
-    },
+    select: clientSelect,
   });
 
   return findBestMatches(
@@ -543,12 +553,26 @@ export async function executeClinicTool(
       const daysBack = Math.min(Math.max(Number(args.daysBack || 30), 1), 365);
       const range = getTehranDayRange(daysBack);
       const scopeFilter = buildProvidedServiceScopeFilter(ctx.clinicUser);
+      const isFullScope = Object.keys(scopeFilter).length === 0;
 
-      const [invoiceAgg, serviceAgg] = await Promise.all([
+      const [
+        invoiceAgg,
+        serviceAgg,
+        usedConsumables,
+        manualStockOuts,
+        paymentAgg,
+      ] = await Promise.all([
         prisma.invoice.aggregate({
           where: { clinicId: ctx.clinicId, createdAt: range },
           _count: { id: true },
-          _sum: { totalAmount: true, paidAmount: true, discountAmount: true },
+          _sum: {
+            totalAmount: true,
+            paidAmount: true,
+            discountAmount: true,
+            extraChargeAmount: true,
+            taxAmount: true,
+            depositAmount: true,
+          },
         }),
         prisma.providedService.aggregate({
           where: {
@@ -557,9 +581,110 @@ export async function executeClinicTool(
             ...scopeFilter,
           },
           _count: { id: true },
-          _sum: { finalPrice: true, clinicNetProfit: true },
+          _sum: {
+            finalPrice: true,
+            therapistAmount: true,
+            assistantAmount: true,
+            referrerAmount: true,
+          },
         }),
+        prisma.usedConsumable.findMany({
+          where: {
+            providedService: {
+              client: { clinicId: ctx.clinicId },
+              performedAt: range,
+              ...scopeFilter,
+            },
+          },
+          select: {
+            quantity: true,
+            unitCost: true,
+            sellingPrice: true,
+            productBatchId: true,
+          },
+        }),
+        isFullScope
+          ? prisma.inventoryStockOut.findMany({
+              where: { clinicId: ctx.clinicId, createdAt: range },
+              select: { quantity: true, unitCost: true, sellingPrice: true },
+            })
+          : Promise.resolve([]),
+        isFullScope
+          ? prisma.payment.aggregate({
+              where: {
+                invoice: { clinicId: ctx.clinicId, createdAt: range },
+                status: "COMPLETED",
+              },
+              _sum: { creditClinicCost: true },
+            })
+          : Promise.resolve({ _sum: { creditClinicCost: 0 } }),
       ]);
+
+      const servicesRevenueToman = serviceAgg._sum.finalPrice || 0;
+      const staffShareToman =
+        (serviceAgg._sum.therapistAmount || 0) +
+        (serviceAgg._sum.assistantAmount || 0) +
+        (serviceAgg._sum.referrerAmount || 0);
+
+      let serviceConsumablesCostToman = 0;
+      let serviceConsumablesSalesToman = 0;
+      let unsettledConsumablesCount = 0;
+
+      for (const u of usedConsumables) {
+        const qty = Number(u.quantity) || 0;
+        if (qty <= 0) continue;
+        serviceConsumablesCostToman += Math.round((u.unitCost || 0) * qty);
+        if (u.sellingPrice && u.sellingPrice > 0) {
+          serviceConsumablesSalesToman += Math.round(u.sellingPrice * qty);
+        }
+        if (!u.productBatchId) {
+          unsettledConsumablesCount += 1;
+        }
+      }
+
+      let manualStockOutExpenseToman = 0;
+      let manualStockOutSalesRevenueToman = 0;
+      let manualStockOutSalesCostToman = 0;
+
+      for (const o of manualStockOuts) {
+        const qty = Number(o.quantity) || 0;
+        if (qty <= 0) continue;
+        const cost = Math.round((o.unitCost || 0) * qty);
+        if (o.sellingPrice && o.sellingPrice > 0) {
+          manualStockOutSalesRevenueToman += Math.round(o.sellingPrice * qty);
+          manualStockOutSalesCostToman += cost;
+        } else {
+          manualStockOutExpenseToman += cost;
+        }
+      }
+
+      const manualStockOutSalesProfitToman =
+        manualStockOutSalesRevenueToman - manualStockOutSalesCostToman;
+
+      const totalDiscountToman = isFullScope
+        ? invoiceAgg._sum.discountAmount || 0
+        : 0;
+      const totalExtraChargeToman = isFullScope
+        ? invoiceAgg._sum.extraChargeAmount || 0
+        : 0;
+      const creditClinicCostToman = isFullScope
+        ? paymentAgg._sum.creditClinicCost || 0
+        : 0;
+
+      const servicesNetProfitAfterConsumablesToman =
+        servicesRevenueToman +
+        serviceConsumablesSalesToman -
+        serviceConsumablesCostToman -
+        staffShareToman;
+
+      const clinicNetProfitToman = isFullScope
+        ? servicesNetProfitAfterConsumablesToman +
+          totalExtraChargeToman -
+          totalDiscountToman -
+          creditClinicCostToman -
+          manualStockOutExpenseToman +
+          manualStockOutSalesProfitToman
+        : servicesNetProfitAfterConsumablesToman;
 
       return {
         data: {
@@ -567,10 +692,29 @@ export async function executeClinicTool(
           invoicesCount: invoiceAgg._count.id,
           totalInvoicedToman: invoiceAgg._sum.totalAmount || 0,
           totalPaidToman: invoiceAgg._sum.paidAmount || 0,
-          totalDiscountToman: invoiceAgg._sum.discountAmount || 0,
+          totalDiscountToman,
+          totalExtraChargeToman,
           providedServicesCount: serviceAgg._count.id,
-          servicesRevenueToman: serviceAgg._sum.finalPrice || 0,
-          clinicNetProfitToman: serviceAgg._sum.clinicNetProfit || 0,
+          servicesRevenueToman,
+          serviceConsumablesSalesToman,
+          serviceConsumablesCostToman,
+          ...(unsettledConsumablesCount > 0
+            ? { unsettledConsumablesCount }
+            : {}),
+          ...(staffShareToman > 0 ? { staffShareToman } : {}),
+          ...(creditClinicCostToman > 0 ? { creditClinicCostToman } : {}),
+          ...(manualStockOutExpenseToman > 0
+            ? { manualStockOutExpenseToman }
+            : {}),
+          ...(manualStockOutSalesRevenueToman > 0
+            ? {
+                manualStockOutSalesRevenueToman,
+                manualStockOutSalesCostToman,
+                manualStockOutSalesProfitToman,
+              }
+            : {}),
+          servicesNetProfitAfterConsumablesToman,
+          clinicNetProfitToman,
         },
       };
     }
@@ -1670,7 +1814,9 @@ export async function executeClinicTool(
         ? String(args.referrerQuery).trim()
         : "";
       const notes = args.notes ? String(args.notes).trim() : undefined;
-
+      const followUpRequest = args.followUpRequest
+        ? String(args.followUpRequest).trim()
+        : undefined;
       if (!fullName) {
         return { data: { error: "نام و نام خانوادگی مراجع الزامی است." } };
       }
@@ -1848,6 +1994,7 @@ export async function executeClinicTool(
           referrerId,
           referrerLabel,
           notes,
+          followUpRequest,
         },
       };
 
@@ -1858,6 +2005,9 @@ export async function executeClinicTool(
             ? `پیش‌نویس آماده است. ${birthDateWarning}`
             : "پیش‌نویس ثبت پرونده با تمام اعتبارسنجی‌ها آماده تایید است.",
           ...(birthDateWarning ? { birthDateWarning } : {}),
+          ...(followUpRequest
+            ? { hasFollowUp: true, followUpRequest }
+            : {}),
         },
         draftAction,
       };
@@ -2045,7 +2195,7 @@ export async function executeClinicTool(
       if (!bestClient) {
         return {
           data: {
-            error: `مراجعی نزدیک به «${clientQuery}» در کلینیک پیدا نشد.`,
+            error: `مراجعی نزدیک به «${clientQuery}» در کلینیک پیدا نشد. اگر مراجع جدید است و مشخصاتش را دارید، ابتدا ابزار prepare_create_client را همراه با followUpRequest (خلاصه خدمات و پرداخت‌ها) صدا بزنید.`,
           },
         };
       }

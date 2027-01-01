@@ -754,7 +754,11 @@ export function AiAssistantClient({
   async function sendToAssistant(
     formData: FormData,
     submittedText?: string,
-    domainHint?: AiDomainKey[]
+    domainHint?: AiDomainKey[],
+    options?: {
+      historyOverride?: ChatMessage[]
+      displayUserText?: string | null
+    }
   ) {
     if (
       aiConfig.optimizationMode === "MANUAL" &&
@@ -779,26 +783,12 @@ export function AiAssistantClient({
     setIsProcessing(true)
     setHasError(false)
     setDraftAction(null)
+    const baseMessages = options?.historyOverride ?? messages
     try {
-      const compactHistory = messages
+      const compactHistory = baseMessages
         .slice(-aiConfig.maxHistoryMessages)
         .map(({ role, content }) => ({ role, content }))
       formData.append("history", JSON.stringify(compactHistory))
-      if (selectedLlmModelId) {
-        formData.append("llmModelId", selectedLlmModelId)
-      }
-      if (selectedSttModelId) {
-        formData.append("sttModelId", selectedSttModelId)
-      }
-      if (selectedDomains.length > 0) {
-        formData.append("selectedDomains", JSON.stringify(selectedDomains))
-      }
-      if (previousDomains.length > 0) {
-        formData.append("previousDomains", JSON.stringify(previousDomains))
-      }
-      if (domainHint && domainHint.length > 0) {
-        formData.append("domainHint", JSON.stringify(domainHint))
-      }
 
       const res = await fetch("/api/clinic-dashboard/ai-assistant", {
         method: "POST",
@@ -833,9 +823,13 @@ export function AiAssistantClient({
         setPreviousDomains(returnedDomains)
       }
 
-      const nextMessages: ChatMessage[] = [...messages]
-      if (data.transcript) {
-        nextMessages.push({ role: "user", content: data.transcript })
+      const nextMessages: ChatMessage[] = [...baseMessages];
+      const visibleUserText =
+        options && "displayUserText" in options
+          ? options.displayUserText
+          : data.transcript;
+      if (visibleUserText) {
+        nextMessages.push({ role: "user", content: visibleUserText });
       }
       if (data.reply) {
         nextMessages.push({
@@ -843,9 +837,9 @@ export function AiAssistantClient({
           content: data.reply,
           usage: data.usage ?? null,
           activeDomains: returnedDomains,
-        })
+        });
       }
-      setMessages(nextMessages)
+      setMessages(nextMessages);
 
       if (data.draftAction) {
         setDraftAction(data.draftAction)
@@ -962,24 +956,64 @@ export function AiAssistantClient({
     await sendToAssistant(formData, item.text, item.domains)
   }
 
+  function handleCancelDraft() {
+    if (!draftAction || isConfirming) return;
+    const canceledTitle = draftAction.title;
+    setDraftAction(null);
+    setMessages((prev) => [
+      ...prev,
+      {
+        role: "assistant",
+        content: `پیش‌نویس «${canceledTitle}» با درخواست شما لغو شد و هیچ تغییری ثبت نگردید.`,
+      },
+    ]);
+    toast.info("عملیات لغو شد.");
+  }
+
   async function handleConfirmDraft() {
     if (!draftAction) return
     setIsConfirming(true)
     try {
       if (draftAction.type === "CREATE_CLIENT") {
-        const res = await confirmAiCreateClient(draftAction.payload)
+        const clientPayload = draftAction.payload;
+        const res = await confirmAiCreateClient(clientPayload);
         if (res.success) {
-          toast.success("پرونده مراجع با موفقیت ثبت شد.")
-          setDraftAction(null)
-          setMessages((prev) => [
-            ...prev,
-            {
-              role: "assistant",
-              content: `پرونده «${draftAction.payload.fullName}» با موفقیت ثبت نهایی شد.`,
-            },
-          ])
+          toast.success("پرونده مراجع با موفقیت ثبت شد.");
+          const createdMsg = `پرونده «${clientPayload.fullName}»${
+            clientPayload.nickname ? ` (${clientPayload.nickname})` : ""
+          } با موفقیت ثبت نهایی شد.`;
+          const updatedMessages: ChatMessage[] = [
+            ...messages,
+            { role: "assistant", content: createdMsg },
+          ];
+          setDraftAction(null);
+          setMessages(updatedMessages);
+
+          const followUp = clientPayload.followUpRequest?.trim();
+          if (followUp) {
+            setIsConfirming(false);
+            const createdClientId =
+              "clientId" in res && typeof res.clientId === "string"
+                ? res.clientId
+                : null;
+            const clientRef = createdClientId
+              ? `شناسه ${createdClientId}`
+              : !clientPayload.noPhone && clientPayload.phone
+              ? `موبایل ${clientPayload.phone}`
+              : `نام «${clientPayload.fullName}»`;
+            const followUpForm = new FormData();
+            followUpForm.append(
+              "text",
+              `پرونده مراجع «${clientPayload.fullName}» (${clientRef}) تازه ثبت شد. اکنون بلافاصله بدون سوال اضافه، پیش‌نویس مرحله بعدی را برای همین مراجع آماده کن: ${followUp}`
+            );
+            await sendToAssistant(followUpForm, undefined, ["INVOICE"], {
+              historyOverride: updatedMessages,
+              displayUserText: `ادامه خودکار: ${followUp}`,
+            });
+            return;
+          }
         } else {
-          toast.error(res.error || "ثبت پرونده انجام نشد.")
+          toast.error(res.error || "ثبت پرونده انجام نشد.");
         }
       } else if (draftAction.type === "CREATE_SERVICE") {
         const res = await confirmAiCreateService(draftAction.payload)
@@ -1272,14 +1306,18 @@ export function AiAssistantClient({
                             <span className="flex items-center gap-0.5">
                               <Mic className="size-2.5" />
                               صدا:{" "}
-                              {usage.stt.totalTokens.toLocaleString("fa-IR")}{" "}
+                              {usage.stt.totalTokens.toLocaleString(
+                                "fa-IR"
+                              )}{" "}
                               توکن
                             </span>
                           ) : usage.stt.audioSeconds > 0 ? (
                             <span className="flex items-center gap-0.5">
                               <Clock className="size-2.5" />
                               صدا:{" "}
-                              {usage.stt.audioSeconds.toLocaleString("fa-IR")}{" "}
+                              {usage.stt.audioSeconds.toLocaleString(
+                                "fa-IR"
+                              )}{" "}
                               ثانیه
                             </span>
                           ) : null)}
@@ -1563,17 +1601,42 @@ export function AiAssistantClient({
                     />
                   </Field>
 
-                  <Button
-                    type="button"
-                    className="mt-3 w-full"
-                    disabled={isConfirming}
-                    onClick={handleConfirmDraft}
-                  >
-                    {isConfirming && (
-                      <Loader2 className="size-4 animate-spin" />
-                    )}
-                    تایید و ثبت نهایی پرونده
-                  </Button>
+                  {draftAction.payload.followUpRequest && (
+                    <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-300">
+                      <Sparkles className="mt-0.5 size-3.5 shrink-0" />
+                      <span>
+                        <strong>مرحله بعدی خودکار:</strong> پس از تایید پرونده،
+                        پیش‌نویس «{draftAction.payload.followUpRequest}» بلافاصله
+                        آماده می‌شود.
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="gap-1.5 sm:w-28"
+                      disabled={isConfirming}
+                      onClick={handleCancelDraft}
+                    >
+                      <X className="size-4" />
+                      انصراف
+                    </Button>
+                    <Button
+                      type="button"
+                      className="flex-1 gap-1.5"
+                      disabled={isConfirming}
+                      onClick={handleConfirmDraft}
+                    >
+                      {isConfirming && (
+                        <Loader2 className="size-4 animate-spin" />
+                      )}
+                      {draftAction.payload.followUpRequest
+                        ? "تایید پرونده و ادامه به ثبت خدمت"
+                        : "تایید و ثبت نهایی پرونده"}
+                    </Button>
+                  </div>
                 </div>
               )}
 
@@ -1885,17 +1948,29 @@ export function AiAssistantClient({
                         </div>
                       )}
 
-                      <Button
-                        type="button"
-                        className="mt-3 w-full"
-                        disabled={isConfirming || Boolean(p.validationError)}
-                        onClick={handleConfirmDraft}
-                      >
-                        {isConfirming && (
-                          <Loader2 className="size-4 animate-spin" />
-                        )}
-                        تایید و ثبت نهایی فاکتور و کسر مصرفی‌ها
-                      </Button>
+                      <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="gap-1.5 sm:w-28"
+                          disabled={isConfirming}
+                          onClick={handleCancelDraft}
+                        >
+                          <X className="size-4" />
+                          انصراف
+                        </Button>
+                        <Button
+                          type="button"
+                          className="flex-1 gap-1.5"
+                          disabled={isConfirming || Boolean(p.validationError)}
+                          onClick={handleConfirmDraft}
+                        >
+                          {isConfirming && (
+                            <Loader2 className="size-4 animate-spin" />
+                          )}
+                          تایید و ثبت نهایی فاکتور و کسر مصرفی‌ها
+                        </Button>
+                      </div>
                     </div>
                   )
                 })()}
@@ -2063,23 +2138,35 @@ export function AiAssistantClient({
                     </Field>
                   </div>
 
-                  <Button
-                    type="button"
-                    className="mt-3 w-full"
-                    disabled={
-                      isConfirming ||
-                      !draftAction.payload.name.trim() ||
-                      !draftAction.payload.unit.trim()
-                    }
-                    onClick={handleConfirmDraft}
-                  >
-                    {isConfirming && (
-                      <Loader2 className="size-4 animate-spin" />
-                    )}
-                    {draftAction.payload.id
-                      ? "تایید و ذخیره تغییرات کالا"
-                      : "تایید و ثبت کالا در انبار"}
-                  </Button>
+                  <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="gap-1.5 sm:w-28"
+                      disabled={isConfirming}
+                      onClick={handleCancelDraft}
+                    >
+                      <X className="size-4" />
+                      انصراف
+                    </Button>
+                    <Button
+                      type="button"
+                      className="flex-1 gap-1.5"
+                      disabled={
+                        isConfirming ||
+                        !draftAction.payload.name.trim() ||
+                        !draftAction.payload.unit.trim()
+                      }
+                      onClick={handleConfirmDraft}
+                    >
+                      {isConfirming && (
+                        <Loader2 className="size-4 animate-spin" />
+                      )}
+                      {draftAction.payload.id
+                        ? "تایید و ذخیره تغییرات کالا"
+                        : "تایید و ثبت کالا در انبار"}
+                    </Button>
+                  </div>
                 </div>
               )}
 
@@ -2355,17 +2442,29 @@ export function AiAssistantClient({
                         </div>
                       )}
 
-                      <Button
-                        type="button"
-                        className="mt-3 w-full"
-                        disabled={isConfirming || p.quantity <= 0}
-                        onClick={handleConfirmDraft}
-                      >
-                        {isConfirming && (
-                          <Loader2 className="size-4 animate-spin" />
-                        )}
-                        تایید و ثبت ورود کالا به انبار
-                      </Button>
+                      <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="gap-1.5 sm:w-28"
+                          disabled={isConfirming}
+                          onClick={handleCancelDraft}
+                        >
+                          <X className="size-4" />
+                          انصراف
+                        </Button>
+                        <Button
+                          type="button"
+                          className="flex-1 gap-1.5"
+                          disabled={isConfirming || p.quantity <= 0}
+                          onClick={handleConfirmDraft}
+                        >
+                          {isConfirming && (
+                            <Loader2 className="size-4 animate-spin" />
+                          )}
+                          تایید و ثبت ورود کالا به انبار
+                        </Button>
+                      </div>
                     </div>
                   )
                 })()}
@@ -2509,18 +2608,30 @@ export function AiAssistantClient({
                         </div>
                       )}
 
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        className="mt-3 w-full"
-                        disabled={isConfirming || invalidQty}
-                        onClick={handleConfirmDraft}
-                      >
-                        {isConfirming && (
-                          <Loader2 className="size-4 animate-spin" />
-                        )}
-                        تایید و کسر از موجودی انبار
-                      </Button>
+                      <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="gap-1.5 sm:w-28"
+                          disabled={isConfirming}
+                          onClick={handleCancelDraft}
+                        >
+                          <X className="size-4" />
+                          انصراف
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          className="flex-1 gap-1.5"
+                          disabled={isConfirming || invalidQty}
+                          onClick={handleConfirmDraft}
+                        >
+                          {isConfirming && (
+                            <Loader2 className="size-4 animate-spin" />
+                          )}
+                          تایید و کسر از موجودی انبار
+                        </Button>
+                      </div>
                     </div>
                   )
                 })()}

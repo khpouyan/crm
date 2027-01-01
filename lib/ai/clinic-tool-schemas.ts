@@ -28,11 +28,14 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "search_clients",
-      description: "جستجوی فازی مراجع با نام، موبایل یا شماره پرونده.",
+      description: "جستجوی فازی مراجع با نام، اسم مستعار، موبایل یا شماره پرونده.",
       parameters: {
         type: "object",
         properties: {
-          query: { type: "string", description: "نام، موبایل یا شماره پرونده" },
+          query: {
+            type: "string",
+            description: "نام، اسم مستعار، موبایل یا شماره پرونده",
+          },
         },
         required: ["query"],
       },
@@ -42,7 +45,8 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "get_financial_summary",
-      description: "گزارش مالی کلینیک (تعداد فاکتور، درآمد، پرداختی و سود خالص).",
+      description:
+        "گزارش مالی کلینیک شامل درآمد خدمات، بهای خرید کالاهای مصرفی، تخفیف‌ها، ضایعات/خروج دستی انبار و سود خالص نهایی.",
       parameters: {
         type: "object",
         properties: {
@@ -236,7 +240,7 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
     function: {
       name: "prepare_create_client",
       description:
-        "پیش‌نویس ثبت پرونده مراجع با بررسی هم‌نام، موبایل، کد ملی و معرف.",
+        "پیش‌نویس ثبت پرونده مراجع با بررسی هم‌نام، موبایل، کد ملی و معرف. اگر کاربر هم‌زمان خدمت/فاکتور هم خواسته، آن را در followUpRequest بفرست.",
       parameters: {
         type: "object",
         properties: {
@@ -259,6 +263,11 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
             description: "نام معرف (پرسنل/مراجع) یا نحوه آشنایی",
           },
           notes: { type: "string", description: "یادداشت پرونده" },
+          followUpRequest: {
+            type: "string",
+            description:
+              "خلاصه دقیق درخواست بعدی کاربر برای همین مراجع پس از ثبت پرونده (مثلاً خدمات انجام‌شده، درمانگر، مصرفی اضافی و پرداخت‌ها) تا بلافاصله پس از تایید پرونده خودکار اجرا شود.",
+          },
         },
         required: ["fullName"],
       },
@@ -275,7 +284,7 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
         properties: {
           clientQuery: {
             type: "string",
-            description: "نام، موبایل یا شماره پرونده مراجع",
+            description: "نام، شناسه پرونده، موبایل یا شماره پرونده مراجع",
           },
           services: {
             type: "array",
