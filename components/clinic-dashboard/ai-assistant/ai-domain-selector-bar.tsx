@@ -9,6 +9,7 @@ import {
   Receipt,
   Package,
   Layers,
+  CalendarDays,
   SlidersHorizontal,
   Sparkles,
   Check,
@@ -43,6 +44,7 @@ const DOMAIN_ICONS: Record<AiDomainKey, React.ElementType> = {
   INVOICE: Receipt,
   INVENTORY: Package,
   CATALOG: Layers,
+  APPOINTMENTS: CalendarDays,
 };
 
 export function AiDomainSelectorBar({

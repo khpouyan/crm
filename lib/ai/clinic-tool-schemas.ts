@@ -286,7 +286,7 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
     function: {
       name: "prepare_create_client",
       description:
-        "پیش‌نویس ثبت پرونده مراجع با بررسی هم‌نام، موبایل، کد ملی و معرف. اگر کاربر هم‌زمان خدمت/فاکتور هم خواسته، آن را در followUpRequest بفرست.",
+        "پیش‌نویس ثبت پرونده مراجع با بررسی هم‌نام، موبایل، کد ملی و معرف. اگر کاربر هم‌زمان خدمت/فاکتور یا نوبت هم خواسته، آن را در followUpRequest بفرست.",
       parameters: {
         type: "object",
         properties: {
@@ -312,7 +312,7 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
           followUpRequest: {
             type: "string",
             description:
-              "خلاصه دقیق درخواست بعدی کاربر برای همین مراجع پس از ثبت پرونده (مثلاً خدمات انجام‌شده، درمانگر، مصرفی اضافی و پرداخت‌ها) تا بلافاصله پس از تایید پرونده خودکار اجرا شود.",
+              "خلاصه دقیق درخواست بعدی کاربر برای همین مراجع پس از ثبت پرونده (خدمات/پرداخت یا جزئیات نوبت شامل خدمت، تاریخ و ساعت) تا بلافاصله پس از تایید پرونده خودکار اجرا شود.",
           },
         },
         required: ["fullName"],
@@ -430,7 +430,7 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
             type: "string",
             enum: ["CREATE_SERVICE", "UPDATE_SERVICE", "UPSERT_SUBSERVICES"],
             description:
-              "CREATE_SERVICE=ساخت خدمت جدید (همراه با زیرسرویس‌های اختیاری)، UPDATE_SERVICE=ویرایش خدمت موجود، UPSERT_SUBSERVICES=افزودن/ویرایش زیرسرویس زیر خدمت موجود",
+              "CREATE_SERVICE=ساخت خدمت جدید، UPDATE_SERVICE=ویرایش خدمت موجود، UPSERT_SUBSERVICES=افزودن/ویرایش زیرسرویس",
           },
           existingServiceQuery: {
             type: "string",
@@ -446,26 +446,26 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
           },
           prepBeforeMinutes: {
             type: "number",
-            description: "زمان آماده‌سازی قبل از خدمت به دقیقه (اختیاری)",
+            description: "زمان آماده‌سازی قبل از خدمت (دقیقه)",
           },
           restAfterMinutes: {
             type: "number",
-            description: "زمان استراحت/نظافت بعد از خدمت به دقیقه (اختیاری)",
+            description: "زمان استراحت بعد از خدمت (دقیقه)",
           },
-          taxEnabled: { type: "boolean", description: "مشمول مالیات باشد؟" },
+          taxEnabled: { type: "boolean", description: "مشمول مالیات؟" },
           requiresPrivacy: {
             type: "boolean",
-            description: "نیاز به اتاق خصوصی دارد؟",
+            description: "نیاز به اتاق خصوصی؟",
           },
           assignedStaffQueries: {
             type: "array",
             items: { type: "string" },
-            description: "نام پرسنل مجاز برای این خدمت (اختیاری)",
+            description: "نام پرسنل مجاز (اختیاری)",
           },
           defaultConsumables: CATALOG_DEFAULT_CONSUMABLES_SCHEMA,
           subServices: {
             type: "array",
-            description: "لیست زیرسرویس‌ها برای ثبت یا ویرایش",
+            description: "لیست زیرسرویس‌ها",
             items: {
               type: "object",
               properties: {
@@ -473,17 +473,11 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
                   type: "string",
                   description: "نام فعلی زیرسرویس هنگام ویرایش",
                 },
-                title: {
-                  type: "string",
-                  description: "عنوان زیرسرویس (مثلاً مصپورت، فول‌بادی)",
-                },
-                price: {
-                  type: "number",
-                  description: "قیمت زیرسرویس به تومان کامل",
-                },
+                title: { type: "string", description: "عنوان زیرسرویس" },
+                price: { type: "number", description: "قیمت به تومان کامل" },
                 durationMinutes: {
                   type: "number",
-                  description: "مدت زمان اختصاصی زیرسرویس به دقیقه (اختیاری)",
+                  description: "مدت اختصاصی (دقیقه)",
                 },
                 defaultConsumables: CATALOG_DEFAULT_CONSUMABLES_SCHEMA,
               },
@@ -492,6 +486,157 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
           },
         },
         required: ["title"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "search_appointments",
+      description:
+        "جستجو و مشاهده نوبت‌های ثبت‌شده کلینیک بر اساس تاریخ، امروز/فردا، چند روز آینده، نام مراجع یا درمانگر.",
+      parameters: {
+        type: "object",
+        properties: {
+          dateJalali: {
+            type: "string",
+            description: "تاریخ شمسی مشخص YYYY/MM/DD (اختیاری)",
+          },
+          dayOffset: {
+            type: "number",
+            description: "0=امروز، 1=فردا، 2=پس‌فردا (اگر dateJalali ندادی)",
+          },
+          daysAhead: {
+            type: "number",
+            description: "تعداد روزهای بازه جستجو (مثلاً 7 برای هفته آینده)",
+          },
+          clientQuery: {
+            type: "string",
+            description: "نام، موبایل یا شماره پرونده مراجع (اختیاری)",
+          },
+          therapistQuery: {
+            type: "string",
+            description: "نام پزشک یا درمانگر (اختیاری)",
+          },
+          includeCanceled: {
+            type: "boolean",
+            description: "نمایش نوبت‌های لغوشده؟ (پیش‌فرض false)",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_available_appointment_slots",
+      description:
+        "استعلام زمان‌های خالی و قابل رزرو برای یک خدمت در یک تاریخ مشخص (با در نظر گرفتن شیفت کلینیک، شیفت پزشک و اتاق‌ها).",
+      parameters: {
+        type: "object",
+        properties: {
+          serviceQuery: {
+            type: "string",
+            description: "نام خدمت یا زیرسرویس",
+          },
+          dateJalali: {
+            type: "string",
+            description: "تاریخ شمسی YYYY/MM/DD (اختیاری)",
+          },
+          dayOffset: {
+            type: "number",
+            description: "0=امروز، 1=فردا، 2=پس‌فردا (در صورت نبود dateJalali)",
+          },
+          therapistQuery: {
+            type: "string",
+            description: "نام پزشک/درمانگر (اختیاری)",
+          },
+          spaceQuery: {
+            type: "string",
+            description: "نام اتاق یا فضا (اختیاری)",
+          },
+        },
+        required: ["serviceQuery"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "prepare_create_appointment",
+      description:
+        "پیش‌نویس ثبت نوبت جدید یا ویرایش/جابه‌جایی نوبت موجود همراه با بررسی خودکار شیفت کلینیک، پزشک، اتاق و پیشنهاد زمان‌های آزاد.",
+      parameters: {
+        type: "object",
+        properties: {
+          appointmentId: {
+            type: "string",
+            description: "شناسه نوبت فعلی (فقط در حالت ویرایش یا جابه‌جایی)",
+          },
+          clientQuery: {
+            type: "string",
+            description: "نام، شناسه پرونده، موبایل یا شماره پرونده مراجع",
+          },
+          serviceQuery: {
+            type: "string",
+            description: "نام خدمت یا زیرسرویس",
+          },
+          dateJalali: {
+            type: "string",
+            description: "تاریخ شمسی YYYY/MM/DD (اختیاری)",
+          },
+          dayOffset: {
+            type: "number",
+            description: "0=امروز، 1=فردا، 2=پس‌فردا (اگر dateJalali ندادی)",
+          },
+          startTime: {
+            type: "string",
+            description: "ساعت شروع ۲۴ ساعته مثل 16:00 یا 10:30",
+          },
+          therapistQuery: {
+            type: "string",
+            description: "نام پزشک/درمانگر (اختیاری)",
+          },
+          spaceQuery: {
+            type: "string",
+            description: "نام اتاق/فضا (اختیاری)",
+          },
+          notes: { type: "string", description: "یادداشت نوبت (اختیاری)" },
+        },
+        required: ["startTime"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "prepare_cancel_appointment",
+      description:
+        "پیش‌نویس لغو یک نوبت فعال مراجع با بررسی وضعیت بیعانه و نمایش کارت تایید.",
+      parameters: {
+        type: "object",
+        properties: {
+          appointmentId: {
+            type: "string",
+            description: "شناسه دقیق نوبت (در صورت مشخص بودن از search_appointments)",
+          },
+          clientQuery: {
+            type: "string",
+            description: "نام، موبایل یا شماره پرونده مراجع",
+          },
+          dateJalali: {
+            type: "string",
+            description: "تاریخ شمسی نوبت YYYY/MM/DD (اختیاری)",
+          },
+          dayOffset: {
+            type: "number",
+            description: "0=امروز، 1=فردا (اختیاری)",
+          },
+          cancellationReason: {
+            type: "string",
+            description: "علت لغو نوبت (اختیاری)",
+          },
+        },
       },
     },
   },

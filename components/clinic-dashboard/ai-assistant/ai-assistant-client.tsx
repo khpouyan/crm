@@ -64,6 +64,8 @@ import {
   updateClinicAiModelsAction,
   getClinicAiWalletBalanceAction,
   confirmAiUpsertServiceCatalog,
+  confirmAiCancelAppointment,
+  confirmAiUpsertAppointment,
 } from "@/app/clinic-dashboard/(dashboard)/ai-assistant-actions"
 import type {
   DraftAction,
@@ -74,6 +76,10 @@ import {
   AiDomainSelectorBar,
   type AiDomainCatalogClient,
 } from "@/components/clinic-dashboard/ai-assistant/ai-domain-selector-bar"
+import {
+  AiAppointmentDraftCard,
+  AiCancelAppointmentDraftCard,
+} from "@/components/clinic-dashboard/ai-assistant/ai-appointment-draft-cards";
 import { AiServiceCatalogDraftCard } from "@/components/clinic-dashboard/ai-assistant/ai-service-catalog-draft-card";
 import type { AiDomainKey, ClinicAiConfig } from "@/lib/ai/domain-packs"
 
@@ -1008,10 +1014,16 @@ export function AiAssistantClient({
               "text",
               `پرونده مراجع «${clientPayload.fullName}» (${clientRef}) تازه ثبت شد. اکنون بلافاصله بدون سوال اضافه، پیش‌نویس مرحله بعدی را برای همین مراجع آماده کن: ${followUp}`
             );
-            await sendToAssistant(followUpForm, undefined, ["INVOICE"], {
-              historyOverride: updatedMessages,
-              displayUserText: `ادامه خودکار: ${followUp}`,
-            });
+            const isAppointmentFollowUp = /نوبت|رزرو|وقت|ساعت/.test(followUp);
+            await sendToAssistant(
+              followUpForm,
+              undefined,
+              isAppointmentFollowUp ? ["APPOINTMENTS"] : ["INVOICE"],
+              {
+                historyOverride: updatedMessages,
+                displayUserText: `ادامه خودکار: ${followUp}`,
+              }
+            );
             return;
           }
         } else {
@@ -1106,6 +1118,48 @@ export function AiAssistantClient({
           setMessages((prev) => [...prev, { role: "assistant", content: msg }]);
         } else {
           toast.error(res.error || "ذخیره خدمت در کاتالوگ انجام نشد.");
+        }
+      } else if (draftAction.type === "CREATE_APPOINTMENT") {
+        const p = draftAction.payload;
+        const res = await confirmAiUpsertAppointment(p);
+        if (res.success) {
+          const msg = p.appointmentId
+            ? `نوبت «${p.clientName}» به تاریخ ${p.dateJalali} ساعت ${p.startTime} به‌روزرسانی شد.`
+            : `نوبت «${p.serviceTitle}${p.subServiceTitle ? ` - ${p.subServiceTitle}` : ""}» برای «${p.clientName}» در تاریخ ${p.dateJalali} ساعت ${p.startTime} ثبت شد.`;
+          toast.success(msg);
+          setDraftAction(null);
+          setMessages((prev) => [...prev, { role: "assistant", content: msg }]);
+        } else {
+          if (res.reasons && res.reasons.length > 0) {
+            setDraftAction((prev) =>
+              prev?.type === "CREATE_APPOINTMENT"
+                ? {
+                    ...prev,
+                    payload: {
+                      ...prev.payload,
+                      hasBlockingConflict: true,
+                      canOverrideManually: Boolean(res.canOverrideManually),
+                      conflictReasons: res.reasons ?? [],
+                    },
+                  }
+                : prev
+            );
+          }
+          toast.error(res.error || "ثبت نوبت انجام نشد.");
+        }
+      } else if (draftAction.type === "CANCEL_APPOINTMENT") {
+        const p = draftAction.payload;
+        const res = await confirmAiCancelAppointment({
+          appointmentId: p.appointmentId,
+          cancellationReason: p.cancellationReason,
+        });
+        if (res.success) {
+          const msg = `نوبت «${p.serviceLabel}» برای «${p.clientName}» در تاریخ ${p.dateJalali} ساعت ${p.startTime} با موفقیت لغو شد.`;
+          toast.success(msg);
+          setDraftAction(null);
+          setMessages((prev) => [...prev, { role: "assistant", content: msg }]);
+        } else {
+          toast.error(res.error || "لغو نوبت انجام نشد.");
         }
       }
     } finally {
@@ -2660,6 +2714,43 @@ export function AiAssistantClient({
                   onChange={(nextPayload) =>
                     setDraftAction((prev) =>
                       prev?.type === "UPSERT_SERVICE_CATALOG"
+                        ? { ...prev, payload: nextPayload }
+                        : prev
+                    )
+                  }
+                  onConfirm={handleConfirmDraft}
+                  onCancel={handleCancelDraft}
+                />
+              )}
+              {/* کارت تایید ثبت / جابه‌جایی نوبت */}
+              {draftAction && draftAction.type === "CREATE_APPOINTMENT" && (
+                <AiAppointmentDraftCard
+                  title={draftAction.title}
+                  summary={draftAction.summary}
+                  payload={draftAction.payload}
+                  isConfirming={isConfirming}
+                  onChange={(nextPayload) =>
+                    setDraftAction((prev) =>
+                      prev?.type === "CREATE_APPOINTMENT"
+                        ? { ...prev, payload: nextPayload }
+                        : prev
+                    )
+                  }
+                  onConfirm={handleConfirmDraft}
+                  onCancel={handleCancelDraft}
+                />
+              )}
+
+              {/* کارت تایید لغو نوبت */}
+              {draftAction && draftAction.type === "CANCEL_APPOINTMENT" && (
+                <AiCancelAppointmentDraftCard
+                  title={draftAction.title}
+                  summary={draftAction.summary}
+                  payload={draftAction.payload}
+                  isConfirming={isConfirming}
+                  onChange={(nextPayload) =>
+                    setDraftAction((prev) =>
+                      prev?.type === "CANCEL_APPOINTMENT"
                         ? { ...prev, payload: nextPayload }
                         : prev
                     )

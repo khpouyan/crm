@@ -1,200 +1,220 @@
-import { prisma } from "@/lib/core/prisma";
+import { prisma } from "@/lib/core/prisma"
 import {
   hasPermission,
   buildProvidedServiceScopeFilter,
   buildServiceScopeFilter,
   type StaffAccessProfile,
-} from "@/lib/permissions";
-import { findBestMatches, normalizePersianText } from "@/lib/ai/fuzzy-match";
-import { calculateInvoiceFinancials } from "@/lib/domain/accounting/invoice-calculator";
-import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits";
+} from "@/lib/permissions"
+import { findBestMatches, normalizePersianText } from "@/lib/ai/fuzzy-match"
+import { calculateInvoiceFinancials } from "@/lib/domain/accounting/invoice-calculator"
+import { normalizePersianDigits } from "@/lib/core/normalize-persian-digits"
 import {
   isValidIranPhone,
   normalizeIranPhone,
-} from "@/lib/localization/iranian-mobile";
-import { formatDate, toShamsi } from "@/lib/localization/persian-date";
-import { executeStaffCommissionReport } from "@/lib/ai/commission-report";
+} from "@/lib/localization/iranian-mobile"
+import { formatDate, toShamsi } from "@/lib/localization/persian-date"
+import { executeStaffCommissionReport } from "@/lib/ai/commission-report"
 import {
   executeListClinicServices,
   executePrepareUpsertServiceCatalog,
   type DraftServiceCatalogPayload,
-} from "@/lib/ai/service-catalog-tools";
-export type { DraftServiceCatalogPayload } from "@/lib/ai/service-catalog-tools";
+} from "@/lib/ai/service-catalog-tools"
+import {
+  executeSearchAppointments,
+  executeGetAvailableAppointmentSlots,
+  executePrepareCreateAppointment,
+  executePrepareCancelAppointment,
+  type DraftCreateAppointmentPayload,
+  type DraftCancelAppointmentPayload,
+} from "@/lib/ai/appointment-tools"
+export type {
+  DraftCreateAppointmentPayload,
+  DraftCancelAppointmentPayload,
+} from "@/lib/ai/appointment-tools"
+export type { DraftServiceCatalogPayload } from "@/lib/ai/service-catalog-tools"
 export interface ClinicToolContext {
-  clinicId: string;
-  clinicUserId: string;
-  clinicUser: StaffAccessProfile;
+  clinicId: string
+  clinicUserId: string
+  clinicUser: StaffAccessProfile
 }
 
 export type PaymentMethodType =
-  | "CASH"
-  | "POS"
-  | "CARD_TO_CARD"
-  | "WALLET"
-  | "CREDIT";
+  "CASH" | "POS" | "CARD_TO_CARD" | "WALLET" | "CREDIT"
 
 export interface DraftPaymentItem {
-  paymentMethod: PaymentMethodType;
-  amount: number;
-  terminalId?: string;
-  terminalName?: string;
-  creditProviderId?: string;
-  creditProviderTitle?: string;
-  creditClientFee?: number;
-  creditTotalCharge?: number;
+  paymentMethod: PaymentMethodType
+  amount: number
+  terminalId?: string
+  terminalName?: string
+  creditProviderId?: string
+  creditProviderTitle?: string
+  creditClientFee?: number
+  creditTotalCharge?: number
 }
 
 export interface DraftServiceConsumable {
-  uid: string;
-  clinicProductId: string;
-  productName: string;
-  unit: string;
-  quantity: number;
-  sellingPrice: number;
-  availableStock: number;
-  isDefault: boolean;
-  sourceLabel: "دیفالت خدمت" | "دیفالت زیرسرویس" | "اضافی";
+  uid: string
+  clinicProductId: string
+  productName: string
+  unit: string
+  quantity: number
+  sellingPrice: number
+  availableStock: number
+  isDefault: boolean
+  sourceLabel: "دیفالت خدمت" | "دیفالت زیرسرویس" | "اضافی"
 }
 
 export interface DraftServiceLineItem {
-  uid: string;
-  serviceId: string;
-  serviceTitle: string;
-  subServiceId: string;
-  subServiceTitle: string;
-  taxEnabled: boolean;
-  finalPrice: number;
-  therapistId?: string;
-  therapistName?: string;
-  attributes: { key: string; value: string }[];
-  consumables: DraftServiceConsumable[];
+  uid: string
+  serviceId: string
+  serviceTitle: string
+  subServiceId: string
+  subServiceTitle: string
+  taxEnabled: boolean
+  finalPrice: number
+  therapistId?: string
+  therapistName?: string
+  attributes: { key: string; value: string }[]
+  consumables: DraftServiceConsumable[]
 }
 
 export type DraftAction =
   | {
-      type: "CREATE_CLIENT";
-      title: string;
-      summary: string;
+      type: "CREATE_CLIENT"
+      title: string
+      summary: string
       payload: {
-        fullName: string;
-        nickname?: string;
-        gender: "FEMALE" | "MALE";
-        phone: string;
-        noPhone: boolean;
-        nationalId?: string;
-        noNationalId: boolean;
-        birthDate?: string; // ISO YYYY-MM-DDTHH:mm:ss.sssZ (midday UTC)
-        birthDateJalali?: string;
-        birthDateWarning?: string;
-        referralSource?: string;
-        referrerType: "CLIENT" | "STAFF" | "NONE";
-        referrerId?: string;
-        referrerLabel?: string;
-        notes?: string;
-        followUpRequest?: string;
-      };
+        fullName: string
+        nickname?: string
+        gender: "FEMALE" | "MALE"
+        phone: string
+        noPhone: boolean
+        nationalId?: string
+        noNationalId: boolean
+        birthDate?: string // ISO YYYY-MM-DDTHH:mm:ss.sssZ (midday UTC)
+        birthDateJalali?: string
+        birthDateWarning?: string
+        referralSource?: string
+        referrerType: "CLIENT" | "STAFF" | "NONE"
+        referrerId?: string
+        referrerLabel?: string
+        notes?: string
+        followUpRequest?: string
+      }
     }
   | {
-      type: "CREATE_SERVICE";
-      title: string;
-      summary: string;
+      type: "CREATE_SERVICE"
+      title: string
+      summary: string
       payload: {
-        clientId: string;
-        clientName: string;
-        services: DraftServiceLineItem[];
-        servicesSum: number;
-        consumablesSellSum: number;
-        subTotal: number;
-        discountAmount: number;
-        discountReason?: string;
-        extraChargeAmount: number;
-        extraChargeReason?: string;
-        depositAmount: number;
-        depositServiceTitle?: string;
-        applyTax: boolean;
-        taxAmount: number;
-        creditFeeTotal: number;
-        invoiceFinalTotal: number;
-        paidSum: number;
-        remaining: number;
-        validationError?: string | null;
-        description?: string;
-        payments: DraftPaymentItem[];
-      };
+        clientId: string
+        clientName: string
+        services: DraftServiceLineItem[]
+        servicesSum: number
+        consumablesSellSum: number
+        subTotal: number
+        discountAmount: number
+        discountReason?: string
+        extraChargeAmount: number
+        extraChargeReason?: string
+        depositAmount: number
+        depositServiceTitle?: string
+        applyTax: boolean
+        taxAmount: number
+        creditFeeTotal: number
+        invoiceFinalTotal: number
+        paidSum: number
+        remaining: number
+        validationError?: string | null
+        description?: string
+        payments: DraftPaymentItem[]
+      }
     }
   | {
-      type: "CREATE_PRODUCT";
-      title: string;
-      summary: string;
+      type: "CREATE_PRODUCT"
+      title: string
+      summary: string
       payload: {
-        id?: string;
-        name: string;
-        code?: string;
-        unit: string;
-        packageUnit?: string;
-        unitsPerPackage: number;
-        alertThreshold: number;
-      };
+        id?: string
+        name: string
+        code?: string
+        unit: string
+        packageUnit?: string
+        unitsPerPackage: number
+        alertThreshold: number
+      }
     }
   | {
-      type: "STOCK_IN";
-      title: string;
-      summary: string;
+      type: "STOCK_IN"
+      title: string
+      summary: string
       payload: {
-        clinicProductId: string;
-        productName: string;
-        unit: string;
-        packageUnit?: string;
-        unitsPerPackage: number;
-        unsettledDeficit: number;
-        entryMode: "UNIT" | "PACKAGE";
-        quantity: number;
-        purchasePrice: number;
-        purchasePriceMissing?: boolean;
-        sellingPrice?: number;
-        expirationDate?: string;
-        expirationDateJalali?: string;
-        expirationDateWarning?: string;
-        exclusiveSubServiceId?: string;
-        exclusiveSubServiceLabel?: string;
-        exclusiveTherapistId?: string;
-        exclusiveTherapistName?: string;
-      };
+        clinicProductId: string
+        productName: string
+        unit: string
+        packageUnit?: string
+        unitsPerPackage: number
+        unsettledDeficit: number
+        entryMode: "UNIT" | "PACKAGE"
+        quantity: number
+        purchasePrice: number
+        purchasePriceMissing?: boolean
+        sellingPrice?: number
+        expirationDate?: string
+        expirationDateJalali?: string
+        expirationDateWarning?: string
+        exclusiveSubServiceId?: string
+        exclusiveSubServiceLabel?: string
+        exclusiveTherapistId?: string
+        exclusiveTherapistName?: string
+      }
     }
   | {
-      type: "STOCK_OUT";
-      title: string;
-      summary: string;
+      type: "STOCK_OUT"
+      title: string
+      summary: string
       payload: {
-        clinicProductId: string;
-        productName: string;
-        unit: string;
-        availableStock: number;
-        quantity: number;
-        conversionNote?: string;
-        estimatedUnitCost: number;
-        sellingPrice?: number;
-        reason: string;
-      };
+        clinicProductId: string
+        productName: string
+        unit: string
+        availableStock: number
+        quantity: number
+        conversionNote?: string
+        estimatedUnitCost: number
+        sellingPrice?: number
+        reason: string
+      }
     }
-    | {
-      type: "UPSERT_SERVICE_CATALOG";
-      title: string;
-      summary: string;
-      payload: DraftServiceCatalogPayload;
-    };
+  | {
+      type: "UPSERT_SERVICE_CATALOG"
+      title: string
+      summary: string
+      payload: DraftServiceCatalogPayload
+    }
+  | {
+      type: "CREATE_APPOINTMENT"
+      title: string
+      summary: string
+      payload: DraftCreateAppointmentPayload
+    }
+  | {
+      type: "CANCEL_APPOINTMENT"
+      title: string
+      summary: string
+      payload: DraftCancelAppointmentPayload
+    }
 
 export interface ToolExecutionResult {
-  data: unknown;
-  draftAction?: DraftAction;
+  data: unknown
+  draftAction?: DraftAction
 }
 
 function roundQty(value: number): number {
-  return Math.round(value * 1000) / 1000;
+  return Math.round(value * 1000) / 1000
 }
 
 function parseAttributes(raw: unknown): { key: string; value: string }[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw)) return []
   return raw
     .filter(
       (item): item is { key?: unknown; value?: unknown } =>
@@ -204,7 +224,7 @@ function parseAttributes(raw: unknown): { key: string; value: string }[] {
       key: String(item.key ?? ""),
       value: String(item.value ?? ""),
     }))
-    .filter((item) => item.key !== "");
+    .filter((item) => item.key !== "")
 }
 
 /**
@@ -215,15 +235,15 @@ function normalizeForHomonym(input: string): string {
     .replace(/^(?:(?:سرکار|جناب)\s+)?(?:خانم|آقای|اقای|دکتر|مهندس)\s+/i, "")
     .replace(/^(?:خانم|آقای|اقای|دکتر|مهندس)\s+/i, "")
     .replace(/[آأإ]/g, "ا")
-    .replace(/\s+/g, "");
+    .replace(/\s+/g, "")
 }
 
 /**
  * محاسبه بازه زمانی دقیق روزهای اخیر در منطقه زمانی تهران (+03:30 بدون DST)
  */
 function getTehranDayRange(daysBack: number): { gte: Date; lte: Date } {
-  const tehranOffsetMs = 3.5 * 60 * 60 * 1000;
-  const tehranNow = new Date(Date.now() + tehranOffsetMs);
+  const tehranOffsetMs = 3.5 * 60 * 60 * 1000
+  const tehranNow = new Date(Date.now() + tehranOffsetMs)
   const startTehranMs = Date.UTC(
     tehranNow.getUTCFullYear(),
     tehranNow.getUTCMonth(),
@@ -232,7 +252,7 @@ function getTehranDayRange(daysBack: number): { gte: Date; lte: Date } {
     0,
     0,
     0
-  );
+  )
   const endTehranMs = Date.UTC(
     tehranNow.getUTCFullYear(),
     tehranNow.getUTCMonth(),
@@ -241,28 +261,28 @@ function getTehranDayRange(daysBack: number): { gte: Date; lte: Date } {
     59,
     59,
     999
-  );
+  )
   return {
     gte: new Date(startTehranMs - tehranOffsetMs),
     lte: new Date(endTehranMs - tehranOffsetMs),
-  };
+  }
 }
 
 /**
  * اعتبارسنجی استاندارد کد ملی ۱۰ رقمی ایران (بررسی رقم کنترل)
  */
 function isValidIranNationalId(raw: string): boolean {
-  const code = normalizePersianDigits(raw).replace(/\D/g, "");
-  if (!/^\d{10}$/.test(code)) return false;
-  if (/^(\d)\1{9}$/.test(code)) return false;
+  const code = normalizePersianDigits(raw).replace(/\D/g, "")
+  if (!/^\d{10}$/.test(code)) return false
+  if (/^(\d)\1{9}$/.test(code)) return false
 
-  const check = Number(code[9]);
-  let sum = 0;
+  const check = Number(code[9])
+  let sum = 0
   for (let i = 0; i < 9; i++) {
-    sum += Number(code[i]) * (10 - i);
+    sum += Number(code[i]) * (10 - i)
   }
-  const rem = sum % 11;
-  return rem < 2 ? check === rem : check === 11 - rem;
+  const rem = sum % 11
+  return rem < 2 ? check === rem : check === 11 - rem
 }
 
 /**
@@ -272,28 +292,28 @@ function parseJalaliOrIsoDate(
   raw?: string,
   options: { allowFuture?: boolean; minYear?: number; maxYear?: number } = {}
 ): { iso: string; jalali: string } | null {
-  if (!raw) return null;
-  const clean = normalizePersianDigits(raw).trim();
-  if (!clean) return null;
+  if (!raw) return null
+  const clean = normalizePersianDigits(raw).trim()
+  if (!clean) return null
 
-  const match = clean.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
-  if (!match) return null;
+  const match = clean.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/)
+  if (!match) return null
 
-  const y = Number(match[1]);
-  const m = Number(match[2]);
-  const d = Number(match[3]);
-  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const y = Number(match[1])
+  const m = Number(match[2])
+  const d = Number(match[3])
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null
 
-  const allowFuture = options.allowFuture ?? false;
-  const minYear = options.minYear ?? 1940;
-  const maxYear = options.maxYear ?? 2100;
+  const allowFuture = options.allowFuture ?? false
+  const minYear = options.minYear ?? 1940
+  const maxYear = options.maxYear ?? 2100
 
-  const endOfToday = new Date();
-  endOfToday.setHours(23, 59, 59, 999);
+  const endOfToday = new Date()
+  endOfToday.setHours(23, 59, 59, 999)
 
   if (y >= 1900 && y <= 2100) {
-    if (y < minYear || y > maxYear) return null;
-    const dateObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    if (y < minYear || y > maxYear) return null
+    const dateObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0))
     if (
       Number.isNaN(dateObj.getTime()) ||
       dateObj.getUTCFullYear() !== y ||
@@ -301,46 +321,46 @@ function parseJalaliOrIsoDate(
       dateObj.getUTCDate() !== d ||
       (!allowFuture && dateObj.getTime() > endOfToday.getTime())
     ) {
-      return null;
+      return null
     }
-    const sh = toShamsi(dateObj);
-    const jalali = `${sh.year}/${String(sh.month).padStart(2, "0")}/${String(sh.day).padStart(2, "0")}`;
-    return { iso: dateObj.toISOString(), jalali };
+    const sh = toShamsi(dateObj)
+    const jalali = `${sh.year}/${String(sh.month).padStart(2, "0")}/${String(sh.day).padStart(2, "0")}`
+    return { iso: dateObj.toISOString(), jalali }
   }
 
-  if (y < 1300 || y > 1450) return null;
-  const jy = y - 979;
-  const jm = m - 1;
-  const jd = d - 1;
+  if (y < 1300 || y > 1450) return null
+  const jy = y - 979
+  const jm = m - 1
+  const jd = d - 1
 
   let jDayNo =
-    365 * jy + Math.floor(jy / 33) * 8 + Math.floor(((jy % 33) + 3) / 4);
+    365 * jy + Math.floor(jy / 33) * 8 + Math.floor(((jy % 33) + 3) / 4)
   for (let i = 0; i < jm; ++i) {
-    jDayNo += i < 6 ? 31 : 30;
+    jDayNo += i < 6 ? 31 : 30
   }
-  jDayNo += jd;
+  jDayNo += jd
 
-  let gDayNo = jDayNo + 79;
-  let gy = 1600 + 400 * Math.floor(gDayNo / 146097);
-  gDayNo %= 146097;
+  let gDayNo = jDayNo + 79
+  let gy = 1600 + 400 * Math.floor(gDayNo / 146097)
+  gDayNo %= 146097
 
-  let leap = true;
+  let leap = true
   if (gDayNo >= 36525) {
-    gDayNo--;
-    gy += 100 * Math.floor(gDayNo / 36524);
-    gDayNo %= 36524;
-    if (gDayNo >= 365) gDayNo++;
-    else leap = false;
+    gDayNo--
+    gy += 100 * Math.floor(gDayNo / 36524)
+    gDayNo %= 36524
+    if (gDayNo >= 365) gDayNo++
+    else leap = false
   }
 
-  gy += 4 * Math.floor(gDayNo / 1461);
-  gDayNo %= 1461;
+  gy += 4 * Math.floor(gDayNo / 1461)
+  gDayNo %= 1461
 
   if (gDayNo >= 366) {
-    leap = false;
-    gDayNo--;
-    gy += Math.floor(gDayNo / 365);
-    gDayNo %= 365;
+    leap = false
+    gDayNo--
+    gy += Math.floor(gDayNo / 365)
+    gDayNo %= 365
   }
 
   const gDaysInMonth = [
@@ -356,37 +376,37 @@ function parseJalaliOrIsoDate(
     31,
     30,
     31,
-  ];
-  let gm = 0;
+  ]
+  let gm = 0
   while (gm < 12 && gDayNo >= gDaysInMonth[gm]) {
-    gDayNo -= gDaysInMonth[gm];
-    gm++;
+    gDayNo -= gDaysInMonth[gm]
+    gm++
   }
-  const gd = gDayNo + 1;
+  const gd = gDayNo + 1
 
-  if (gy < minYear || gy > maxYear) return null;
-  const dateObj = new Date(Date.UTC(gy, gm, gd, 12, 0, 0));
+  if (gy < minYear || gy > maxYear) return null
+  const dateObj = new Date(Date.UTC(gy, gm, gd, 12, 0, 0))
   if (
     Number.isNaN(dateObj.getTime()) ||
     (!allowFuture && dateObj.getTime() > endOfToday.getTime())
   ) {
-    return null;
+    return null
   }
 
-  const roundTrip = toShamsi(dateObj);
+  const roundTrip = toShamsi(dateObj)
   if (roundTrip.year !== y || roundTrip.month !== m || roundTrip.day !== d) {
-    return null;
+    return null
   }
 
-  const jalali = `${y}/${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}`;
-  return { iso: dateObj.toISOString(), jalali };
+  const jalali = `${y}/${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}`
+  return { iso: dateObj.toISOString(), jalali }
 }
 
-export { CLINIC_INTERNAL_TOOLS } from "@/lib/ai/clinic-tool-schemas";
+export { CLINIC_INTERNAL_TOOLS } from "@/lib/ai/clinic-tool-schemas"
 
 async function findHomonymClients(clinicId: string, fullName: string) {
-  const targetKey = normalizeForHomonym(fullName);
-  if (!targetKey) return [];
+  const targetKey = normalizeForHomonym(fullName)
+  if (!targetKey) return []
 
   const clients = await prisma.client.findMany({
     where: { clinicId },
@@ -397,12 +417,12 @@ async function findHomonymClients(clinicId: string, fullName: string) {
       fileNumber: true,
       user: { select: { fullName: true } },
     },
-  });
+  })
 
   return clients.filter((c) => {
-    const clientName = c.fullName || c.user.fullName || "";
-    return normalizeForHomonym(clientName) === targetKey;
-  });
+    const clientName = c.fullName || c.user.fullName || ""
+    return normalizeForHomonym(clientName) === targetKey
+  })
 }
 
 async function fuzzyFindClients(clinicId: string, query: string) {
@@ -413,25 +433,25 @@ async function fuzzyFindClients(clinicId: string, query: string) {
     walletBalance: true,
     user: { select: { fullName: true, phone: true } },
     _count: { select: { providedServices: true, appointments: true } },
-  } as const;
+  } as const
 
   const uuidMatch = query.match(
     /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
-  );
+  )
   if (uuidMatch) {
     const byId = await prisma.client.findFirst({
       where: { clinicId, id: uuidMatch[0] },
       select: clientSelect,
-    });
+    })
     if (byId) {
-      return [{ item: byId, score: 1 }];
+      return [{ item: byId, score: 1 }]
     }
   }
 
-  const normalized = normalizePersianText(query);
+  const normalized = normalizePersianText(query)
   const numericFileNumber = /^\d+$/.test(normalized)
     ? Number(normalized)
-    : undefined;
+    : undefined
 
   const exactMatches = await prisma.client.findMany({
     where: {
@@ -446,10 +466,10 @@ async function fuzzyFindClients(clinicId: string, query: string) {
     },
     take: 5,
     select: clientSelect,
-  });
+  })
 
   if (exactMatches.length > 0) {
-    return exactMatches.map((c) => ({ item: c, score: 1 }));
+    return exactMatches.map((c) => ({ item: c, score: 1 }))
   }
 
   const allClients = await prisma.client.findMany({
@@ -457,7 +477,7 @@ async function fuzzyFindClients(clinicId: string, query: string) {
     orderBy: { updatedAt: "desc" },
     take: 1500,
     select: clientSelect,
-  });
+  })
 
   return findBestMatches(
     query,
@@ -465,7 +485,7 @@ async function fuzzyFindClients(clinicId: string, query: string) {
     (c) => `${c.fullName || c.user.fullName || ""} ${c.user.phone}`,
     0.58,
     5
-  );
+  )
 }
 
 async function fetchProductsWithBatches(clinicId: string) {
@@ -498,15 +518,18 @@ async function fetchProductsWithBatches(clinicId: string) {
       },
       _sum: { quantity: true },
     }),
-  ]);
+  ])
 
   const deficitMap = new Map<string, number>(
-    unsettledGrouped.map((g) => [g.clinicProductId, roundQty(g._sum.quantity ?? 0)])
-  );
+    unsettledGrouped.map((g) => [
+      g.clinicProductId,
+      roundQty(g._sum.quantity ?? 0),
+    ])
+  )
 
   return products.map((p) => {
-    const totalStock = roundQty(p.batches.reduce((s, b) => s + b.quantity, 0));
-    const nearestExp = p.batches.find((b) => b.expirationDate)?.expirationDate;
+    const totalStock = roundQty(p.batches.reduce((s, b) => s + b.quantity, 0))
+    const nearestExp = p.batches.find((b) => b.expirationDate)?.expirationDate
     return {
       ...p,
       totalStock,
@@ -514,8 +537,8 @@ async function fetchProductsWithBatches(clinicId: string) {
       nearestExpirationJalali: nearestExp
         ? formatDate(nearestExp, "yyyy/MM/dd", { calendarType: "shamsi" })
         : null,
-    };
-  });
+    }
+  })
 }
 
 export async function executeClinicTool(
@@ -530,12 +553,12 @@ export async function executeClinicTool(
           data: {
             error: "شما مجوز مشاهده پرونده مراجعین (patients.view) را ندارید.",
           },
-        };
+        }
       }
-      const query = String(args.query || "").trim();
-      if (!query) return { data: { clients: [] } };
+      const query = String(args.query || "").trim()
+      if (!query) return { data: { clients: [] } }
 
-      const matched = await fuzzyFindClients(ctx.clinicId, query);
+      const matched = await fuzzyFindClients(ctx.clinicId, query)
 
       return {
         data: {
@@ -550,7 +573,7 @@ export async function executeClinicTool(
             matchConfidence: Math.round(score * 100),
           })),
         },
-      };
+      }
     }
 
     case "get_financial_summary": {
@@ -560,12 +583,12 @@ export async function executeClinicTool(
             error:
               "شما مجوز مشاهده گزارش مالی (finance.visit_report) را ندارید.",
           },
-        };
+        }
       }
-      const daysBack = Math.min(Math.max(Number(args.daysBack || 30), 1), 365);
-      const range = getTehranDayRange(daysBack);
-      const scopeFilter = buildProvidedServiceScopeFilter(ctx.clinicUser);
-      const isFullScope = Object.keys(scopeFilter).length === 0;
+      const daysBack = Math.min(Math.max(Number(args.daysBack || 30), 1), 365)
+      const range = getTehranDayRange(daysBack)
+      const scopeFilter = buildProvidedServiceScopeFilter(ctx.clinicUser)
+      const isFullScope = Object.keys(scopeFilter).length === 0
 
       const [
         invoiceAgg,
@@ -630,64 +653,64 @@ export async function executeClinicTool(
               _sum: { creditClinicCost: true },
             })
           : Promise.resolve({ _sum: { creditClinicCost: 0 } }),
-      ]);
+      ])
 
-      const servicesRevenueToman = serviceAgg._sum.finalPrice || 0;
+      const servicesRevenueToman = serviceAgg._sum.finalPrice || 0
       const staffShareToman =
         (serviceAgg._sum.therapistAmount || 0) +
         (serviceAgg._sum.assistantAmount || 0) +
-        (serviceAgg._sum.referrerAmount || 0);
+        (serviceAgg._sum.referrerAmount || 0)
 
-      let serviceConsumablesCostToman = 0;
-      let serviceConsumablesSalesToman = 0;
-      let unsettledConsumablesCount = 0;
+      let serviceConsumablesCostToman = 0
+      let serviceConsumablesSalesToman = 0
+      let unsettledConsumablesCount = 0
 
       for (const u of usedConsumables) {
-        const qty = Number(u.quantity) || 0;
-        if (qty <= 0) continue;
-        serviceConsumablesCostToman += Math.round((u.unitCost || 0) * qty);
+        const qty = Number(u.quantity) || 0
+        if (qty <= 0) continue
+        serviceConsumablesCostToman += Math.round((u.unitCost || 0) * qty)
         if (u.sellingPrice && u.sellingPrice > 0) {
-          serviceConsumablesSalesToman += Math.round(u.sellingPrice * qty);
+          serviceConsumablesSalesToman += Math.round(u.sellingPrice * qty)
         }
         if (!u.productBatchId) {
-          unsettledConsumablesCount += 1;
+          unsettledConsumablesCount += 1
         }
       }
 
-      let manualStockOutExpenseToman = 0;
-      let manualStockOutSalesRevenueToman = 0;
-      let manualStockOutSalesCostToman = 0;
+      let manualStockOutExpenseToman = 0
+      let manualStockOutSalesRevenueToman = 0
+      let manualStockOutSalesCostToman = 0
 
       for (const o of manualStockOuts) {
-        const qty = Number(o.quantity) || 0;
-        if (qty <= 0) continue;
-        const cost = Math.round((o.unitCost || 0) * qty);
+        const qty = Number(o.quantity) || 0
+        if (qty <= 0) continue
+        const cost = Math.round((o.unitCost || 0) * qty)
         if (o.sellingPrice && o.sellingPrice > 0) {
-          manualStockOutSalesRevenueToman += Math.round(o.sellingPrice * qty);
-          manualStockOutSalesCostToman += cost;
+          manualStockOutSalesRevenueToman += Math.round(o.sellingPrice * qty)
+          manualStockOutSalesCostToman += cost
         } else {
-          manualStockOutExpenseToman += cost;
+          manualStockOutExpenseToman += cost
         }
       }
 
       const manualStockOutSalesProfitToman =
-        manualStockOutSalesRevenueToman - manualStockOutSalesCostToman;
+        manualStockOutSalesRevenueToman - manualStockOutSalesCostToman
 
       const totalDiscountToman = isFullScope
         ? invoiceAgg._sum.discountAmount || 0
-        : 0;
+        : 0
       const totalExtraChargeToman = isFullScope
         ? invoiceAgg._sum.extraChargeAmount || 0
-        : 0;
+        : 0
       const creditClinicCostToman = isFullScope
         ? paymentAgg._sum.creditClinicCost || 0
-        : 0;
+        : 0
 
       const servicesNetProfitAfterConsumablesToman =
         servicesRevenueToman +
         serviceConsumablesSalesToman -
         serviceConsumablesCostToman -
-        staffShareToman;
+        staffShareToman
 
       const clinicNetProfitToman = isFullScope
         ? servicesNetProfitAfterConsumablesToman +
@@ -696,7 +719,7 @@ export async function executeClinicTool(
           creditClinicCostToman -
           manualStockOutExpenseToman +
           manualStockOutSalesProfitToman
-        : servicesNetProfitAfterConsumablesToman;
+        : servicesNetProfitAfterConsumablesToman
 
       return {
         data: {
@@ -728,11 +751,11 @@ export async function executeClinicTool(
           servicesNetProfitAfterConsumablesToman,
           clinicNetProfitToman,
         },
-      };
+      }
     }
-    
+
     case "get_staff_commission_report": {
-      return executeStaffCommissionReport(args, ctx);
+      return executeStaffCommissionReport(args, ctx)
     }
 
     case "search_inventory_products": {
@@ -740,11 +763,11 @@ export async function executeClinicTool(
         !hasPermission(ctx.clinicUser, "tools.inventory_view") &&
         !hasPermission(ctx.clinicUser, "finance.inventory")
       ) {
-        return { data: { error: "شما مجوز مشاهده موجودی انبار را ندارید." } };
+        return { data: { error: "شما مجوز مشاهده موجودی انبار را ندارید." } }
       }
 
-      const query = String(args.query || "").trim();
-      const allProducts = await fetchProductsWithBatches(ctx.clinicId);
+      const query = String(args.query || "").trim()
+      const allProducts = await fetchProductsWithBatches(ctx.clinicId)
 
       const selected = query
         ? findBestMatches(
@@ -754,14 +777,14 @@ export async function executeClinicTool(
             0.45,
             10
           ).map((m) => m.item)
-        : allProducts.slice(0, 20);
+        : allProducts.slice(0, 20)
 
       return {
         data: {
           totalClinicProducts: allProducts.length,
           matchedCount: selected.length,
           products: selected.map((p) => {
-            const hasPkg = Boolean(p.packageUnit && p.unitsPerPackage > 1);
+            const hasPkg = Boolean(p.packageUnit && p.unitsPerPackage > 1)
             return {
               id: p.id,
               name: p.name,
@@ -779,15 +802,15 @@ export async function executeClinicTool(
                 p.totalStock <= 0
                   ? "اتمام موجودی"
                   : p.totalStock <= p.alertThreshold
-                  ? "رو به اتمام"
-                  : "موجود",
+                    ? "رو به اتمام"
+                    : "موجود",
               unsettledDeficit: p.unsettledDeficit,
               activeBatchesCount: p.batches.length,
               nearestExpirationJalali: p.nearestExpirationJalali,
-            };
+            }
           }),
         },
-      };
+      }
     }
 
     case "get_low_stock_products": {
@@ -795,28 +818,28 @@ export async function executeClinicTool(
         !hasPermission(ctx.clinicUser, "tools.inventory_view") &&
         !hasPermission(ctx.clinicUser, "finance.inventory")
       ) {
-        return { data: { error: "شما مجوز مشاهده موجودی انبار را ندارید." } };
+        return { data: { error: "شما مجوز مشاهده موجودی انبار را ندارید." } }
       }
 
       const filter =
         args.filter === "OUT_OF_STOCK" || args.filter === "LOW_ONLY"
           ? args.filter
-          : "ALL";
+          : "ALL"
 
-      const products = await fetchProductsWithBatches(ctx.clinicId);
+      const products = await fetchProductsWithBatches(ctx.clinicId)
       const flagged = products
         .filter((p) => p.totalStock <= p.alertThreshold)
-        .sort((a, b) => a.totalStock - b.totalStock);
+        .sort((a, b) => a.totalStock - b.totalStock)
 
-      const outOfStockCount = flagged.filter((p) => p.totalStock <= 0).length;
-      const lowOnlyCount = flagged.filter((p) => p.totalStock > 0).length;
+      const outOfStockCount = flagged.filter((p) => p.totalStock <= 0).length
+      const lowOnlyCount = flagged.filter((p) => p.totalStock > 0).length
 
       const filtered =
         filter === "OUT_OF_STOCK"
           ? flagged.filter((p) => p.totalStock <= 0)
           : filter === "LOW_ONLY"
-          ? flagged.filter((p) => p.totalStock > 0)
-          : flagged;
+            ? flagged.filter((p) => p.totalStock > 0)
+            : flagged
 
       return {
         data: {
@@ -837,7 +860,7 @@ export async function executeClinicTool(
             unsettledDeficit: p.unsettledDeficit,
           })),
         },
-      };
+      }
     }
 
     case "get_inventory_sales_report": {
@@ -850,46 +873,46 @@ export async function executeClinicTool(
             error:
               "شما مجوز مشاهده گزارش فروش و هزینه کالاهای انبار (finance.inventory یا finance.accounting) را ندارید.",
           },
-        };
+        }
       }
 
-      const daysBack = Math.min(Math.max(Number(args.daysBack || 30), 1), 365);
+      const daysBack = Math.min(Math.max(Number(args.daysBack || 30), 1), 365)
       const fromParsed = args.fromJalali
         ? parseJalaliOrIsoDate(String(args.fromJalali), {
             allowFuture: true,
             minYear: 2016,
             maxYear: 2040,
           })
-        : null;
+        : null
       const toParsed = args.toJalali
         ? parseJalaliOrIsoDate(String(args.toJalali), {
             allowFuture: true,
             minYear: 2016,
             maxYear: 2040,
           })
-        : null;
+        : null
 
-      let dateRange = getTehranDayRange(daysBack);
+      let dateRange = getTehranDayRange(daysBack)
       if (fromParsed || toParsed) {
         const gte = fromParsed
           ? new Date(new Date(fromParsed.iso).getTime() - 12 * 3600 * 1000)
-          : undefined;
+          : undefined
         const lte = toParsed
           ? new Date(new Date(toParsed.iso).getTime() + 12 * 3600 * 1000 - 1)
-          : undefined;
+          : undefined
         dateRange = {
           gte: gte ?? new Date(0),
           lte: lte ?? new Date(),
-        };
+        }
       }
 
       const productQuery = args.productQuery
         ? String(args.productQuery).trim()
-        : "";
+        : ""
       const serviceQuery = args.serviceQuery
         ? String(args.serviceQuery).trim()
-        : "";
-      const staffQuery = args.staffQuery ? String(args.staffQuery).trim() : "";
+        : ""
+      const staffQuery = args.staffQuery ? String(args.staffQuery).trim() : ""
 
       const [allProducts, allServices, allStaff] = await Promise.all([
         productQuery
@@ -910,10 +933,10 @@ export async function executeClinicTool(
               select: { id: true, user: { select: { fullName: true } } },
             })
           : Promise.resolve([]),
-      ]);
+      ])
 
-      let matchedProductIds: string[] | undefined;
-      let matchedProductNames: string[] | undefined;
+      let matchedProductIds: string[] | undefined
+      let matchedProductNames: string[] | undefined
       if (productQuery) {
         const pMatches = findBestMatches(
           productQuery,
@@ -921,19 +944,21 @@ export async function executeClinicTool(
           (p) => `${p.name} ${p.code || ""}`,
           0.5,
           5
-        );
+        )
         if (pMatches.length === 0) {
           return {
-            data: { error: `کالایی نزدیک به «${productQuery}» در انبار یافت نشد.` },
-          };
+            data: {
+              error: `کالایی نزدیک به «${productQuery}» در انبار یافت نشد.`,
+            },
+          }
         }
-        const topOnly = pMatches[0].score >= 0.85 ? [pMatches[0]] : pMatches;
-        matchedProductIds = topOnly.map((m) => m.item.id);
-        matchedProductNames = topOnly.map((m) => m.item.name);
+        const topOnly = pMatches[0].score >= 0.85 ? [pMatches[0]] : pMatches
+        matchedProductIds = topOnly.map((m) => m.item.id)
+        matchedProductNames = topOnly.map((m) => m.item.name)
       }
 
-      let matchedServiceId: string | undefined;
-      let matchedServiceTitle: string | undefined;
+      let matchedServiceId: string | undefined
+      let matchedServiceTitle: string | undefined
       if (serviceQuery) {
         const sMatch = findBestMatches(
           serviceQuery,
@@ -941,18 +966,18 @@ export async function executeClinicTool(
           (s) => s.title,
           0.55,
           1
-        )[0];
+        )[0]
         if (!sMatch) {
           return {
             data: { error: `خدمتی نزدیک به «${serviceQuery}» یافت نشد.` },
-          };
+          }
         }
-        matchedServiceId = sMatch.item.id;
-        matchedServiceTitle = sMatch.item.title;
+        matchedServiceId = sMatch.item.id
+        matchedServiceTitle = sMatch.item.title
       }
 
-      let matchedStaffId: string | undefined;
-      let matchedStaffName: string | undefined;
+      let matchedStaffId: string | undefined
+      let matchedStaffName: string | undefined
       if (staffQuery) {
         const stMatch = findBestMatches(
           staffQuery,
@@ -960,14 +985,14 @@ export async function executeClinicTool(
           (s) => s.user.fullName || "",
           0.55,
           1
-        )[0];
+        )[0]
         if (!stMatch) {
           return {
             data: { error: `پرسنلی نزدیک به «${staffQuery}» یافت نشد.` },
-          };
+          }
         }
-        matchedStaffId = stMatch.item.id;
-        matchedStaffName = stMatch.item.user.fullName || "پرسنل";
+        matchedStaffId = stMatch.item.id
+        matchedStaffName = stMatch.item.user.fullName || "پرسنل"
       }
 
       const [usages, stockOuts] = await Promise.all([
@@ -1022,15 +1047,15 @@ export async function executeClinicTool(
               },
               orderBy: { createdAt: "desc" },
             }),
-      ]);
+      ])
 
       const combined = [
         ...usages.map((u) => {
-          const isSale = Boolean(u.sellingPrice && u.sellingPrice > 0);
-          const totalCost = Math.round(u.unitCost * u.quantity);
+          const isSale = Boolean(u.sellingPrice && u.sellingPrice > 0)
+          const totalCost = Math.round(u.unitCost * u.quantity)
           const totalRevenue = isSale
             ? Math.round((u.sellingPrice || 0) * u.quantity)
-            : 0;
+            : 0
           return {
             source: "خدمت" as const,
             sourceLabel: `${u.providedService.subService.service.title} - ${u.providedService.subService.title}`,
@@ -1047,14 +1072,14 @@ export async function executeClinicTool(
             netProfit: isSale ? totalRevenue - totalCost : 0,
             staffName: u.providedService.therapistNameSnapshot || "—",
             date: u.providedService.createdAt,
-          };
+          }
         }),
         ...stockOuts.map((o) => {
-          const isSale = Boolean(o.sellingPrice && o.sellingPrice > 0);
-          const totalCost = Math.round(o.unitCost * o.quantity);
+          const isSale = Boolean(o.sellingPrice && o.sellingPrice > 0)
+          const totalCost = Math.round(o.unitCost * o.quantity)
           const totalRevenue = isSale
             ? Math.round((o.sellingPrice || 0) * o.quantity)
-            : 0;
+            : 0
           return {
             source: "خروج دستی" as const,
             sourceLabel: o.reason || "خروج دستی",
@@ -1068,19 +1093,19 @@ export async function executeClinicTool(
             netProfit: isSale ? totalRevenue - totalCost : 0,
             staffName: o.createdBy?.user.fullName || "—",
             date: o.createdAt,
-          };
+          }
         }),
-      ].sort((a, b) => b.date.getTime() - a.date.getTime());
+      ].sort((a, b) => b.date.getTime() - a.date.getTime())
 
       const totalConsumableExpenseToman = combined
         .filter((i) => !i.isSale)
-        .reduce((sum, i) => sum + i.totalCost, 0);
+        .reduce((sum, i) => sum + i.totalCost, 0)
       const totalSalesRevenueToman = combined
         .filter((i) => i.isSale)
-        .reduce((sum, i) => sum + i.totalRevenue, 0);
+        .reduce((sum, i) => sum + i.totalRevenue, 0)
       const totalSalesProfitToman = combined
         .filter((i) => i.isSale)
-        .reduce((sum, i) => sum + i.netProfit, 0);
+        .reduce((sum, i) => sum + i.netProfit, 0)
 
       return {
         data: {
@@ -1117,7 +1142,7 @@ export async function executeClinicTool(
             }),
           })),
         },
-      };
+      }
     }
 
     case "get_inventory_service_usage": {
@@ -1129,21 +1154,21 @@ export async function executeClinicTool(
           data: {
             error: "شما مجوز مشاهده مصرف کالا در خدمات را ندارید.",
           },
-        };
+        }
       }
 
-      const daysBack = Math.min(Math.max(Number(args.daysBack || 30), 1), 365);
-      const range = getTehranDayRange(daysBack);
+      const daysBack = Math.min(Math.max(Number(args.daysBack || 30), 1), 365)
+      const range = getTehranDayRange(daysBack)
       const productQuery = args.productQuery
         ? String(args.productQuery).trim()
-        : "";
+        : ""
       const serviceQuery = args.serviceQuery
         ? String(args.serviceQuery).trim()
-        : "";
-      const staffQuery = args.staffQuery ? String(args.staffQuery).trim() : "";
+        : ""
+      const staffQuery = args.staffQuery ? String(args.staffQuery).trim() : ""
       const clientQuery = args.clientQuery
         ? String(args.clientQuery).trim()
-        : "";
+        : ""
 
       const [allProducts, allServices, allStaff, clientMatches] =
         await Promise.all([
@@ -1168,9 +1193,9 @@ export async function executeClinicTool(
           clientQuery
             ? fuzzyFindClients(ctx.clinicId, clientQuery)
             : Promise.resolve([]),
-        ]);
+        ])
 
-      let matchedProductIds: string[] | undefined;
+      let matchedProductIds: string[] | undefined
       if (productQuery) {
         const pMatches = findBestMatches(
           productQuery,
@@ -1178,18 +1203,18 @@ export async function executeClinicTool(
           (p) => `${p.name} ${p.code || ""}`,
           0.5,
           5
-        );
+        )
         if (pMatches.length === 0) {
           return {
             data: { error: `کالایی نزدیک به «${productQuery}» یافت نشد.` },
-          };
+          }
         }
         matchedProductIds = (
           pMatches[0].score >= 0.85 ? [pMatches[0]] : pMatches
-        ).map((m) => m.item.id);
+        ).map((m) => m.item.id)
       }
 
-      let matchedServiceId: string | undefined;
+      let matchedServiceId: string | undefined
       if (serviceQuery) {
         const sMatch = findBestMatches(
           serviceQuery,
@@ -1197,16 +1222,16 @@ export async function executeClinicTool(
           (s) => s.title,
           0.55,
           1
-        )[0];
+        )[0]
         if (!sMatch) {
           return {
             data: { error: `خدمتی نزدیک به «${serviceQuery}» یافت نشد.` },
-          };
+          }
         }
-        matchedServiceId = sMatch.item.id;
+        matchedServiceId = sMatch.item.id
       }
 
-      let matchedStaffId: string | undefined;
+      let matchedStaffId: string | undefined
       if (staffQuery) {
         const stMatch = findBestMatches(
           staffQuery,
@@ -1214,23 +1239,23 @@ export async function executeClinicTool(
           (s) => s.user.fullName || "",
           0.55,
           1
-        )[0];
+        )[0]
         if (!stMatch) {
           return {
             data: { error: `درمانگری نزدیک به «${staffQuery}» یافت نشد.` },
-          };
+          }
         }
-        matchedStaffId = stMatch.item.id;
+        matchedStaffId = stMatch.item.id
       }
 
-      let matchedClientId: string | undefined;
+      let matchedClientId: string | undefined
       if (clientQuery) {
         if (clientMatches.length === 0) {
           return {
             data: { error: `مراجعی نزدیک به «${clientQuery}» یافت نشد.` },
-          };
+          }
         }
-        matchedClientId = clientMatches[0].item.id;
+        matchedClientId = clientMatches[0].item.id
       }
 
       const usages = await prisma.usedConsumable.findMany({
@@ -1267,24 +1292,29 @@ export async function executeClinicTool(
           },
         },
         orderBy: { providedService: { createdAt: "desc" } },
-      });
+      })
 
       const totalsMap = new Map<
         string,
-        { productName: string; unit: string; totalQuantity: number; count: number }
-      >();
+        {
+          productName: string
+          unit: string
+          totalQuantity: number
+          count: number
+        }
+      >()
       for (const u of usages) {
-        const current = totalsMap.get(u.clinicProduct.id);
+        const current = totalsMap.get(u.clinicProduct.id)
         if (current) {
-          current.totalQuantity = roundQty(current.totalQuantity + u.quantity);
-          current.count += 1;
+          current.totalQuantity = roundQty(current.totalQuantity + u.quantity)
+          current.count += 1
         } else {
           totalsMap.set(u.clinicProduct.id, {
             productName: u.clinicProduct.name,
             unit: u.clinicProduct.unit,
             totalQuantity: roundQty(u.quantity),
             count: 1,
-          });
+          })
         }
       }
 
@@ -1310,7 +1340,7 @@ export async function executeClinicTool(
             therapist: u.providedService.therapistNameSnapshot || "—",
           })),
         },
-      };
+      }
     }
 
     case "prepare_create_product": {
@@ -1320,58 +1350,59 @@ export async function executeClinicTool(
             error:
               "شما مجوز تعریف یا ویرایش کالای انبار (finance.inventory) را ندارید.",
           },
-        };
+        }
       }
 
-      const mode = args.mode === "UPDATE" ? "UPDATE" : "CREATE";
-      const rawName = String(args.name || "").trim();
-      const rawCode = args.code ? String(args.code).trim() : undefined;
-      const rawUnit = args.unit ? String(args.unit).trim() : "";
+      const mode = args.mode === "UPDATE" ? "UPDATE" : "CREATE"
+      const rawName = String(args.name || "").trim()
+      const rawCode = args.code ? String(args.code).trim() : undefined
+      const rawUnit = args.unit ? String(args.unit).trim() : ""
       const rawPackageUnit = args.packageUnit
         ? String(args.packageUnit).trim()
-        : "";
+        : ""
       const rawUnitsPerPkg =
         args.unitsPerPackage !== undefined
           ? Number(args.unitsPerPackage)
-          : undefined;
+          : undefined
       const rawThreshold =
         args.alertThreshold !== undefined
           ? Number(args.alertThreshold)
-          : undefined;
+          : undefined
 
-      const existingProducts = await fetchProductsWithBatches(ctx.clinicId);
+      const existingProducts = await fetchProductsWithBatches(ctx.clinicId)
 
       if (mode === "UPDATE") {
-        const lookup = String(args.existingProductQuery || rawName).trim();
+        const lookup = String(args.existingProductQuery || rawName).trim()
         const match = findBestMatches(
           lookup,
           existingProducts,
           (p) => `${p.name} ${p.code || ""}`,
           0.55,
           1
-        )[0]?.item;
+        )[0]?.item
 
         if (!match) {
           return {
-            data: { error: `کالایی نزدیک به «${lookup}» برای ویرایش یافت نشد.` },
-          };
+            data: {
+              error: `کالایی نزدیک به «${lookup}» برای ویرایش یافت نشد.`,
+            },
+          }
         }
 
-        const nextName = rawName || match.name;
-        const nextUnit = rawUnit || match.unit;
-        const nextPackageUnit =
-          rawPackageUnit || match.packageUnit || undefined;
+        const nextName = rawName || match.name
+        const nextUnit = rawUnit || match.unit
+        const nextPackageUnit = rawPackageUnit || match.packageUnit || undefined
         const nextUnitsPerPackage = nextPackageUnit
           ? rawUnitsPerPkg && rawUnitsPerPkg > 1
             ? roundQty(rawUnitsPerPkg)
             : match.unitsPerPackage > 1
-            ? match.unitsPerPackage
-            : 1
-          : 1;
+              ? match.unitsPerPackage
+              : 1
+          : 1
         const nextThreshold =
           rawThreshold !== undefined && Number.isFinite(rawThreshold)
             ? Math.max(0, roundQty(rawThreshold))
-            : match.alertThreshold;
+            : match.alertThreshold
 
         const draftAction: DraftAction = {
           type: "CREATE_PRODUCT",
@@ -1386,22 +1417,26 @@ export async function executeClinicTool(
             unitsPerPackage: nextUnitsPerPackage,
             alertThreshold: nextThreshold,
           },
-        };
+        }
 
         return {
-          data: { status: "DRAFT_READY", mode: "UPDATE", productName: nextName },
+          data: {
+            status: "DRAFT_READY",
+            mode: "UPDATE",
+            productName: nextName,
+          },
           draftAction,
-        };
+        }
       }
 
       if (!rawName) {
-        return { data: { error: "نام کالا برای ثبت در انبار الزامی است." } };
+        return { data: { error: "نام کالا برای ثبت در انبار الزامی است." } }
       }
 
-      const targetKey = normalizeForHomonym(rawName);
+      const targetKey = normalizeForHomonym(rawName)
       const duplicate = existingProducts.find(
         (p) => normalizeForHomonym(p.name) === targetKey
-      );
+      )
       if (duplicate) {
         return {
           data: {
@@ -1418,19 +1453,19 @@ export async function executeClinicTool(
             instruction:
               "این کالا قبلاً در انبار تعریف شده است. از کاربر بپرسید آیا قصد شارژ موجودی (ورود به انبار) آن را دارد یا می‌خواهد مشخصات آن را ویرایش کند.",
           },
-        };
+        }
       }
 
-      const unit = rawUnit || "عدد";
-      const packageUnit = rawPackageUnit || undefined;
+      const unit = rawUnit || "عدد"
+      const packageUnit = rawPackageUnit || undefined
       const unitsPerPackage =
         packageUnit && rawUnitsPerPkg && rawUnitsPerPkg > 1
           ? roundQty(rawUnitsPerPkg)
-          : 1;
+          : 1
       const alertThreshold =
         rawThreshold !== undefined && Number.isFinite(rawThreshold)
           ? Math.max(0, roundQty(rawThreshold))
-          : 5;
+          : 5
 
       const draftAction: DraftAction = {
         type: "CREATE_PRODUCT",
@@ -1448,12 +1483,12 @@ export async function executeClinicTool(
           unitsPerPackage,
           alertThreshold,
         },
-      };
+      }
 
       return {
         data: { status: "DRAFT_READY", mode: "CREATE", productName: rawName },
         draftAction,
-      };
+      }
     }
 
     case "prepare_stock_in": {
@@ -1463,24 +1498,24 @@ export async function executeClinicTool(
             error:
               "شما مجوز ثبت ورود/شارژ کالا در انبار (finance.inventory) را ندارید.",
           },
-        };
+        }
       }
 
-      const productQuery = String(args.productQuery || "").trim();
-      const rawQty = Number(args.quantity);
+      const productQuery = String(args.productQuery || "").trim()
+      const rawQty = Number(args.quantity)
       if (!productQuery) {
-        return { data: { error: "نام کالا برای ثبت ورود الزامی است." } };
+        return { data: { error: "نام کالا برای ثبت ورود الزامی است." } }
       }
       if (!Number.isFinite(rawQty) || rawQty <= 0) {
-        return { data: { error: "تعداد ورودی باید عددی بزرگ‌تر از صفر باشد." } };
+        return { data: { error: "تعداد ورودی باید عددی بزرگ‌تر از صفر باشد." } }
       }
 
       const exclusiveSubQuery = args.exclusiveSubServiceQuery
         ? String(args.exclusiveSubServiceQuery).trim()
-        : "";
+        : ""
       const exclusiveTherapistQuery = args.exclusiveTherapistQuery
         ? String(args.exclusiveTherapistQuery).trim()
-        : "";
+        : ""
 
       const [products, subServices, therapists] = await Promise.all([
         fetchProductsWithBatches(ctx.clinicId),
@@ -1505,7 +1540,7 @@ export async function executeClinicTool(
               select: { id: true, user: { select: { fullName: true } } },
             })
           : Promise.resolve([]),
-      ]);
+      ])
 
       const matchedProduct = findBestMatches(
         productQuery,
@@ -1513,57 +1548,57 @@ export async function executeClinicTool(
         (p) => `${p.name} ${p.code || ""}`,
         0.48,
         1
-      )[0]?.item;
+      )[0]?.item
 
       if (!matchedProduct) {
         return {
           data: {
             error: `کالایی نزدیک به «${productQuery}» در انبار یافت نشد. ابتدا با prepare_create_product آن را تعریف کنید.`,
           },
-        };
+        }
       }
 
       const hasPkg = Boolean(
         matchedProduct.packageUnit && matchedProduct.unitsPerPackage > 1
-      );
+      )
       const entryMode: "UNIT" | "PACKAGE" = hasPkg
         ? args.entryMode === "UNIT"
           ? "UNIT"
           : "PACKAGE"
-        : "UNIT";
+        : "UNIT"
 
       const purchasePriceMissing =
-        args.purchasePrice === undefined || args.purchasePrice === null;
+        args.purchasePrice === undefined || args.purchasePrice === null
       const purchasePrice = purchasePriceMissing
         ? 0
-        : Math.max(0, Math.round(Number(args.purchasePrice) || 0));
+        : Math.max(0, Math.round(Number(args.purchasePrice) || 0))
 
       const rawSellingPrice =
         args.sellingPrice !== undefined && args.sellingPrice !== null
           ? Math.round(Number(args.sellingPrice) || 0)
-          : 0;
-      const sellingPrice = rawSellingPrice > 0 ? rawSellingPrice : undefined;
+          : 0
+      const sellingPrice = rawSellingPrice > 0 ? rawSellingPrice : undefined
 
-      let expirationDateIso: string | undefined;
-      let expirationDateJalali: string | undefined;
-      let expirationDateWarning: string | undefined;
+      let expirationDateIso: string | undefined
+      let expirationDateJalali: string | undefined
+      let expirationDateWarning: string | undefined
       if (args.expirationDateJalali) {
-        const rawExp = String(args.expirationDateJalali).trim();
+        const rawExp = String(args.expirationDateJalali).trim()
         const parsed = parseJalaliOrIsoDate(rawExp, {
           allowFuture: true,
           minYear: 2020,
           maxYear: 2045,
-        });
+        })
         if (parsed) {
-          expirationDateIso = parsed.iso;
-          expirationDateJalali = parsed.jalali;
+          expirationDateIso = parsed.iso
+          expirationDateJalali = parsed.jalali
         } else {
-          expirationDateWarning = `تاریخ انقضای دریافت‌شده («${rawExp}») معتبر نبود؛ لطفاً از تقویم زیر اصلاح کنید.`;
+          expirationDateWarning = `تاریخ انقضای دریافت‌شده («${rawExp}») معتبر نبود؛ لطفاً از تقویم زیر اصلاح کنید.`
         }
       }
 
-      let exclusiveSubServiceId: string | undefined;
-      let exclusiveSubServiceLabel: string | undefined;
+      let exclusiveSubServiceId: string | undefined
+      let exclusiveSubServiceLabel: string | undefined
       if (exclusiveSubQuery && subServices.length > 0) {
         const sMatch = findBestMatches(
           exclusiveSubQuery,
@@ -1571,15 +1606,15 @@ export async function executeClinicTool(
           (s) => `${s.service.title} ${s.title}`,
           0.5,
           1
-        )[0]?.item;
+        )[0]?.item
         if (sMatch) {
-          exclusiveSubServiceId = sMatch.id;
-          exclusiveSubServiceLabel = `${sMatch.service.title} - ${sMatch.title}`;
+          exclusiveSubServiceId = sMatch.id
+          exclusiveSubServiceLabel = `${sMatch.service.title} - ${sMatch.title}`
         }
       }
 
-      let exclusiveTherapistId: string | undefined;
-      let exclusiveTherapistName: string | undefined;
+      let exclusiveTherapistId: string | undefined
+      let exclusiveTherapistName: string | undefined
       if (exclusiveTherapistQuery && therapists.length > 0) {
         const tMatch = findBestMatches(
           exclusiveTherapistQuery,
@@ -1587,21 +1622,21 @@ export async function executeClinicTool(
           (t) => t.user.fullName || "",
           0.55,
           1
-        )[0]?.item;
+        )[0]?.item
         if (tMatch) {
-          exclusiveTherapistId = tMatch.id;
-          exclusiveTherapistName = tMatch.user.fullName || "درمانگر";
+          exclusiveTherapistId = tMatch.id
+          exclusiveTherapistName = tMatch.user.fullName || "درمانگر"
         }
       }
 
       const modeLabel =
         entryMode === "PACKAGE" && matchedProduct.packageUnit
           ? matchedProduct.packageUnit
-          : matchedProduct.unit;
+          : matchedProduct.unit
       const finalUnits =
         entryMode === "PACKAGE"
           ? roundQty(rawQty * matchedProduct.unitsPerPackage)
-          : roundQty(rawQty);
+          : roundQty(rawQty)
 
       const draftAction: DraftAction = {
         type: "STOCK_IN",
@@ -1631,7 +1666,7 @@ export async function executeClinicTool(
           exclusiveTherapistId,
           exclusiveTherapistName,
         },
-      };
+      }
 
       return {
         data: {
@@ -1646,7 +1681,7 @@ export async function executeClinicTool(
           ...(expirationDateWarning ? { expirationDateWarning } : {}),
         },
         draftAction,
-      };
+      }
     }
 
     case "prepare_stock_out": {
@@ -1656,70 +1691,70 @@ export async function executeClinicTool(
             error:
               "شما مجوز ثبت خروج/کسر کالا از انبار (finance.inventory) را ندارید.",
           },
-        };
+        }
       }
 
-      const productQuery = String(args.productQuery || "").trim();
-      const rawQty = Number(args.quantity);
+      const productQuery = String(args.productQuery || "").trim()
+      const rawQty = Number(args.quantity)
       if (!productQuery) {
-        return { data: { error: "نام کالا برای کسر از موجودی الزامی است." } };
+        return { data: { error: "نام کالا برای کسر از موجودی الزامی است." } }
       }
       if (!Number.isFinite(rawQty) || rawQty <= 0) {
-        return { data: { error: "مقدار خروجی باید عددی بزرگ‌تر از صفر باشد." } };
+        return { data: { error: "مقدار خروجی باید عددی بزرگ‌تر از صفر باشد." } }
       }
 
-      const products = await fetchProductsWithBatches(ctx.clinicId);
+      const products = await fetchProductsWithBatches(ctx.clinicId)
       const matchedProduct = findBestMatches(
         productQuery,
         products,
         (p) => `${p.name} ${p.code || ""}`,
         0.48,
         1
-      )[0]?.item;
+      )[0]?.item
 
       if (!matchedProduct) {
         return {
           data: {
             error: `کالایی نزدیک به «${productQuery}» در انبار یافت نشد.`,
           },
-        };
+        }
       }
 
       const hasPkg = Boolean(
         matchedProduct.packageUnit && matchedProduct.unitsPerPackage > 1
-      );
-      const usePackage = args.entryMode === "PACKAGE" && hasPkg;
+      )
+      const usePackage = args.entryMode === "PACKAGE" && hasPkg
       const finalUnitQty = usePackage
         ? roundQty(rawQty * matchedProduct.unitsPerPackage)
-        : roundQty(rawQty);
+        : roundQty(rawQty)
 
       const conversionNote = usePackage
         ? `${roundQty(rawQty).toLocaleString("fa-IR")} ${matchedProduct.packageUnit} × ${matchedProduct.unitsPerPackage.toLocaleString("fa-IR")} = ${finalUnitQty.toLocaleString("fa-IR")} ${matchedProduct.unit}`
-        : undefined;
+        : undefined
 
       const rawSellingPrice =
         args.sellingPrice !== undefined && args.sellingPrice !== null
           ? Math.round(Number(args.sellingPrice) || 0)
-          : 0;
+          : 0
       const unitSellingPrice =
         rawSellingPrice > 0
           ? usePackage
             ? Math.round(rawSellingPrice / matchedProduct.unitsPerPackage)
             : rawSellingPrice
-          : undefined;
+          : undefined
 
-      let rem = finalUnitQty;
-      let estCost = 0;
+      let rem = finalUnitQty
+      let estCost = 0
       for (const b of matchedProduct.batches) {
-        if (rem <= 0) break;
-        const take = Math.min(b.quantity, rem);
-        estCost += take * b.purchasePrice;
-        rem -= take;
+        if (rem <= 0) break
+        const take = Math.min(b.quantity, rem)
+        estCost += take * b.purchasePrice
+        rem -= take
       }
       const estimatedUnitCost =
-        finalUnitQty > 0 && rem === 0 ? Math.round(estCost / finalUnitQty) : 0;
+        finalUnitQty > 0 && rem === 0 ? Math.round(estCost / finalUnitQty) : 0
 
-      const reason = String(args.reason || "").trim() || "خروج دستی از انبار";
+      const reason = String(args.reason || "").trim() || "خروج دستی از انبار"
 
       const draftAction: DraftAction = {
         type: "STOCK_OUT",
@@ -1736,7 +1771,7 @@ export async function executeClinicTool(
           sellingPrice: unitSellingPrice,
           reason,
         },
-      };
+      }
 
       return {
         data: {
@@ -1749,7 +1784,7 @@ export async function executeClinicTool(
           estimatedUnitCostToman: estimatedUnitCost,
         },
         draftAction,
-      };
+      }
     }
 
     case "get_today_appointments": {
@@ -1758,14 +1793,14 @@ export async function executeClinicTool(
           data: {
             error: "شما مجوز مشاهده نوبت‌ها (appointments.view) را ندارید.",
           },
-        };
+        }
       }
-      const dayOffset = Math.min(Math.max(Number(args.dayOffset || 0), 0), 7);
-      const start = new Date();
-      start.setDate(start.getDate() + dayOffset);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(start);
-      end.setHours(23, 59, 59, 999);
+      const dayOffset = Math.min(Math.max(Number(args.dayOffset || 0), 0), 7)
+      const start = new Date()
+      start.setDate(start.getDate() + dayOffset)
+      start.setHours(0, 0, 0, 0)
+      const end = new Date(start)
+      end.setHours(23, 59, 59, 999)
 
       const appointments = await prisma.appointment.findMany({
         where: {
@@ -1785,7 +1820,7 @@ export async function executeClinicTool(
           subService: { select: { title: true } },
           therapist: { select: { user: { select: { fullName: true } } } },
         },
-      });
+      })
 
       return {
         data: {
@@ -1799,7 +1834,7 @@ export async function executeClinicTool(
             therapist: a.therapist?.user.fullName || "تعیین‌نشده",
           })),
         },
-      };
+      }
     }
 
     case "prepare_create_client": {
@@ -1808,36 +1843,36 @@ export async function executeClinicTool(
           data: {
             error: "شما مجوز ثبت پرونده جدید (patients.create) را ندارید.",
           },
-        };
+        }
       }
 
-      const fullName = String(args.fullName || "").trim();
-      const nickname = args.nickname ? String(args.nickname).trim() : "";
+      const fullName = String(args.fullName || "").trim()
+      const nickname = args.nickname ? String(args.nickname).trim() : ""
       const gender: "FEMALE" | "MALE" =
-        args.gender === "MALE" ? "MALE" : "FEMALE";
-      const noPhone = Boolean(args.noPhone);
-      const rawPhone = normalizePersianDigits(String(args.phone || "")).trim();
+        args.gender === "MALE" ? "MALE" : "FEMALE"
+      const noPhone = Boolean(args.noPhone)
+      const rawPhone = normalizePersianDigits(String(args.phone || "")).trim()
       const rawNationalId = normalizePersianDigits(
         String(args.nationalId || "")
       )
         .replace(/\D/g, "")
-        .trim();
-      const noNationalId = Boolean(args.noNationalId) || !rawNationalId;
+        .trim()
+      const noNationalId = Boolean(args.noNationalId) || !rawNationalId
       const rawBirthDate = args.birthDateJalali
         ? String(args.birthDateJalali).trim()
-        : "";
+        : ""
       const referrerQuery = args.referrerQuery
         ? String(args.referrerQuery).trim()
-        : "";
-      const notes = args.notes ? String(args.notes).trim() : undefined;
+        : ""
+      const notes = args.notes ? String(args.notes).trim() : undefined
       const followUpRequest = args.followUpRequest
         ? String(args.followUpRequest).trim()
-        : undefined;
+        : undefined
       if (!fullName) {
-        return { data: { error: "نام و نام خانوادگی مراجع الزامی است." } };
+        return { data: { error: "نام و نام خانوادگی مراجع الزامی است." } }
       }
 
-      let cleanPhone = "";
+      let cleanPhone = ""
       if (!noPhone && rawPhone) {
         if (!isValidIranPhone(rawPhone)) {
           return {
@@ -1845,9 +1880,9 @@ export async function executeClinicTool(
               error:
                 "شماره موبایل معتبر نیست. لطفاً شماره موبایل ۱۱ رقمی (مثلاً ۰۹۱۲...) را بفرمایید یا اعلام کنید که فاقد شماره است.",
             },
-          };
+          }
         }
-        cleanPhone = normalizeIranPhone(rawPhone);
+        cleanPhone = normalizeIranPhone(rawPhone)
         const dupPhone = await prisma.client.findFirst({
           where: { clinicId: ctx.clinicId, user: { phone: cleanPhone } },
           select: {
@@ -1855,17 +1890,19 @@ export async function executeClinicTool(
             fileNumber: true,
             user: { select: { fullName: true } },
           },
-        });
+        })
         if (dupPhone) {
           const dupName =
-            dupPhone.fullName || dupPhone.user.fullName || "بدون نام";
+            dupPhone.fullName || dupPhone.user.fullName || "بدون نام"
           return {
             data: {
               error: `این شماره موبایل قبلاً در پرونده «${dupName}»${
-                dupPhone.fileNumber ? ` (شماره پرونده ${dupPhone.fileNumber})` : ""
+                dupPhone.fileNumber
+                  ? ` (شماره پرونده ${dupPhone.fileNumber})`
+                  : ""
               } ثبت شده است.`,
             },
-          };
+          }
         }
       }
 
@@ -1875,30 +1912,33 @@ export async function executeClinicTool(
             data: {
               error: `کد ملی «${rawNationalId}» معتبر نیست. لطفاً کد ملی ۱۰ رقمی صحیح را وارد کنید.`,
             },
-          };
+          }
         }
         const dupNat = await prisma.client.findFirst({
-          where: { clinicId: ctx.clinicId, user: { nationalId: rawNationalId } },
+          where: {
+            clinicId: ctx.clinicId,
+            user: { nationalId: rawNationalId },
+          },
           select: {
             fullName: true,
             fileNumber: true,
             user: { select: { fullName: true } },
           },
-        });
+        })
         if (dupNat) {
-          const dupName = dupNat.fullName || dupNat.user.fullName || "بدون نام";
+          const dupName = dupNat.fullName || dupNat.user.fullName || "بدون نام"
           return {
             data: {
               error: `این کد ملی قبلاً در پرونده «${dupName}»${
                 dupNat.fileNumber ? ` (شماره پرونده ${dupNat.fileNumber})` : ""
               } ثبت شده است.`,
             },
-          };
+          }
         }
       }
 
       if (!nickname) {
-        const homonyms = await findHomonymClients(ctx.clinicId, fullName);
+        const homonyms = await findHomonymClients(ctx.clinicId, fullName)
         if (homonyms.length > 0) {
           return {
             data: {
@@ -1912,7 +1952,7 @@ export async function executeClinicTool(
               instruction:
                 "مراجع هم‌نام در کلینیک وجود دارد. هیچ سوال دیگری درباره شماره موبایل، کد ملی، تاریخ تولد، جنسیت، معرف یا توضیحات نپرس و هیچ اسم مستعاری از خودت حدس نزن. فقط در یک جمله کوتاه اسم مستعار مراجع جدید را بپرس.",
             },
-          };
+          }
         }
       }
 
@@ -1924,30 +1964,30 @@ export async function executeClinicTool(
             error:
               "لطفاً شماره موبایل ۱۱ رقمی مراجع را بفرمایید (یا اعلام کنید فاقد شماره موبایل است).",
           },
-        };
+        }
       }
 
-      let birthDateIso: string | undefined;
-      let birthDateJalali: string | undefined;
-      let birthDateWarning: string | undefined;
+      let birthDateIso: string | undefined
+      let birthDateJalali: string | undefined
+      let birthDateWarning: string | undefined
       if (rawBirthDate) {
         const parsed = parseJalaliOrIsoDate(rawBirthDate, {
           allowFuture: false,
           minYear: 1940,
           maxYear: 2100,
-        });
+        })
         if (parsed) {
-          birthDateIso = parsed.iso;
-          birthDateJalali = parsed.jalali;
+          birthDateIso = parsed.iso
+          birthDateJalali = parsed.jalali
         } else {
-          birthDateWarning = `تاریخ تولد دریافت‌شده («${rawBirthDate}») معتبر نبود؛ لطفاً از تقویم زیر اصلاح کنید.`;
+          birthDateWarning = `تاریخ تولد دریافت‌شده («${rawBirthDate}») معتبر نبود؛ لطفاً از تقویم زیر اصلاح کنید.`
         }
       }
 
-      let referrerType: "CLIENT" | "STAFF" | "NONE" = "NONE";
-      let referrerId: string | undefined;
-      let referrerLabel: string | undefined;
-      let referralSource: string | undefined;
+      let referrerType: "CLIENT" | "STAFF" | "NONE" = "NONE"
+      let referrerId: string | undefined
+      let referrerLabel: string | undefined
+      let referralSource: string | undefined
 
       if (referrerQuery) {
         const [staffList, clientMatches] = await Promise.all([
@@ -1961,7 +2001,7 @@ export async function executeClinicTool(
             select: { id: true, user: { select: { fullName: true } } },
           }),
           fuzzyFindClients(ctx.clinicId, referrerQuery),
-        ]);
+        ])
 
         const staffMatch = findBestMatches(
           referrerQuery,
@@ -1969,22 +2009,27 @@ export async function executeClinicTool(
           (s) => s.user.fullName || "",
           0.7,
           1
-        )[0];
-        const clientMatch = clientMatches.find((c) => c.score >= 0.72);
+        )[0]
+        const clientMatch = clientMatches.find((c) => c.score >= 0.72)
 
-        if (staffMatch && (!clientMatch || staffMatch.score >= clientMatch.score)) {
-          referrerType = "STAFF";
-          referrerId = staffMatch.item.id;
-          referrerLabel = `پرسنل: ${staffMatch.item.user.fullName || "نامشخص"}`;
+        if (
+          staffMatch &&
+          (!clientMatch || staffMatch.score >= clientMatch.score)
+        ) {
+          referrerType = "STAFF"
+          referrerId = staffMatch.item.id
+          referrerLabel = `پرسنل: ${staffMatch.item.user.fullName || "نامشخص"}`
         } else if (clientMatch) {
-          referrerType = "CLIENT";
-          referrerId = clientMatch.item.id;
+          referrerType = "CLIENT"
+          referrerId = clientMatch.item.id
           referrerLabel = `مراجع: ${
-            clientMatch.item.fullName || clientMatch.item.user.fullName || "نامشخص"
-          }`;
+            clientMatch.item.fullName ||
+            clientMatch.item.user.fullName ||
+            "نامشخص"
+          }`
         } else {
-          referralSource = referrerQuery;
-          referrerLabel = `نحوه آشنایی: ${referrerQuery}`;
+          referralSource = referrerQuery
+          referrerLabel = `نحوه آشنایی: ${referrerQuery}`
         }
       }
 
@@ -2012,7 +2057,7 @@ export async function executeClinicTool(
           notes,
           followUpRequest,
         },
-      };
+      }
 
       return {
         data: {
@@ -2021,12 +2066,10 @@ export async function executeClinicTool(
             ? `پیش‌نویس آماده است. ${birthDateWarning}`
             : "پیش‌نویس ثبت پرونده با تمام اعتبارسنجی‌ها آماده تایید است.",
           ...(birthDateWarning ? { birthDateWarning } : {}),
-          ...(followUpRequest
-            ? { hasFollowUp: true, followUpRequest }
-            : {}),
+          ...(followUpRequest ? { hasFollowUp: true, followUpRequest } : {}),
         },
         draftAction,
-      };
+      }
     }
 
     case "prepare_create_service": {
@@ -2035,94 +2078,94 @@ export async function executeClinicTool(
           data: {
             error: "شما مجوز ثبت خدمت و فاکتور (services.create) را ندارید.",
           },
-        };
+        }
       }
 
       type RawExtraConsumable = {
-        productQuery?: string;
-        quantity?: number;
-        entryMode?: "UNIT" | "PACKAGE";
-        sellingPrice?: number;
-      };
+        productQuery?: string
+        quantity?: number
+        entryMode?: "UNIT" | "PACKAGE"
+        sellingPrice?: number
+      }
       type RawServiceItem = {
-        serviceQuery?: string;
-        customPrice?: number;
-        therapistQuery?: string;
-        extraConsumables?: RawExtraConsumable[];
-      };
+        serviceQuery?: string
+        customPrice?: number
+        therapistQuery?: string
+        extraConsumables?: RawExtraConsumable[]
+      }
 
-      const clientQuery = String(args.clientQuery || "").trim();
+      const clientQuery = String(args.clientQuery || "").trim()
       const globalTherapistQuery = args.therapistQuery
         ? String(args.therapistQuery).trim()
-        : "";
+        : ""
       const discountAmount = Math.max(
         0,
         Math.round(Number(args.discountAmount) || 0)
-      );
+      )
       const discountReason = args.discountReason
         ? String(args.discountReason).trim()
-        : undefined;
+        : undefined
       const extraChargeAmount = Math.max(
         0,
         Math.round(Number(args.extraChargeAmount) || 0)
-      );
+      )
       const extraChargeReason = args.extraChargeReason
         ? String(args.extraChargeReason).trim()
-        : undefined;
+        : undefined
       let depositAmount = Math.max(
         0,
         Math.round(Number(args.depositAmount) || 0)
-      );
-      const applyTax = Boolean(args.applyTax);
+      )
+      const applyTax = Boolean(args.applyTax)
       const description = args.description
         ? String(args.description).trim()
-        : undefined;
+        : undefined
 
       // یکسان‌سازی ورودی تک‌خدمتی و چندخدمتی
       const rawServicesInput: RawServiceItem[] =
         Array.isArray(args.services) && args.services.length > 0
           ? (args.services as RawServiceItem[])
           : args.serviceQuery
-          ? [
-              {
-                serviceQuery: String(args.serviceQuery).trim(),
-                customPrice:
-                  typeof args.customPrice === "number"
-                    ? args.customPrice
-                    : undefined,
-                therapistQuery: globalTherapistQuery || undefined,
-              },
-            ]
-          : [];
+            ? [
+                {
+                  serviceQuery: String(args.serviceQuery).trim(),
+                  customPrice:
+                    typeof args.customPrice === "number"
+                      ? args.customPrice
+                      : undefined,
+                  therapistQuery: globalTherapistQuery || undefined,
+                },
+              ]
+            : []
 
       if (rawServicesInput.length === 0) {
         return {
           data: {
             error: "لطفاً حداقل یک خدمت یا زیرسرویس برای ثبت مشخص کنید.",
           },
-        };
+        }
       }
 
       const globalExtraConsumables: RawExtraConsumable[] = Array.isArray(
         args.extraConsumables
       )
         ? (args.extraConsumables as RawExtraConsumable[])
-        : [];
+        : []
 
       const rawPayments = Array.isArray(args.payments)
         ? (args.payments as Array<{
-            method?: PaymentMethodType;
-            amount?: number;
-            isRemainder?: boolean;
-            providerOrTerminalQuery?: string;
+            method?: PaymentMethodType
+            amount?: number
+            isRemainder?: boolean
+            providerOrTerminalQuery?: string
           }>)
-        : [];
+        : []
 
       const needsTherapistLookup =
         Boolean(globalTherapistQuery) ||
-        rawServicesInput.some((s) => Boolean(s.therapistQuery?.trim()));
+        rawServicesInput.some((s) => Boolean(s.therapistQuery?.trim()))
 
-      const serviceScopeFilter = buildServiceScopeFilter(ctx.clinicUser);
+      const serviceScopeFilter = buildServiceScopeFilter(ctx.clinicUser)
 
       const [
         clinic,
@@ -2205,70 +2248,72 @@ export async function executeClinicTool(
             clientFeePercent: true,
           },
         }),
-      ]);
+      ])
 
-      const bestClient = clientMatches[0]?.item;
+      const bestClient = clientMatches[0]?.item
       if (!bestClient) {
         return {
           data: {
             error: `مراجعی نزدیک به «${clientQuery}» در کلینیک پیدا نشد. اگر مراجع جدید است و مشخصاتش را دارید، ابتدا ابزار prepare_create_client را همراه با followUpRequest (خلاصه خدمات و پرداخت‌ها) صدا بزنید.`,
           },
-        };
+        }
       }
 
-      const productById = new Map(allProducts.map((p) => [p.id, p]));
+      const productById = new Map(allProducts.map((p) => [p.id, p]))
 
       const resolveTherapist = (query?: string) => {
-        const q = (query || "").trim();
-        if (!q || therapists.length === 0) return undefined;
+        const q = (query || "").trim()
+        if (!q || therapists.length === 0) return undefined
         const tMatch = findBestMatches(
           q,
           therapists,
           (t) => t.user.fullName || "",
           0.55,
           1
-        )[0];
+        )[0]
         return tMatch
           ? {
               id: tMatch.item.id,
               name: tMatch.item.user.fullName || "پرسنل",
             }
-          : undefined;
-      };
+          : undefined
+      }
 
-      const defaultTherapist = resolveTherapist(globalTherapistQuery);
+      const defaultTherapist = resolveTherapist(globalTherapistQuery)
 
       const resolveExtraConsumable = (
         raw: RawExtraConsumable
       ): DraftServiceConsumable | { error: string } => {
-        const pq = String(raw.productQuery || "").trim();
-        if (!pq) return { error: "نام کالای مصرفی اضافی مشخص نیست." };
+        const pq = String(raw.productQuery || "").trim()
+        if (!pq) return { error: "نام کالای مصرفی اضافی مشخص نیست." }
         const matched = findBestMatches(
           pq,
           allProducts,
           (p) => `${p.name} ${p.code || ""}`,
           0.48,
           1
-        )[0]?.item;
+        )[0]?.item
         if (!matched) {
           return {
             error: `کالای مصرفی نزدیک به «${pq}» در انبار کلینیک یافت نشد.`,
-          };
+          }
         }
 
-        const rawQty = Number(raw.quantity);
-        const baseQty = Number.isFinite(rawQty) && rawQty > 0 ? rawQty : 1;
-        const hasPkg = Boolean(matched.packageUnit && matched.unitsPerPackage > 1);
-        const usePkg = raw.entryMode === "PACKAGE" && hasPkg;
+        const rawQty = Number(raw.quantity)
+        const baseQty = Number.isFinite(rawQty) && rawQty > 0 ? rawQty : 1
+        const hasPkg = Boolean(
+          matched.packageUnit && matched.unitsPerPackage > 1
+        )
+        const usePkg = raw.entryMode === "PACKAGE" && hasPkg
         const finalQty = usePkg
           ? roundQty(baseQty * matched.unitsPerPackage)
-          : roundQty(baseQty);
+          : roundQty(baseQty)
 
-        const defaultSellingPrice = matched.batches[0]?.sellingPrice ?? 0;
+        const defaultSellingPrice = matched.batches[0]?.sellingPrice ?? 0
         const sellingPrice =
           typeof raw.sellingPrice === "number" && raw.sellingPrice >= 0
             ? Math.round(raw.sellingPrice)
-            : defaultSellingPrice;
+            : defaultSellingPrice
 
         return {
           uid: crypto.randomUUID(),
@@ -2280,16 +2325,16 @@ export async function executeClinicTool(
           availableStock: matched.totalStock,
           isDefault: false,
           sourceLabel: "اضافی",
-        };
-      };
+        }
+      }
 
       // منطق مشابه ویزارد سایت: مصرفی دیفالت سطح دسته‌بندی خدمت فقط یک‌بار به ازای هر Service اضافه می‌شود
-      const appliedServiceCategoryIds = new Set<string>();
-      const resolvedServices: DraftServiceLineItem[] = [];
+      const appliedServiceCategoryIds = new Set<string>()
+      const resolvedServices: DraftServiceLineItem[] = []
 
       for (const rawSrv of rawServicesInput) {
-        const sq = String(rawSrv.serviceQuery || "").trim();
-        if (!sq) continue;
+        const sq = String(rawSrv.serviceQuery || "").trim()
+        if (!sq) continue
 
         const subMatch = findBestMatches(
           sq,
@@ -2297,35 +2342,35 @@ export async function executeClinicTool(
           (s) => `${s.service.title} ${s.title}`,
           0.5,
           3
-        )[0]?.item;
+        )[0]?.item
 
         if (!subMatch) {
           return {
             data: {
               error: `خدمتی نزدیک به «${sq}» در کاتالوگ کلینیک یافت نشد.`,
             },
-          };
+          }
         }
 
         const lineTherapist =
-          resolveTherapist(rawSrv.therapistQuery) ?? defaultTherapist;
+          resolveTherapist(rawSrv.therapistQuery) ?? defaultTherapist
 
         const linePrice =
           typeof rawSrv.customPrice === "number" && rawSrv.customPrice > 0
             ? Math.round(rawSrv.customPrice)
-            : subMatch.price;
+            : subMatch.price
 
         // ۱. ساخت مصرفی‌های دیفالت (سطح خدمت اصلی فقط یک‌بار + سطح زیرسرویس)
-        const defaultMap = new Map<string, DraftServiceConsumable>();
+        const defaultMap = new Map<string, DraftServiceConsumable>()
 
         if (!appliedServiceCategoryIds.has(subMatch.serviceId)) {
-          appliedServiceCategoryIds.add(subMatch.serviceId);
+          appliedServiceCategoryIds.add(subMatch.serviceId)
           for (const sdp of subMatch.service.defaultServiceProducts) {
-            const prod = productById.get(sdp.clinicProductId);
-            const sp = prod?.batches[0]?.sellingPrice ?? 0;
-            const prev = defaultMap.get(sdp.clinicProductId);
+            const prod = productById.get(sdp.clinicProductId)
+            const sp = prod?.batches[0]?.sellingPrice ?? 0
+            const prev = defaultMap.get(sdp.clinicProductId)
             if (prev) {
-              prev.quantity = roundQty(prev.quantity + sdp.quantity);
+              prev.quantity = roundQty(prev.quantity + sdp.quantity)
             } else {
               defaultMap.set(sdp.clinicProductId, {
                 uid: crypto.randomUUID(),
@@ -2337,17 +2382,17 @@ export async function executeClinicTool(
                 availableStock: prod?.totalStock ?? 0,
                 isDefault: true,
                 sourceLabel: "دیفالت خدمت",
-              });
+              })
             }
           }
         }
 
         for (const dp of subMatch.defaultProducts) {
-          const prod = productById.get(dp.clinicProductId);
-          const sp = prod?.batches[0]?.sellingPrice ?? 0;
-          const prev = defaultMap.get(dp.clinicProductId);
+          const prod = productById.get(dp.clinicProductId)
+          const sp = prod?.batches[0]?.sellingPrice ?? 0
+          const prev = defaultMap.get(dp.clinicProductId)
           if (prev) {
-            prev.quantity = roundQty(prev.quantity + dp.quantity);
+            prev.quantity = roundQty(prev.quantity + dp.quantity)
           } else {
             defaultMap.set(dp.clinicProductId, {
               uid: crypto.randomUUID(),
@@ -2359,21 +2404,21 @@ export async function executeClinicTool(
               availableStock: prod?.totalStock ?? 0,
               isDefault: true,
               sourceLabel: "دیفالت زیرسرویس",
-            });
+            })
           }
         }
 
         const lineConsumables: DraftServiceConsumable[] = Array.from(
           defaultMap.values()
-        );
+        )
 
         // ۲. مصرفی‌های اضافی اختصاصی این خدمت
         for (const extra of rawSrv.extraConsumables ?? []) {
-          const resolvedExtra = resolveExtraConsumable(extra);
+          const resolvedExtra = resolveExtraConsumable(extra)
           if ("error" in resolvedExtra) {
-            return { data: { error: resolvedExtra.error } };
+            return { data: { error: resolvedExtra.error } }
           }
-          lineConsumables.push(resolvedExtra);
+          lineConsumables.push(resolvedExtra)
         }
 
         resolvedServices.push({
@@ -2388,22 +2433,22 @@ export async function executeClinicTool(
           therapistName: lineTherapist?.name,
           attributes: parseAttributes(subMatch.attributes),
           consumables: lineConsumables,
-        });
+        })
       }
 
       if (resolvedServices.length === 0) {
         return {
           data: { error: "هیچ خدمت معتبری برای ثبت در فاکتور یافت نشد." },
-        };
+        }
       }
 
       // ۳. مصرفی‌های اضافی کلی فاکتور روی اولین ردیف خدمت قرار می‌گیرند (مثل ساختار ویزارد)
       for (const extra of globalExtraConsumables) {
-        const resolvedExtra = resolveExtraConsumable(extra);
+        const resolvedExtra = resolveExtraConsumable(extra)
         if ("error" in resolvedExtra) {
-          return { data: { error: resolvedExtra.error } };
+          return { data: { error: resolvedExtra.error } }
         }
-        resolvedServices[0].consumables.push(resolvedExtra);
+        resolvedServices[0].consumables.push(resolvedExtra)
       }
 
       const calcServiceLines = resolvedServices.map((s) => ({
@@ -2413,7 +2458,7 @@ export async function executeClinicTool(
           quantity: c.quantity,
           sellingPrice: c.sellingPrice,
         })),
-      }));
+      }))
 
       const preCalc = calculateInvoiceFinancials({
         services: calcServiceLines,
@@ -2429,48 +2474,48 @@ export async function executeClinicTool(
         creditProviders,
         clientWalletBalance: bestClient.walletBalance,
         hasActiveTerminals: terminals.length > 0,
-      });
+      })
 
       const fixedSum = rawPayments.reduce((sum, p) => {
-        if (p.isRemainder) return sum;
-        const amt = Number(p.amount) || 0;
-        return sum + (amt > 0 ? Math.round(amt) : 0);
-      }, 0);
+        if (p.isRemainder) return sum
+        const amt = Number(p.amount) || 0
+        return sum + (amt > 0 ? Math.round(amt) : 0)
+      }, 0)
 
       if (
         !rawPayments.some((p) => p.isRemainder) &&
         fixedSum > preCalc.baseTotalBeforeCreditFee &&
         depositAmount === 0
       ) {
-        depositAmount = fixedSum - preCalc.baseTotalBeforeCreditFee;
+        depositAmount = fixedSum - preCalc.baseTotalBeforeCreditFee
       }
 
       const baseTotal =
         preCalc.baseTotalBeforeCreditFee +
-        (depositAmount > 0 && preCalc.depositAmount === 0 ? depositAmount : 0);
-      let remainingPrincipal = Math.max(0, baseTotal - fixedSum);
-      const resolvedPayments: DraftPaymentItem[] = [];
+        (depositAmount > 0 && preCalc.depositAmount === 0 ? depositAmount : 0)
+      let remainingPrincipal = Math.max(0, baseTotal - fixedSum)
+      const resolvedPayments: DraftPaymentItem[] = []
 
       for (const p of rawPayments) {
         const method: PaymentMethodType =
           p.method &&
           ["CASH", "POS", "CARD_TO_CARD", "WALLET", "CREDIT"].includes(p.method)
             ? p.method
-            : "CASH";
+            : "CASH"
 
         const amount = p.isRemainder
           ? remainingPrincipal
-          : Math.round(Number(p.amount) || 0);
-        if (p.isRemainder) remainingPrincipal = 0;
-        if (amount <= 0) continue;
+          : Math.round(Number(p.amount) || 0)
+        if (p.isRemainder) remainingPrincipal = 0
+        if (amount <= 0) continue
 
         const item: DraftPaymentItem = {
           paymentMethod: method,
           amount,
-        };
+        }
 
         if (method === "POS" && terminals.length > 0) {
-          const q = (p.providerOrTerminalQuery || "").trim();
+          const q = (p.providerOrTerminalQuery || "").trim()
           const matchedTerminal = q
             ? findBestMatches(
                 q,
@@ -2479,26 +2524,26 @@ export async function executeClinicTool(
                 0.45,
                 1
               )[0]?.item
-            : terminals[0];
+            : terminals[0]
           if (matchedTerminal) {
-            item.terminalId = matchedTerminal.id;
-            item.terminalName = `${matchedTerminal.name} (${matchedTerminal.bankAccount.bankName})`;
+            item.terminalId = matchedTerminal.id
+            item.terminalName = `${matchedTerminal.name} (${matchedTerminal.bankAccount.bankName})`
           }
         }
 
         if (method === "CREDIT" && creditProviders.length > 0) {
-          const q = (p.providerOrTerminalQuery || "").trim();
+          const q = (p.providerOrTerminalQuery || "").trim()
           const matchedProvider = q
             ? findBestMatches(q, creditProviders, (c) => c.title, 0.45, 1)[0]
                 ?.item
-            : creditProviders[0];
+            : creditProviders[0]
           if (matchedProvider) {
-            item.creditProviderId = matchedProvider.id;
-            item.creditProviderTitle = matchedProvider.title;
+            item.creditProviderId = matchedProvider.id
+            item.creditProviderTitle = matchedProvider.title
           }
         }
 
-        resolvedPayments.push(item);
+        resolvedPayments.push(item)
       }
 
       const finalCalc = calculateInvoiceFinancials({
@@ -2520,31 +2565,31 @@ export async function executeClinicTool(
         creditProviders,
         clientWalletBalance: bestClient.walletBalance,
         hasActiveTerminals: terminals.length > 0,
-      });
+      })
 
       const enrichedPayments: DraftPaymentItem[] = resolvedPayments.map(
         (p, idx) => {
-          const cb = finalCalc.creditBreakdown[idx];
+          const cb = finalCalc.creditBreakdown[idx]
           return cb
             ? {
                 ...p,
                 creditClientFee: cb.clientFee,
                 creditTotalCharge: cb.totalCharge,
               }
-            : p;
+            : p
         }
-      );
+      )
 
       const clientName =
-        bestClient.fullName || bestClient.user.fullName || "بدون نام";
+        bestClient.fullName || bestClient.user.fullName || "بدون نام"
       const servicesDisplayTitle = resolvedServices
         .map((s) => `${s.serviceTitle} - ${s.subServiceTitle}`)
-        .join(" + ");
+        .join(" + ")
 
       const totalConsumablesCount = resolvedServices.reduce(
         (sum, s) => sum + s.consumables.length,
         0
-      );
+      )
 
       const draftAction: DraftAction = {
         type: "CREATE_SERVICE",
@@ -2577,7 +2622,7 @@ export async function executeClinicTool(
           description,
           payments: enrichedPayments,
         },
-      };
+      }
 
       return {
         data: {
@@ -2611,17 +2656,32 @@ export async function executeClinicTool(
           payments: enrichedPayments,
         },
         draftAction,
-      };
+      }
     }
     case "list_clinic_services": {
-      return executeListClinicServices(args, ctx);
+      return executeListClinicServices(args, ctx)
     }
 
     case "prepare_upsert_service_catalog": {
-      return executePrepareUpsertServiceCatalog(args, ctx);
+      return executePrepareUpsertServiceCatalog(args, ctx)
+    }
+    case "search_appointments": {
+      return executeSearchAppointments(args, ctx);
+    }
+
+    case "get_available_appointment_slots": {
+      return executeGetAvailableAppointmentSlots(args, ctx);
+    }
+
+    case "prepare_create_appointment": {
+      return executePrepareCreateAppointment(args, ctx);
+    }
+
+    case "prepare_cancel_appointment": {
+      return executePrepareCancelAppointment(args, ctx);
     }
 
     default:
-      return { data: { error: `ابزار ${name} یافت نشد.` } };
+      return { data: { error: `ابزار ${name} یافت نشد.` } }
   }
 }

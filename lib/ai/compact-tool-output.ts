@@ -101,6 +101,29 @@ export function compactToolResult(toolName: string, data: unknown): unknown {
       });
     }
 
+    case "search_appointments": {
+      const list = Array.isArray(data.appointments) ? data.appointments : [];
+      return stripEmptyFields({
+        rangeLabel: data.rangeLabel,
+        count: data.count,
+        appointments: list.slice(0, 15),
+      });
+    }
+
+    case "get_available_appointment_slots": {
+      const slots = Array.isArray(data.slots) ? data.slots : [];
+      return stripEmptyFields({
+        dateJalali: data.dateJalali,
+        service: data.service,
+        therapist: data.therapist,
+        space: data.space,
+        availableCount: data.availableCount,
+        slots: slots.slice(0, 15),
+        blockingReasons: data.blockingReasons,
+        eligibleTherapists: data.eligibleTherapists,
+      });
+    }
+
     case "search_inventory_products": {
       const list = Array.isArray(data.products) ? data.products : [];
       const maxItems = 15;

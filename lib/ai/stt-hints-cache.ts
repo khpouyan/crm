@@ -100,7 +100,8 @@ export async function getClinicSttPromptHints(params: {
   const needTodayClients =
     !hasDomainFilter ||
     domains.includes("CLIENTS") ||
-    domains.includes("INVOICE");
+    domains.includes("INVOICE") ||
+    domains.includes("APPOINTMENTS");
 
   const entry = getOrCreateCacheEntry(clinicId);
   const now = Date.now();
@@ -247,6 +248,10 @@ export async function getClinicSttPromptHints(params: {
         ...sb.products.slice(0, 8),
         ...sb.staff.slice(0, 4)
       );
+    }
+    if (domains.includes("APPOINTMENTS") && sb) {
+      candidateTerms.push(...sb.services.slice(0, 8), ...sb.staff.slice(0, 6));
+      if (tb) candidateTerms.push(...tb.clients.slice(0, 8));
     }
   }
 

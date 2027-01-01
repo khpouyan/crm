@@ -1,7 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { AiModelKind, ServiceTimingMode } from "@prisma/client";
+import {
+  AiModelKind,
+  AppointmentBookingSource,
+  AppointmentStatus,
+  ServiceTimingMode,
+} from "@prisma/client";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
@@ -16,11 +21,17 @@ import {
   stockInBatchAction,
   stockOutProductAction,
 } from "@/app/clinic-dashboard/(dashboard)/inventory/actions";
+import {
+  upsertAppointmentAction,
+  updateAppointmentStatusAction,
+  type UpsertAppointmentResult,
+} from "@/app/clinic-dashboard/(dashboard)/calendar/actions";
 import type {
   DraftPaymentItem,
   DraftServiceLineItem,
 } from "@/lib/ai/clinic-tools";
 import type { DraftServiceCatalogPayload } from "@/lib/ai/service-catalog-tools";
+import type { DraftCreateAppointmentPayload } from "@/lib/ai/appointment-tools";
 
 /**
  * ذخیره مدل‌های صوتی و تحلیلی منتخب کلینیک (فقط از میان مدل‌های فعال پنل ادمین)
@@ -117,7 +128,7 @@ export async function updateClinicAiModelsAction(input: {
 }
 
 /**
- * دریافت مانده لحظه‌ای کیف پول واحد کلینیک (برای همگام‌سازی پس از توقف پردازش)
+ * دریافت مانده لحظه‌ای کیف پول واحد کلینیک
  */
 export async function getClinicAiWalletBalanceAction() {
   try {
@@ -313,7 +324,7 @@ export async function confirmAiStockOut(input: {
 }
 
 /**
- * تعریف یا ویرایش اتمیک خدمت اصلی و زیرسرویس‌های مطب با قوانین امنیتی یکسان با services/actions.ts
+ * تعریف یا ویرایش اتمیک خدمت اصلی و زیرسرویس‌های مطب
  */
 export async function confirmAiUpsertServiceCatalog(
   input: DraftServiceCatalogPayload
@@ -391,7 +402,6 @@ export async function confirmAiUpsertServiceCatalog(
     Math.max(0, Math.floor(Number(input.restAfterMinutes) || 0))
   );
 
-  // اعتبارسنجی چندمستاجری تمام کالاهای مصرفی ارسالی
   const allRequestedProductIds = Array.from(
     new Set([
       ...input.defaultProducts.map((p) => p.clinicProductId),
@@ -625,4 +635,50 @@ export async function confirmAiUpsertServiceCatalog(
       error: err instanceof Error ? err.message : "خطا در ذخیره کاتالوگ خدمات.",
     };
   }
+}
+
+/**
+ * اتصال مستقیم به هسته رسمی ثبت / ویرایش نوبت کلینیک (با بررسی شیفت، اتاق، تداخل و اعلان)
+ */
+export async function confirmAiUpsertAppointment(
+  input: DraftCreateAppointmentPayload
+): Promise<UpsertAppointmentResult> {
+  const res = await upsertAppointmentAction({
+    id: input.appointmentId,
+    clientId: input.clientId,
+    serviceId: input.serviceId,
+    subServiceId: input.subServiceId ?? null,
+    therapistId: input.therapistId ?? null,
+    spaceId: input.spaceId ?? null,
+    dateInput: input.dateIso,
+    startTime: input.startTime,
+    bookingSource: AppointmentBookingSource.MANUAL,
+    status: AppointmentStatus.CONFIRMED,
+    allowManualOverride: Boolean(input.allowManualOverride),
+    overrideReason: input.allowManualOverride
+      ? input.overrideReason?.trim() || "ثبت از طریق دستیار هوشمند با هماهنگی ویژه"
+      : null,
+    notes: input.notes?.trim() || null,
+  });
+
+  if (res.success) {
+    const ctx = await getCurrentClinicContext();
+    if (ctx) invalidateClinicSttHintsCache(ctx.clinicId);
+  }
+
+  return res;
+}
+
+/**
+ * اتصال مستقیم به هسته رسمی لغو نوبت (همراه با اعمال قوانین بیعانه و ارسال اعلان)
+ */
+export async function confirmAiCancelAppointment(input: {
+  appointmentId: string;
+  cancellationReason?: string;
+}): Promise<{ success: boolean; error?: string }> {
+  return updateAppointmentStatusAction({
+    appointmentId: input.appointmentId,
+    status: AppointmentStatus.CANCELED,
+    cancellationReason: input.cancellationReason || "لغو توسط کلینیک",
+  });
 }

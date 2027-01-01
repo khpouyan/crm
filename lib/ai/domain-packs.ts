@@ -9,7 +9,8 @@ export type AiDomainKey =
   | "CLIENTS"
   | "INVOICE"
   | "INVENTORY"
-  | "CATALOG";
+  | "CATALOG"
+  | "APPOINTMENTS";
 
 export type ClinicAiOptimizationMode = "AUTO" | "MANUAL" | "FULL";
 
@@ -38,6 +39,7 @@ export const ALL_AI_DOMAINS: AiDomainKey[] = [
   "INVOICE",
   "INVENTORY",
   "CATALOG",
+  "APPOINTMENTS",
 ];
 
 export const DEFAULT_CLINIC_AI_CONFIG: ClinicAiConfig = {
@@ -70,10 +72,10 @@ export interface DomainPackSummary {
 export const AI_DOMAIN_PACKS: Record<AiDomainKey, AiDomainPackDefinition> = {
   REPORTS: {
     key: "REPORTS",
-    title: "گزارش‌ها و نوبت‌ها",
+    title: "گزارش‌ها",
     shortTitle: "گزارش‌ها",
     description:
-      "گزارش درآمد و سود خالص (با کسر مصرفی‌ها)، کمیسیون و پرکیس پرسنل، نوبت‌ها و گزارش فروش/مصرف کالاها",
+      "گزارش درآمد و سود خالص (با کسر مصرفی‌ها)، کمیسیون و پرکیس پرسنل، نوبت‌های امروز و گزارش فروش/مصرف کالاها",
     toolNames: [
       "get_financial_summary",
       "get_staff_commission_report",
@@ -81,7 +83,7 @@ export const AI_DOMAIN_PACKS: Record<AiDomainKey, AiDomainPackDefinition> = {
       "get_inventory_sales_report",
       "get_inventory_service_usage",
     ],
-    promptRules: `- درباره گزارش‌ها و نوبت‌ها:
+    promptRules: `- درباره گزارش‌ها:
   1. برای گزارش درآمد، تعداد فاکتور و سود خالص از get_financial_summary و برای نوبت‌های امروز/فردا از get_today_appointments استفاده کن.
   2. در گزارش سود (get_financial_summary)، تفکیک درآمد خدمات، هزینه خرید کالاهای مصرفی خدمات (و در صورت غیرصفر بودن: تخفیف‌ها، ضایعات/خروج دستی انبار، کارمزد اعتباری) و سود خالص نهایی پس از کسر مصرفی‌ها را شفاف اعلام کن.
   3. برای گزارش کمیسیون، پرکیس و سهم درمانگر/دستیار/معرف/کلینیک از get_staff_commission_report استفاده کن و سهم هر پرسنل و جمع سهم پرسنل و کلینیک را کوتاه و شفاف گزارش بده.
@@ -98,7 +100,7 @@ export const AI_DOMAIN_PACKS: Record<AiDomainKey, AiDomainPackDefinition> = {
   1. هرگز مقدار nickname را از خودت حدس نزن یا پر نکن؛ فقط وقتی کاربر صراحتا گفته باشد ارسال کن.
   2. اگر ابزار status: "NEEDS_NICKNAME" برگرداند، فقط در یک جمله کوتاه اسم مستعار مراجع جدید را بپرس و هیچ سوال دیگری درباره شماره، کد ملی، تاریخ تولد، جنسیت، معرف یا توضیحات نپرس.
   3. به محض دریافت اسم مستعار، بلافاصله دوباره prepare_create_client را با حفظ تمام اطلاعات قبلی تاریخچه (از جمله followUpRequest) + nickname جدید صدا بزن.
-  4. مهم: اگر کاربر هم‌زمان با ساخت پرونده، درخواست انجام خدمت/فاکتور هم گفته (مثلاً «بوتاکس و لیزر هم زد»)، حتماً خلاصه دقیق خدمات، درمانگر، مصرفی اضافی و پرداخت‌ها را در فیلد followUpRequest بفرست تا بلافاصله پس از تایید پرونده، پیش‌نویس فاکتور خودکار آماده شود.`,
+  4. مهم: اگر کاربر هم‌زمان با ساخت پرونده، درخواست انجام خدمت/فاکتور یا رزرو نوبت هم گفته، خلاصه دقیق مرحله بعدی را در فیلد followUpRequest بفرست تا بلافاصله پس از تایید پرونده، پیش‌نویس مرحله بعدی خودکار آماده شود.`,
   },
   INVOICE: {
     key: "INVOICE",
@@ -145,6 +147,25 @@ export const AI_DOMAIN_PACKS: Record<AiDomainKey, AiDomainPackDefinition> = {
   2. برای تعریف خدمت جدید (همراه با زیرسرویس‌ها)، ویرایش خدمت موجود یا افزودن/تغییر قیمت زیرسرویس‌ها از prepare_upsert_service_catalog استفاده کن تا کارت تایید قابل ویرایش نمایش داده شود.
   3. اگر کاربر برای خدمت جدید هم‌زمان چند زیرسرویس با قیمت گفت، همه را یکجا در آرایه subServices بفرست.`,
   },
+  APPOINTMENTS: {
+    key: "APPOINTMENTS",
+    title: "نوبت‌دهی و تقویم",
+    shortTitle: "نوبت‌دهی",
+    description:
+      "استعلام وقت خالی، جستجو، ثبت، جابه‌جایی و لغو نوبت مراجعین متصل به شیفت پرسنل و اتاق‌ها",
+    toolNames: [
+      "search_clients",
+      "search_appointments",
+      "get_available_appointment_slots",
+      "prepare_create_appointment",
+      "prepare_cancel_appointment",
+    ],
+    promptRules: `- درباره نوبت‌دهی و تقویم (APPOINTMENTS):
+  1. برای دیدن نوبت‌های یک روز، بازه زمانی یا یک مراجع/درمانگر از search_appointments و برای بررسی ساعت‌های خالی از get_available_appointment_slots استفاده کن.
+  2. برای ثبت نوبت جدید یا جابه‌جایی نوبت از prepare_create_appointment و برای لغو نوبت از prepare_cancel_appointment استفاده کن.
+  3. ساعت‌های فارسی مثل «۴ عصر» یا «۵ بعدازظهر» را به فرمت ۲۴ ساعته (16:00، 17:00) و برای «امروز/فردا/پس‌فردا» از dayOffset (0/1/2) استفاده کن.
+  4. اگر در ثبت نوبت مراجع پرونده نداشت و مشخصاتش را کاربر گفته بود، با prepare_create_client (همراه با followUpRequest شامل جزئیات نوبت) پرونده بساز.`,
+  },
 };
 
 export const LOAD_DOMAIN_META_TOOL: ChatCompletionTool = {
@@ -152,7 +173,7 @@ export const LOAD_DOMAIN_META_TOOL: ChatCompletionTool = {
   function: {
     name: "load_domain_tools",
     description:
-      "باز کردن ابزارهای بخش مورد نیاز در صورت نبود ابزار مناسب در لیست فعلی (REPORTS=گزارش مالی/کمیسیون/نوبت/فروش انبار، CLIENTS=جستجو/ثبت پرونده، INVOICE=ثبت خدمت و فاکتور، INVENTORY=موجودی/ورود/خروج/تعریف کالای انبار، CATALOG=تعریف و ویرایش سرویس‌ها و زیرسرویس‌های مطب).",
+      "باز کردن ابزارهای بخش مورد نیاز در صورت نبود ابزار مناسب در لیست فعلی (REPORTS=گزارش مالی/کمیسیون/فروش انبار، CLIENTS=جستجو/ثبت پرونده، INVOICE=ثبت خدمت و فاکتور، INVENTORY=موجودی/ورود/خروج/تعریف کالای انبار، CATALOG=تعریف و ویرایش سرویس‌های مطب، APPOINTMENTS=نوبت‌دهی/وقت خالی/ثبت و لغو نوبت).",
     parameters: {
       type: "object",
       properties: {
@@ -160,7 +181,14 @@ export const LOAD_DOMAIN_META_TOOL: ChatCompletionTool = {
           type: "array",
           items: {
             type: "string",
-            enum: ["REPORTS", "CLIENTS", "INVOICE", "INVENTORY", "CATALOG"],
+            enum: [
+              "REPORTS",
+              "CLIENTS",
+              "INVOICE",
+              "INVENTORY",
+              "CATALOG",
+              "APPOINTMENTS",
+            ],
           },
           description: "لیست بخش‌های مورد نیاز برای انجام درخواست کاربر",
         },
@@ -310,7 +338,7 @@ export function buildClinicSystemPrompt(params: {
   const hasAll = orderedDomains.length === ALL_AI_DOMAINS.length;
   const fallbackInstruction =
     !hasAll && params.allowAutoFallback
-      ? `- اگر ابزار مناسب درخواست کاربر در لیست فعلی نبود، بلافاصله ابزار load_domain_tools را با بخش مناسب صدا بزن (REPORTS/CLIENTS/INVOICE/INVENTORY/CATALOG) تا ابزارهای آن بخش فعال شوند.`
+      ? `- اگر ابزار مناسب درخواست کاربر در لیست فعلی نبود، بلافاصله ابزار load_domain_tools را با بخش مناسب صدا بزن (REPORTS/CLIENTS/INVOICE/INVENTORY/CATALOG/APPOINTMENTS) تا ابزارهای آن بخش فعال شوند.`
       : !hasAll && params.strictManualMode
       ? `- فقط ابزارهای بخش‌های انتخاب‌شده توسط کاربر (${
           orderedDomains.length > 0
@@ -402,9 +430,6 @@ const DOMAIN_KEYWORDS: Record<AiDomainKey, KeywordRule> = {
       "سود",
       "آمار",
       "امار",
-      "نوبت",
-      "نوبتها",
-      "نوبت ها",
       "فروش کالا",
       "مصرف کالا",
       "عملکرد",
@@ -426,7 +451,7 @@ const DOMAIN_KEYWORDS: Record<AiDomainKey, KeywordRule> = {
       "سهم کلینیک",
       "کارکرد پرسنل",
     ],
-    medium: ["امروز", "فردا", "هفته", "ماه", "خلاصه", "رزرو", "مجموع"],
+    medium: ["امروز", "هفته", "ماه", "خلاصه", "مجموع"],
   },
   CLIENTS: {
     strong: [
@@ -557,6 +582,35 @@ const DOMAIN_KEYWORDS: Record<AiDomainKey, KeywordRule> = {
     ],
     medium: ["زیرسرویس", "زیر سرویس", "تعرفه", "مدت زمان", "اتاق خصوصی"],
   },
+  APPOINTMENTS: {
+    strong: [
+      "نوبت",
+      "نوبتها",
+      "نوبت ها",
+      "نوبت دهی",
+      "ثبت نوبت",
+      "رزرو نوبت",
+      "رزرو وقت",
+      "وقت خالی",
+      "تایم خالی",
+      "ساعت خالی",
+      "لغو نوبت",
+      "کنسل نوبت",
+      "کنسل کردن نوبت",
+      "جابجایی نوبت",
+      "تغییر نوبت",
+      "نوبت جدید",
+      "وقت بذار",
+      "وقت بگذار",
+      "وقت بگیر",
+      "نوبت بذار",
+      "نوبت بگذار",
+      "نوبت بگیر",
+      "نوبت بزن",
+      "تقویم",
+    ],
+    medium: ["رزرو", "ساعت", "فردا", "پس فردا", "اتاق", "شیفت", "وقت"],
+  },
 };
 
 const NORMALIZED_KEYWORDS: Record<
@@ -583,6 +637,10 @@ const NORMALIZED_KEYWORDS: Record<
     strong: DOMAIN_KEYWORDS.CATALOG.strong.map(normalizePersianText),
     medium: DOMAIN_KEYWORDS.CATALOG.medium.map(normalizePersianText),
   },
+  APPOINTMENTS: {
+    strong: DOMAIN_KEYWORDS.APPOINTMENTS.strong.map(normalizePersianText),
+    medium: DOMAIN_KEYWORDS.APPOINTMENTS.medium.map(normalizePersianText),
+  },
 };
 
 /**
@@ -603,6 +661,7 @@ export function detectDomainsFromMessage(
     INVOICE: 0,
     INVENTORY: 0,
     CATALOG: 0,
+    APPOINTMENTS: 0,
   };
 
   for (const domain of ALL_AI_DOMAINS) {
