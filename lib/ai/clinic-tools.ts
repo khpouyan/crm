@@ -14,6 +14,12 @@ import {
 } from "@/lib/localization/iranian-mobile";
 import { formatDate, toShamsi } from "@/lib/localization/persian-date";
 import { executeStaffCommissionReport } from "@/lib/ai/commission-report";
+import {
+  executeListClinicServices,
+  executePrepareUpsertServiceCatalog,
+  type DraftServiceCatalogPayload,
+} from "@/lib/ai/service-catalog-tools";
+export type { DraftServiceCatalogPayload } from "@/lib/ai/service-catalog-tools";
 export interface ClinicToolContext {
   clinicId: string;
   clinicUserId: string;
@@ -170,6 +176,12 @@ export type DraftAction =
         sellingPrice?: number;
         reason: string;
       };
+    }
+    | {
+      type: "UPSERT_SERVICE_CATALOG";
+      title: string;
+      summary: string;
+      payload: DraftServiceCatalogPayload;
     };
 
 export interface ToolExecutionResult {
@@ -2600,6 +2612,13 @@ export async function executeClinicTool(
         },
         draftAction,
       };
+    }
+    case "list_clinic_services": {
+      return executeListClinicServices(args, ctx);
+    }
+
+    case "prepare_upsert_service_catalog": {
+      return executePrepareUpsertServiceCatalog(args, ctx);
     }
 
     default:

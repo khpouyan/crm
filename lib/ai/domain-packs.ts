@@ -4,7 +4,12 @@ import type { ChatCompletionTool } from "openai/resources/chat/completions";
 import { CLINIC_INTERNAL_TOOLS } from "@/lib/ai/clinic-tools";
 import { normalizePersianText } from "@/lib/ai/fuzzy-match";
 
-export type AiDomainKey = "REPORTS" | "CLIENTS" | "INVOICE" | "INVENTORY";
+export type AiDomainKey =
+  | "REPORTS"
+  | "CLIENTS"
+  | "INVOICE"
+  | "INVENTORY"
+  | "CATALOG";
 
 export type ClinicAiOptimizationMode = "AUTO" | "MANUAL" | "FULL";
 
@@ -32,6 +37,7 @@ export const ALL_AI_DOMAINS: AiDomainKey[] = [
   "CLIENTS",
   "INVOICE",
   "INVENTORY",
+  "CATALOG",
 ];
 
 export const DEFAULT_CLINIC_AI_CONFIG: ClinicAiConfig = {
@@ -127,6 +133,18 @@ export const AI_DOMAIN_PACKS: Record<AiDomainKey, AiDomainPackDefinition> = {
   3. در prepare_stock_in فیلد purchasePrice قیمت هر واحد یا هر بسته است، نه جمع کل؛ اگر کاربر جمع کل گفت بر تعداد تقسیم کن و اگر نگفت خالی بگذار.
   4. اگر prepare_create_product وضعیت ALREADY_EXISTS برگرداند، بپرس قصد شارژ موجودی دارد یا ویرایش مشخصات کالا.`,
   },
+  CATALOG: {
+    key: "CATALOG",
+    title: "خدمات و تعرفه مطب",
+    shortTitle: "خدمات مطب",
+    description:
+      "مشاهده، تعریف و ویرایش سرویس‌ها و زیرسرویس‌های مطب (قیمت، مدت زمان، مالیات و مصرفی‌های پیش‌فرض)",
+    toolNames: ["list_clinic_services", "prepare_upsert_service_catalog"],
+    promptRules: `- درباره تعریف و مدیریت خدمات مطب (CATALOG):
+  1. برای مشاهده لیست یا تعرفه خدمات موجود از list_clinic_services استفاده کن.
+  2. برای تعریف خدمت جدید (همراه با زیرسرویس‌ها)، ویرایش خدمت موجود یا افزودن/تغییر قیمت زیرسرویس‌ها از prepare_upsert_service_catalog استفاده کن تا کارت تایید قابل ویرایش نمایش داده شود.
+  3. اگر کاربر برای خدمت جدید هم‌زمان چند زیرسرویس با قیمت گفت، همه را یکجا در آرایه subServices بفرست.`,
+  },
 };
 
 export const LOAD_DOMAIN_META_TOOL: ChatCompletionTool = {
@@ -134,7 +152,7 @@ export const LOAD_DOMAIN_META_TOOL: ChatCompletionTool = {
   function: {
     name: "load_domain_tools",
     description:
-      "باز کردن ابزارهای بخش مورد نیاز در صورت نبود ابزار مناسب در لیست فعلی (REPORTS=گزارش مالی/کمیسیون/نوبت/فروش انبار، CLIENTS=جستجو/ثبت پرونده، INVOICE=ثبت خدمت و فاکتور، INVENTORY=موجودی/ورود/خروج/تعریف کالای انبار).",
+      "باز کردن ابزارهای بخش مورد نیاز در صورت نبود ابزار مناسب در لیست فعلی (REPORTS=گزارش مالی/کمیسیون/نوبت/فروش انبار، CLIENTS=جستجو/ثبت پرونده، INVOICE=ثبت خدمت و فاکتور، INVENTORY=موجودی/ورود/خروج/تعریف کالای انبار، CATALOG=تعریف و ویرایش سرویس‌ها و زیرسرویس‌های مطب).",
     parameters: {
       type: "object",
       properties: {
@@ -142,7 +160,7 @@ export const LOAD_DOMAIN_META_TOOL: ChatCompletionTool = {
           type: "array",
           items: {
             type: "string",
-            enum: ["REPORTS", "CLIENTS", "INVOICE", "INVENTORY"],
+            enum: ["REPORTS", "CLIENTS", "INVOICE", "INVENTORY", "CATALOG"],
           },
           description: "لیست بخش‌های مورد نیاز برای انجام درخواست کاربر",
         },
@@ -292,7 +310,7 @@ export function buildClinicSystemPrompt(params: {
   const hasAll = orderedDomains.length === ALL_AI_DOMAINS.length;
   const fallbackInstruction =
     !hasAll && params.allowAutoFallback
-      ? `- اگر ابزار مناسب درخواست کاربر در لیست فعلی نبود، بلافاصله ابزار load_domain_tools را با بخش مناسب صدا بزن (REPORTS/CLIENTS/INVOICE/INVENTORY) تا ابزارهای آن بخش فعال شوند.`
+      ? `- اگر ابزار مناسب درخواست کاربر در لیست فعلی نبود، بلافاصله ابزار load_domain_tools را با بخش مناسب صدا بزن (REPORTS/CLIENTS/INVOICE/INVENTORY/CATALOG) تا ابزارهای آن بخش فعال شوند.`
       : !hasAll && params.strictManualMode
       ? `- فقط ابزارهای بخش‌های انتخاب‌شده توسط کاربر (${
           orderedDomains.length > 0
@@ -507,6 +525,38 @@ const DOMAIN_KEYWORDS: Record<AiDomainKey, KeywordRule> = {
       "واحد مصرف",
     ],
   },
+  CATALOG: {
+    strong: [
+      "تعریف خدمت",
+      "تعریف سرویس",
+      "ساخت خدمت",
+      "ساخت سرویس",
+      "ایجاد خدمت",
+      "ایجاد سرویس",
+      "خدمت جدید",
+      "سرویس جدید",
+      "زیرسرویس جدید",
+      "زیر سرویس جدید",
+      "افزودن سرویس",
+      "افزودن خدمت",
+      "افزودن زیرسرویس",
+      "اضافه کردن سرویس",
+      "اضافه کردن خدمت",
+      "اضافه کردن زیرسرویس",
+      "ویرایش سرویس",
+      "ویرایش خدمت",
+      "ویرایش زیرسرویس",
+      "تغییر قیمت",
+      "لیست خدمات",
+      "لیست سرویس",
+      "کاتالوگ خدمات",
+      "تعرفه خدمات",
+      "تعرفه سرویس",
+      "مصرفی پیش فرض",
+      "مصرفی دیفالت",
+    ],
+    medium: ["زیرسرویس", "زیر سرویس", "تعرفه", "مدت زمان", "اتاق خصوصی"],
+  },
 };
 
 const NORMALIZED_KEYWORDS: Record<
@@ -529,6 +579,10 @@ const NORMALIZED_KEYWORDS: Record<
     strong: DOMAIN_KEYWORDS.INVENTORY.strong.map(normalizePersianText),
     medium: DOMAIN_KEYWORDS.INVENTORY.medium.map(normalizePersianText),
   },
+  CATALOG: {
+    strong: DOMAIN_KEYWORDS.CATALOG.strong.map(normalizePersianText),
+    medium: DOMAIN_KEYWORDS.CATALOG.medium.map(normalizePersianText),
+  },
 };
 
 /**
@@ -548,6 +602,7 @@ export function detectDomainsFromMessage(
     CLIENTS: 0,
     INVOICE: 0,
     INVENTORY: 0,
+    CATALOG: 0,
   };
 
   for (const domain of ALL_AI_DOMAINS) {

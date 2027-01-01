@@ -22,8 +22,8 @@ interface ClinicHintsCacheEntry {
   todayBucket?: TodayClientsBucket;
 }
 
-const STATIC_TTL_MS = 10 * 60 * 1000; // ۱۰ دقیقه برای خدمات، کالاها، پرسنل و درگاه‌ها
-const TODAY_CLIENTS_TTL_MS = 2 * 60 * 1000; // ۲ دقیقه برای مراجعین نوبت‌دار امروز
+const STATIC_TTL_MS = 10 * 60 * 1000;
+const TODAY_CLIENTS_TTL_MS = 2 * 60 * 1000;
 const MAX_CACHED_CLINICS = 200;
 
 const clinicHintsCache = new Map<string, ClinicHintsCacheEntry>();
@@ -87,11 +87,6 @@ export function invalidateClinicSttHintsCache(clinicId: string): void {
   clinicHintsCache.delete(clinicId);
 }
 
-/**
- * دریافت فشرده و کش‌شده واژگان تخصصی کلینیک برای بهبود دقت STT
- * - حذف ۶ کوئری تکراری دیتابیس در هر درخواست صوتی
- * - فیلتر واژگان بر اساس بخش انتخاب‌شده و بودجه سخت‌گیرانه‌تر برای مدل‌های توکنی (مثل Gemini)
- */
 export async function getClinicSttPromptHints(params: {
   clinicId: string;
   pricingUnit: AiPricingUnit;
@@ -207,7 +202,6 @@ export async function getClinicSttPromptHints(params: {
   const tb = entry.todayBucket;
   const isTokenBased = pricingUnit === AiPricingUnit.PER_1M_TOKENS;
 
-  // بودجه کوتاه‌تر برای مدل‌های صوتی توکنی (جلوگیری از افزایش توکن ورودی صدا)
   const maxTerms = isTokenBased ? 18 : 34;
   const maxChars = isTokenBased ? 240 : 450;
 
@@ -246,6 +240,13 @@ export async function getClinicSttPromptHints(params: {
     }
     if (domains.includes("REPORTS") && sb) {
       candidateTerms.push(...sb.services.slice(0, 6), ...sb.staff.slice(0, 4));
+    }
+    if (domains.includes("CATALOG") && sb) {
+      candidateTerms.push(
+        ...sb.services.slice(0, 10),
+        ...sb.products.slice(0, 8),
+        ...sb.staff.slice(0, 4)
+      );
     }
   }
 

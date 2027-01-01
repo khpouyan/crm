@@ -23,6 +23,19 @@ const EXTRA_CONSUMABLES_SCHEMA = {
   },
 } as const;
 
+const CATALOG_DEFAULT_CONSUMABLES_SCHEMA = {
+  type: "array",
+  description: "کالاهای مصرفی پیش‌فرض از انبار کلینیک (اختیاری)",
+  items: {
+    type: "object",
+    properties: {
+      productQuery: { type: "string", description: "نام یا کد کالا در انبار" },
+      quantity: { type: "number", description: "مقدار مصرف پیش‌فرض (پیش‌فرض 1)" },
+    },
+    required: ["productQuery"],
+  },
+} as const;
+
 export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
   {
     type: "function",
@@ -384,6 +397,101 @@ export const CLINIC_INTERNAL_TOOLS: ChatCompletionTool[] = [
           },
         },
         required: ["clientQuery", "services"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_clinic_services",
+      description:
+        "مشاهده کاتالوگ خدمات و زیرسرویس‌های تعریف‌شده مطب (قیمت، مدت زمان، مالیات و مصرفی‌های پیش‌فرض).",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "نام خدمت یا زیرسرویس برای جستجو (خالی = لیست کل خدمات)",
+          },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "prepare_upsert_service_catalog",
+      description:
+        "پیش‌نویس تعریف یا ویرایش خدمت اصلی مطب و افزودن/ویرایش زیرسرویس‌ها (عنوان، قیمت، مدت زمان، مالیات، پرسنل مجاز و مصرفی‌های پیش‌فرض).",
+      parameters: {
+        type: "object",
+        properties: {
+          mode: {
+            type: "string",
+            enum: ["CREATE_SERVICE", "UPDATE_SERVICE", "UPSERT_SUBSERVICES"],
+            description:
+              "CREATE_SERVICE=ساخت خدمت جدید (همراه با زیرسرویس‌های اختیاری)، UPDATE_SERVICE=ویرایش خدمت موجود، UPSERT_SUBSERVICES=افزودن/ویرایش زیرسرویس زیر خدمت موجود",
+          },
+          existingServiceQuery: {
+            type: "string",
+            description: "نام خدمت موجود در حالت UPDATE_SERVICE یا UPSERT_SUBSERVICES",
+          },
+          title: {
+            type: "string",
+            description: "عنوان خدمت اصلی (مثلاً بوتاکس، فیشیال، لیزر)",
+          },
+          durationMinutes: {
+            type: "number",
+            description: "مدت زمان خدمت به دقیقه (پیش‌فرض 30)",
+          },
+          prepBeforeMinutes: {
+            type: "number",
+            description: "زمان آماده‌سازی قبل از خدمت به دقیقه (اختیاری)",
+          },
+          restAfterMinutes: {
+            type: "number",
+            description: "زمان استراحت/نظافت بعد از خدمت به دقیقه (اختیاری)",
+          },
+          taxEnabled: { type: "boolean", description: "مشمول مالیات باشد؟" },
+          requiresPrivacy: {
+            type: "boolean",
+            description: "نیاز به اتاق خصوصی دارد؟",
+          },
+          assignedStaffQueries: {
+            type: "array",
+            items: { type: "string" },
+            description: "نام پرسنل مجاز برای این خدمت (اختیاری)",
+          },
+          defaultConsumables: CATALOG_DEFAULT_CONSUMABLES_SCHEMA,
+          subServices: {
+            type: "array",
+            description: "لیست زیرسرویس‌ها برای ثبت یا ویرایش",
+            items: {
+              type: "object",
+              properties: {
+                existingSubServiceQuery: {
+                  type: "string",
+                  description: "نام فعلی زیرسرویس هنگام ویرایش",
+                },
+                title: {
+                  type: "string",
+                  description: "عنوان زیرسرویس (مثلاً مصپورت، فول‌بادی)",
+                },
+                price: {
+                  type: "number",
+                  description: "قیمت زیرسرویس به تومان کامل",
+                },
+                durationMinutes: {
+                  type: "number",
+                  description: "مدت زمان اختصاصی زیرسرویس به دقیقه (اختیاری)",
+                },
+                defaultConsumables: CATALOG_DEFAULT_CONSUMABLES_SCHEMA,
+              },
+              required: ["title"],
+            },
+          },
+        },
+        required: ["title"],
       },
     },
   },

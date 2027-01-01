@@ -8,6 +8,7 @@ import {
   UserPlus,
   Receipt,
   Package,
+  Layers,
   SlidersHorizontal,
   Sparkles,
   Check,
@@ -41,6 +42,7 @@ const DOMAIN_ICONS: Record<AiDomainKey, React.ElementType> = {
   CLIENTS: UserPlus,
   INVOICE: Receipt,
   INVENTORY: Package,
+  CATALOG: Layers,
 };
 
 export function AiDomainSelectorBar({

@@ -63,6 +63,7 @@ import {
   confirmAiStockOut,
   updateClinicAiModelsAction,
   getClinicAiWalletBalanceAction,
+  confirmAiUpsertServiceCatalog,
 } from "@/app/clinic-dashboard/(dashboard)/ai-assistant-actions"
 import type {
   DraftAction,
@@ -73,6 +74,7 @@ import {
   AiDomainSelectorBar,
   type AiDomainCatalogClient,
 } from "@/components/clinic-dashboard/ai-assistant/ai-domain-selector-bar"
+import { AiServiceCatalogDraftCard } from "@/components/clinic-dashboard/ai-assistant/ai-service-catalog-draft-card";
 import type { AiDomainKey, ClinicAiConfig } from "@/lib/ai/domain-packs"
 
 export interface ClinicAiModelOption {
@@ -1091,6 +1093,19 @@ export function AiAssistantClient({
           setMessages((prev) => [...prev, { role: "assistant", content: msg }])
         } else {
           toast.error(res.error || "ثبت خروج کالا انجام نشد.")
+        }
+      } else if (draftAction.type === "UPSERT_SERVICE_CATALOG") {
+        const res = await confirmAiUpsertServiceCatalog(draftAction.payload);
+        if (res.success) {
+          const msg =
+            res.subServicesCount > 0
+              ? `خدمت «${res.serviceTitle}» همراه با ${res.subServicesCount.toLocaleString("fa-IR")} زیرسرویس با موفقیت در کاتالوگ مطب ذخیره شد.`
+              : `خدمت «${res.serviceTitle}» با موفقیت در کاتالوگ مطب ذخیره شد.`;
+          toast.success(msg);
+          setDraftAction(null);
+          setMessages((prev) => [...prev, { role: "assistant", content: msg }]);
+        } else {
+          toast.error(res.error || "ذخیره خدمت در کاتالوگ انجام نشد.");
         }
       }
     } finally {
@@ -2635,6 +2650,24 @@ export function AiAssistantClient({
                     </div>
                   )
                 })()}
+              {/* کارت تایید تعریف / ویرایش خدمات و زیرسرویس‌های مطب */}
+              {draftAction && draftAction.type === "UPSERT_SERVICE_CATALOG" && (
+                <AiServiceCatalogDraftCard
+                  title={draftAction.title}
+                  summary={draftAction.summary}
+                  payload={draftAction.payload}
+                  isConfirming={isConfirming}
+                  onChange={(nextPayload) =>
+                    setDraftAction((prev) =>
+                      prev?.type === "UPSERT_SERVICE_CATALOG"
+                        ? { ...prev, payload: nextPayload }
+                        : prev
+                    )
+                  }
+                  onConfirm={handleConfirmDraft}
+                  onCancel={handleCancelDraft}
+                />
+              )}
 
               <div ref={messagesEndRef} />
             </div>

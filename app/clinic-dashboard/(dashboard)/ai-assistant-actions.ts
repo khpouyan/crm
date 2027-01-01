@@ -1,11 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { AiModelKind } from "@prisma/client";
+import { AiModelKind, ServiceTimingMode } from "@prisma/client";
 import { prisma } from "@/lib/core/prisma";
 import { getCurrentClinicContext } from "@/lib/auth/session";
 import { hasPermission } from "@/lib/permissions";
 import { getClinicWalletBalance } from "@/lib/domain/billing/clinic-wallet";
+import { invalidateClinicSttHintsCache } from "@/lib/ai/stt-hints-cache";
 import {
   createClientAction,
   saveMultiServiceInvoiceAction,
@@ -19,6 +20,7 @@ import type {
   DraftPaymentItem,
   DraftServiceLineItem,
 } from "@/lib/ai/clinic-tools";
+import type { DraftServiceCatalogPayload } from "@/lib/ai/service-catalog-tools";
 
 /**
  * ذخیره مدل‌های صوتی و تحلیلی منتخب کلینیک (فقط از میان مدل‌های فعال پنل ادمین)
@@ -168,7 +170,6 @@ export async function confirmAiCreateClient(input: {
 
 /**
  * اتصال مستقیم به هسته رسمی saveMultiServiceInvoiceAction
- * (ثبت یک یا چند سرویس هم‌زمان + کسر خودکار مصرفی‌های دیفالت و اضافی از انبار FEFO/FIFO + پرداخت ترکیبی/اعتباری/کیف پول)
  */
 export async function confirmAiCreateService(input: {
   clientId: string;
@@ -251,7 +252,7 @@ export async function confirmAiUpsertProduct(input: {
   unitsPerPackage: number;
   alertThreshold: number;
 }) {
-  return upsertClinicProductAction({
+  const res = await upsertClinicProductAction({
     id: input.id,
     name: input.name,
     code: input.code,
@@ -260,10 +261,15 @@ export async function confirmAiUpsertProduct(input: {
     unitsPerPackage: input.unitsPerPackage,
     alertThreshold: input.alertThreshold,
   });
+  if (res.success) {
+    const ctx = await getCurrentClinicContext();
+    if (ctx) invalidateClinicSttHintsCache(ctx.clinicId);
+  }
+  return res;
 }
 
 /**
- * اتصال مستقیم به هسته رسمی ورود کالا به انبار (شامل تبدیل بسته و تسویه خودکار کسری‌های قبلی)
+ * اتصال مستقیم به هسته رسمی ورود کالا به انبار
  */
 export async function confirmAiStockIn(input: {
   clinicProductId: string;
@@ -289,7 +295,7 @@ export async function confirmAiStockIn(input: {
 }
 
 /**
- * اتصال مستقیم به هسته رسمی خروج دستی کالا از انبار (کسر FEFO/FIFO)
+ * اتصال مستقیم به هسته رسمی خروج دستی کالا از انبار
  */
 export async function confirmAiStockOut(input: {
   clinicProductId: string;
@@ -304,4 +310,319 @@ export async function confirmAiStockOut(input: {
       input.sellingPrice && input.sellingPrice > 0 ? input.sellingPrice : null,
     reason: input.reason,
   });
+}
+
+/**
+ * تعریف یا ویرایش اتمیک خدمت اصلی و زیرسرویس‌های مطب با قوانین امنیتی یکسان با services/actions.ts
+ */
+export async function confirmAiUpsertServiceCatalog(
+  input: DraftServiceCatalogPayload
+): Promise<
+  | {
+      success: true;
+      serviceId: string;
+      serviceTitle: string;
+      subServicesCount: number;
+    }
+  | { success: false; error: string }
+> {
+  const ctx = await getCurrentClinicContext();
+  if (!ctx) return { success: false, error: "دسترسی غیرمجاز" };
+
+  const hasEditOp =
+    input.mode === "UPDATE_SERVICE" ||
+    input.subServices.some((s) => Boolean(s.id));
+  const hasCreateOp =
+    input.mode === "CREATE_SERVICE" ||
+    input.subServices.some((s) => !s.id);
+
+  if (hasCreateOp && !hasPermission(ctx.clinicUser, "services.create")) {
+    return {
+      success: false,
+      error: "شما مجوز تعریف خدمت یا زیرسرویس جدید را ندارید.",
+    };
+  }
+  if (hasEditOp && !hasPermission(ctx.clinicUser, "services.edit")) {
+    return {
+      success: false,
+      error: "شما مجوز ویرایش خدمت یا زیرسرویس را ندارید.",
+    };
+  }
+
+  const cleanServiceTitle = input.serviceTitle.trim();
+  if (!cleanServiceTitle) {
+    return { success: false, error: "عنوان خدمت اصلی الزامی است." };
+  }
+
+  const cleanSubs = input.subServices
+    .map((s) => ({
+      ...s,
+      title: s.title.trim(),
+      price: Math.round(Number(s.price) || 0),
+    }))
+    .filter((s) => s.title !== "");
+
+  for (const s of cleanSubs) {
+    if (s.price <= 0) {
+      return {
+        success: false,
+        error: `لطفاً قیمت معتبر برای زیرسرویس «${s.title}» وارد کنید.`,
+      };
+    }
+  }
+
+  if (input.mode === "UPSERT_SUBSERVICES" && cleanSubs.length === 0) {
+    return {
+      success: false,
+      error: "حداقل یک زیرسرویس معتبر باید مشخص شود.",
+    };
+  }
+
+  const durationMinutes = Math.min(
+    480,
+    Math.max(5, Math.floor(Number(input.durationMinutes) || 30))
+  );
+  const prepBeforeMinutes = Math.min(
+    240,
+    Math.max(0, Math.floor(Number(input.prepBeforeMinutes) || 0))
+  );
+  const restAfterMinutes = Math.min(
+    180,
+    Math.max(0, Math.floor(Number(input.restAfterMinutes) || 0))
+  );
+
+  // اعتبارسنجی چندمستاجری تمام کالاهای مصرفی ارسالی
+  const allRequestedProductIds = Array.from(
+    new Set([
+      ...input.defaultProducts.map((p) => p.clinicProductId),
+      ...cleanSubs.flatMap((s) =>
+        s.defaultProducts.map((p) => p.clinicProductId)
+      ),
+    ])
+  ).filter(Boolean);
+
+  const [validProducts, validStaff] = await Promise.all([
+    allRequestedProductIds.length > 0
+      ? prisma.clinicProduct.findMany({
+          where: {
+            clinicId: ctx.clinicId,
+            id: { in: allRequestedProductIds },
+          },
+          select: { id: true },
+        })
+      : Promise.resolve([]),
+    input.assignedStaffIds.length > 0
+      ? prisma.clinicUser.findMany({
+          where: {
+            clinicId: ctx.clinicId,
+            id: { in: input.assignedStaffIds },
+            isActive: true,
+            deletedAt: null,
+          },
+          select: { id: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const validProductIdSet = new Set(validProducts.map((p) => p.id));
+  const staffIdSet = new Set(validStaff.map((s) => s.id));
+  if (!ctx.clinicUser.isOwner && !ctx.clinicUser.hasAllServicesAccess) {
+    staffIdSet.add(ctx.clinicUserId);
+  }
+  const finalStaffIds = Array.from(staffIdSet);
+
+  const dedupeProducts = (
+    list: DraftServiceCatalogPayload["defaultProducts"]
+  ) => {
+    const map = new Map<string, number>();
+    for (const p of list) {
+      if (
+        p.clinicProductId &&
+        validProductIdSet.has(p.clinicProductId) &&
+        Number(p.quantity) > 0
+      ) {
+        map.set(
+          p.clinicProductId,
+          (map.get(p.clinicProductId) ?? 0) + Number(p.quantity)
+        );
+      }
+    }
+    return Array.from(map.entries()).map(([clinicProductId, quantity]) => ({
+      clinicProductId,
+      quantity,
+    }));
+  };
+
+  const parentProducts = dedupeProducts(input.defaultProducts);
+
+  try {
+    const saved = await prisma.$transaction(async (tx) => {
+      let targetServiceId = input.serviceId;
+
+      if (targetServiceId) {
+        const existing = await tx.service.findFirst({
+          where: {
+            id: targetServiceId,
+            clinicId: ctx.clinicId,
+            ...(!ctx.clinicUser.isOwner && !ctx.clinicUser.hasAllServicesAccess
+              ? { assignedStaff: { some: { id: ctx.clinicUserId } } }
+              : {}),
+          },
+          select: { id: true },
+        });
+        if (!existing) {
+          throw new Error("خدمت مورد نظر یافت نشد یا به آن دسترسی ندارید.");
+        }
+
+        if (input.updateParentService) {
+          await tx.service.update({
+            where: { id: targetServiceId },
+            data: {
+              title: cleanServiceTitle,
+              taxEnabled: Boolean(input.taxEnabled),
+              durationMinutes,
+              prepBeforeMinutes,
+              restAfterMinutes,
+              requiresPrivacy: Boolean(input.requiresPrivacy),
+              assignedStaff: {
+                set: finalStaffIds.map((id) => ({ id })),
+              },
+            },
+          });
+
+          await tx.serviceCategoryDefaultProduct.deleteMany({
+            where: { serviceId: targetServiceId },
+          });
+
+          if (parentProducts.length > 0) {
+            await tx.serviceCategoryDefaultProduct.createMany({
+              data: parentProducts.map((p) => ({
+                serviceId: targetServiceId!,
+                clinicProductId: p.clinicProductId,
+                quantity: p.quantity,
+              })),
+            });
+          }
+        }
+      } else {
+        const created = await tx.service.create({
+          data: {
+            clinicId: ctx.clinicId,
+            title: cleanServiceTitle,
+            taxEnabled: Boolean(input.taxEnabled),
+            timingMode: ServiceTimingMode.SINGLE_STAGE,
+            durationMinutes,
+            prepBeforeMinutes,
+            restAfterMinutes,
+            requiresPrivacy: Boolean(input.requiresPrivacy),
+            assignedStaff:
+              finalStaffIds.length > 0
+                ? { connect: finalStaffIds.map((id) => ({ id })) }
+                : undefined,
+            defaultServiceProducts:
+              parentProducts.length > 0
+                ? {
+                    create: parentProducts.map((p) => ({
+                      clinicProductId: p.clinicProductId,
+                      quantity: p.quantity,
+                    })),
+                  }
+                : undefined,
+          },
+          select: { id: true },
+        });
+        targetServiceId = created.id;
+      }
+
+      for (const sub of cleanSubs) {
+        const subProducts = dedupeProducts(sub.defaultProducts);
+        const subTimingData =
+          sub.overrideTiming && sub.durationMinutes && sub.durationMinutes >= 5
+            ? {
+                timingMode: ServiceTimingMode.SINGLE_STAGE,
+                durationMinutes: Math.min(
+                  480,
+                  Math.max(5, Math.floor(sub.durationMinutes))
+                ),
+              }
+            : {
+                timingMode: null,
+                durationMinutes: null,
+              };
+
+        const cleanAttrs = (sub.attributes || []).filter(
+          (a) => a.key.trim() !== "" && a.value.trim() !== ""
+        );
+
+        if (sub.id) {
+          const existingSub = await tx.subService.findFirst({
+            where: { id: sub.id, serviceId: targetServiceId },
+            select: { id: true },
+          });
+          if (!existingSub) {
+            throw new Error(`زیرسرویس «${sub.title}» در این خدمت یافت نشد.`);
+          }
+
+          await tx.subService.update({
+            where: { id: sub.id },
+            data: {
+              title: sub.title,
+              price: sub.price,
+              attributes: cleanAttrs,
+              ...subTimingData,
+            },
+          });
+
+          await tx.serviceDefaultProduct.deleteMany({
+            where: { subServiceId: sub.id },
+          });
+
+          if (subProducts.length > 0) {
+            await tx.serviceDefaultProduct.createMany({
+              data: subProducts.map((p) => ({
+                subServiceId: sub.id!,
+                clinicProductId: p.clinicProductId,
+                quantity: p.quantity,
+              })),
+            });
+          }
+        } else {
+          await tx.subService.create({
+            data: {
+              serviceId: targetServiceId,
+              title: sub.title,
+              price: sub.price,
+              attributes: cleanAttrs,
+              ...subTimingData,
+              defaultProducts:
+                subProducts.length > 0
+                  ? {
+                      create: subProducts.map((p) => ({
+                        clinicProductId: p.clinicProductId,
+                        quantity: p.quantity,
+                      })),
+                    }
+                  : undefined,
+            },
+          });
+        }
+      }
+
+      return {
+        serviceId: targetServiceId,
+        serviceTitle: cleanServiceTitle,
+        subServicesCount: cleanSubs.length,
+      };
+    });
+
+    invalidateClinicSttHintsCache(ctx.clinicId);
+    revalidatePath("/clinic-dashboard/services");
+    revalidatePath("/clinic-dashboard/settings/appointments/staff-schedule");
+    return { success: true, ...saved };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "خطا در ذخیره کاتالوگ خدمات.",
+    };
+  }
 }

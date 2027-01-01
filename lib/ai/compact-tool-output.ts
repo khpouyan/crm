@@ -17,6 +17,7 @@ function stripEmptyFields(value: unknown): unknown {
   for (const [k, v] of Object.entries(value)) {
     if (v === null || v === undefined || v === "") continue;
     if (Array.isArray(v)) {
+      if (v.length === 0) continue;
       out[k] = v.map(stripEmptyFields);
     } else if (isRecord(v)) {
       const cleaned = stripEmptyFields(v);
@@ -88,6 +89,15 @@ export function compactToolResult(toolName: string, data: unknown): unknown {
         servicesWithoutMatchedRule: data.servicesWithoutMatchedRule,
         note: data.note,
         recentRows: recentRows.slice(0, 8),
+      });
+    }
+
+    case "list_clinic_services": {
+      const services = Array.isArray(data.services) ? data.services : [];
+      return stripEmptyFields({
+        totalServicesCount: data.totalServicesCount,
+        matchedCount: data.matchedCount,
+        services: services.slice(0, 15),
       });
     }
 
