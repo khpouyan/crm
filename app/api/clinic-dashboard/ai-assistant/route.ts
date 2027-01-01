@@ -17,6 +17,8 @@ import {
   roundToman,
 } from "@/lib/domain/billing/clinic-wallet";
 import { executeClinicTool, type DraftAction } from "@/lib/ai/clinic-tools";
+import { compactToolResult } from "@/lib/ai/compact-tool-output";
+import { getClinicSttPromptHints } from "@/lib/ai/stt-hints-cache";
 import {
   AI_DOMAIN_PACKS,
   buildClinicSystemPrompt,
@@ -251,60 +253,11 @@ export async function POST(req: Request) {
       : getAiClientForProvider(usedLlmModel.aiProvider);
 
     if (audioFile) {
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-      const todayEnd = new Date();
-      todayEnd.setHours(23, 59, 59, 999);
-
-      const [
-        services,
-        staff,
-        todayAppointments,
-        products,
-        terminals,
-        creditProviders,
-      ] = await Promise.all([
-        prisma.service.findMany({
-          where: { clinicId: ctx.clinicId },
-          select: { title: true },
-          take: 10,
-        }),
-        prisma.clinicUser.findMany({
-          where: { clinicId: ctx.clinicId, isActive: true, deletedAt: null },
-          select: { user: { select: { fullName: true } } },
-          take: 8,
-        }),
-        prisma.appointment.findMany({
-          where: {
-            clinicId: ctx.clinicId,
-            date: { gte: todayStart, lte: todayEnd },
-          },
-          select: {
-            client: {
-              select: {
-                fullName: true,
-                user: { select: { fullName: true } },
-              },
-            },
-          },
-          take: 10,
-        }),
-        prisma.clinicProduct.findMany({
-          where: { clinicId: ctx.clinicId },
-          select: { name: true },
-          take: 15,
-        }),
-        prisma.paymentTerminal.findMany({
-          where: { clinicId: ctx.clinicId, isActive: true },
-          select: { name: true, bankAccount: { select: { bankName: true } } },
-          take: 4,
-        }),
-        prisma.clinicCreditProvider.findMany({
-          where: { clinicId: ctx.clinicId, isActive: true },
-          select: { title: true },
-          take: 4,
-        }),
-      ]);
+      const sttHintsResult = await getClinicSttPromptHints({
+        clinicId: ctx.clinicId,
+        pricingUnit: usedSttModel.pricingUnit,
+        domains: selectedDomains.length > 0 ? selectedDomains : domainHint,
+      });
 
       if (req.signal.aborted) {
         return NextResponse.json(
@@ -313,20 +266,8 @@ export async function POST(req: Request) {
         );
       }
 
-      const hintTokens = [
-        ...services.map((s) => s.title),
-        ...products.map((p) => p.name),
-        ...staff.map((st) => st.user.fullName).filter(Boolean),
-        ...todayAppointments
-          .map((a) => a.client.fullName || a.client.user.fullName)
-          .filter(Boolean),
-        ...terminals.flatMap((t) => [t.name, t.bankAccount.bankName]),
-        ...creditProviders.map((c) => c.title),
-      ];
-
-      const hints = Array.from(new Set(hintTokens)).join("، ");
       const sttResult = await transcribePersianAudioWithUsage(audioFile, {
-        clinicPromptHints: hints,
+        clinicPromptHints: sttHintsResult.hints,
         modelKey: usedSttModel.modelKey,
         provider: usedSttModel.aiProvider,
         fallbackDurationSeconds: clientAudioDurationSec,
@@ -345,7 +286,12 @@ export async function POST(req: Request) {
           audioSeconds: sttResult.durationSeconds,
           wasAborted: req.signal.aborted,
           usdToTomanRate: rateSnap.effectiveRate,
-          metadata: { transcriptLength: sttResult.text.length },
+          metadata: {
+            transcriptLength: sttResult.text.length,
+            sttHintsTerms: sttHintsResult.termsCount,
+            sttHintsChars: sttHintsResult.hints.length,
+            sttHintsFromCache: sttHintsResult.fromCache,
+          },
         });
         latestBalance = sttBilling.balanceAfter;
 
@@ -603,7 +549,7 @@ export async function POST(req: Request) {
                   .map((d) => AI_DOMAIN_PACKS[d].promptRules)
                   .join("\n"),
                 instruction:
-                  "ابزارهای بخش‌های درخواستی اکنون فعال شدند. بلافاصله ابزار مناسب را برای انجام درخواست کاربر فراخوانی کن.",
+                  "ابزارهای بخش‌های درخواستی فعال شدند. بلافاصله ابزار مناسب را فراخوانی کن.",
               }),
             });
             continue;
@@ -623,10 +569,15 @@ export async function POST(req: Request) {
             draftAction = result.draftAction;
           }
 
+          const compactData = compactToolResult(
+            toolCall.function.name,
+            result.data
+          );
+
           messages.push({
             role: "tool",
             tool_call_id: toolCall.id,
-            content: JSON.stringify(result.data),
+            content: JSON.stringify(compactData),
           });
         }
       }
